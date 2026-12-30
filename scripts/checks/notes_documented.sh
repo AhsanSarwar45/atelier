@@ -4,7 +4,7 @@ missing=""
 has() { grep -q -- "$2" "$1" 2>/dev/null || missing="$missing\n  $1 lacks \"$2\""; }
 has docs/grids.md 'atelier grid note'
 has docs/tasks.md 'atelier task note'
-has machinery/skills/tasks/SKILL.md 'atelier grid note'
+has machinery/skills/atelier-grids/SKILL.md 'atelier grid note'
 has machinery/skills/tasks/SKILL.md 'atelier task note'
 has server/src/workbench/grids/cli.rs 'note SLUG'
 has server/src/workbench/tasks/cli.rs 'note N'

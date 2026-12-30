@@ -15,8 +15,8 @@ android {
         targetSdk = 36
         // The page offers an update by this number: ANDROID_APP_VERSION in
         // src/workbench/android-app.ts. Raise both whenever the app changes.
-        versionCode = 2
-        versionName = "2"
+        versionCode = 3
+        versionName = "3"
     }
 
     buildFeatures.buildConfig = true

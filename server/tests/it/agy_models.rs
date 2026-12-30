@@ -116,7 +116,7 @@ async fn the_mode_that_never_asks_never_asks() {
     chat.send("SCENE-HELLO").await;
     chat.rest().await;
     let offered = app.command(json!({"type": "providers.list"})).await;
-    let about = offered["providers"].as_array().unwrap().iter().find(|provider| provider["name"] == "Antigravity").unwrap().clone();
+    let about = offered["providers"].as_array().unwrap().iter().find(|provider| provider["name"] == "Gemini").unwrap().clone();
     let never = about["modes"].as_array().expect("its modes").iter().find(|mode| mode["asks"] == "never").expect("a mode that never asks").clone();
     chat.command("session.mode", json!({"mode": never["id"]})).await;
     chat.send("SCENE-TWOCOMMANDS").await;

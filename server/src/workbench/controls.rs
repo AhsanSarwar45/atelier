@@ -15,7 +15,7 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::provider_cli::{self, capabilities::Settings, describe, files::INSTRUCTIONS, CliAdapter};
+use crate::provider_cli::{self, describe, files::INSTRUCTIONS, CliAdapter};
 
 /// The providers that can do what a control needs, by the name `providers.list`
 /// has for it.
@@ -143,13 +143,13 @@ fn action(id: &str, label: &str, actor: &str, command: &str) -> Value {
 }
 
 /// A provider's settings page.
-fn page(cli: &dyn CliAdapter, settings: &dyn Settings) -> Section {
+fn page(cli: &dyn CliAdapter) -> Section {
     let about = cli.about();
     let mut words: Vec<String> = [about.id, about.name, about.cli_name].iter().chain(about.aliases).map(|word| word.to_lowercase()).collect();
     words.dedup();
     words.extend(on_the_page(cli).iter().map(|what| what.to_lowercase()));
     words.extend(["hooks", "permissions"].map(str::to_string));
-    page_named(about.id, settings.page(), &joined(&on_the_page(cli)), words)
+    page_named(about.id, about.name, &joined(&on_the_page(cli)), words)
 }
 
 fn page_named(id: &'static str, page: &str, parts: &str, words: Vec<String>) -> Section {
@@ -157,10 +157,11 @@ fn page_named(id: &'static str, page: &str, parts: &str, words: Vec<String>) -> 
 }
 
 /// A provider's page in the settings of a project.
-fn project_page(cli: &dyn CliAdapter, settings: &dyn Settings) -> Section {
-    let mut words = vec![format!("project {}", cli.about().name.to_lowercase())];
+fn project_page(cli: &dyn CliAdapter) -> Section {
+    let about = cli.about();
+    let mut words = vec![format!("project {}", about.name.to_lowercase())];
     words.extend(on_the_page(cli).iter().map(|what| format!("project {}", what.to_lowercase())));
-    project_page_named(cli.about().id, settings.page(), &joined(&on_the_page(cli)), words)
+    project_page_named(about.id, about.name, &joined(&on_the_page(cli)), words)
 }
 
 fn project_page_named(id: &'static str, page: &str, parts: &str, words: Vec<String>) -> Section {
@@ -204,8 +205,8 @@ fn optional_param(name: &str) -> Value {
 
 /// Every control, as `atelier app controls --json` prints it.
 pub fn list() -> Vec<Value> {
-    let pages = |of: fn(&dyn CliAdapter, &dyn Settings) -> Section| {
-        provider_cli::all().iter().filter_map(|cli| Some(of(*cli, cli.settings().yes()?))).collect()
+    let pages = |of: fn(&dyn CliAdapter) -> Section| {
+        provider_cli::all().iter().filter(|cli| cli.settings().yes().is_some()).map(|cli| of(*cli)).collect()
     };
     controls(&Providers {
         pages: pages(page),

@@ -309,10 +309,6 @@ impl Usage for MadeUp {
 
 /// `shop.json` in the account's folder, and nothing for a project.
 impl Settings for MadeUp {
-    fn page(&self) -> &'static str {
-        MADE_UP.cli_name
-    }
-
     fn pages(&self) -> &'static str {
         r#"{
             "layers": [{ "id": "shop", "name": "Shop" }],

@@ -11,6 +11,7 @@
 //! done by the route before the database writer; the writer only judges what
 //! it is handed (`CheckResults`).
 
+use super::errors::Errors;
 use crate::workbench::grids::proof;
 use regex::Regex;
 use serde_json::{json, Map, Value};
@@ -132,95 +133,118 @@ fn count(row: &Map<String, Value>, key: &str, at: &str, default: u64, least: u64
     }
 }
 
-fn parse_bench(value: &Value, at: &str) -> Result<Bench, String> {
-    let row = value.as_object().ok_or_else(|| format!("{at} must be an object: {{value, runs, warmup, budget}}"))?;
-    if let Some(unknown) = row.keys().find(|key| !["value", "runs", "warmup", "budget"].contains(&key.as_str())) {
-        return Err(format!("{at}.{unknown} is not a bench field (allowed: value, runs, warmup, budget)"));
-    }
-    let pattern = text_field(row, "value", at, 400)?;
-    let compiled = Regex::new(&pattern).map_err(|error| format!("{at}.value is not a valid regex: {error}"))?;
-    if compiled.captures_len() != 2 {
-        return Err(format!("{at}.value must have exactly one group, the number to read, e.g. \"p50_ms=([0-9.]+)\""));
-    }
-    let runs = count(row, "runs", at, MIN_RUNS, MIN_RUNS, MAX_RUNS)?;
-    let warmup = count(row, "warmup", at, 1, 0, 50)?;
-    let budget_at = format!("{at}.budget");
-    let budget = row
-        .get("budget")
-        .and_then(Value::as_object)
-        .ok_or_else(|| format!("{budget_at} is required: {{max, unit}} or {{improve_pct, unit}}"))?;
-    if let Some(unknown) = budget.keys().find(|key| !["max", "improve_pct", "unit"].contains(&key.as_str())) {
-        return Err(format!("{budget_at}.{unknown} is not a budget field (allowed: max, improve_pct, unit)"));
-    }
-    let unit = text_field(budget, "unit", &budget_at, 40)?;
-    let budget = match (budget.get("max"), budget.get("improve_pct")) {
-        (Some(max), None) => Budget::Max(positive(max, &format!("{budget_at}.max"))?),
-        (None, Some(pct)) => {
-            let pct = positive(pct, &format!("{budget_at}.improve_pct"))?;
-            if pct >= 100.0 {
-                return Err(format!("{budget_at}.improve_pct must be under 100"));
-            }
-            Budget::ImprovePct(pct)
-        }
-        _ => return Err(format!("{budget_at} takes max (absolute) or improve_pct (against the start-of-task baseline), one of them")),
+fn collect_bench(value: &Value, at: &str, errors: &mut Errors) -> Option<Bench> {
+    let Some(row) = value.as_object() else {
+        errors.add(format!("{at} must be an object: {{value, runs, warmup, budget}}"));
+        return None;
     };
-    Ok(Bench { value: pattern, runs, warmup, budget, unit })
+    unknown_fields(row, &["value", "runs", "warmup", "budget"], at, "bench field", errors);
+    let pattern = errors.check(text_field(row, "value", at, 400));
+    if let Some(pattern) = &pattern {
+        match Regex::new(pattern) {
+            Err(error) => errors.add(format!("{at}.value is not a valid regex: {error}")),
+            Ok(compiled) if compiled.captures_len() != 2 => {
+                errors.add(format!("{at}.value must have exactly one group, the number to read, e.g. \"p50_ms=([0-9.]+)\""));
+            }
+            Ok(_) => {}
+        }
+    }
+    let runs = errors.check(count(row, "runs", at, MIN_RUNS, MIN_RUNS, MAX_RUNS));
+    let warmup = errors.check(count(row, "warmup", at, 1, 0, 50));
+    let budget_at = format!("{at}.budget");
+    let Some(budget) = row.get("budget").and_then(Value::as_object) else {
+        errors.add(format!("{budget_at} is required: {{max, unit}} or {{improve_pct, unit}}"));
+        return None;
+    };
+    unknown_fields(budget, &["max", "improve_pct", "unit"], &budget_at, "budget field", errors);
+    let unit = errors.check(text_field(budget, "unit", &budget_at, 40));
+    let budget = errors.check(match (budget.get("max"), budget.get("improve_pct")) {
+        (Some(max), None) => positive(max, &format!("{budget_at}.max")).map(Budget::Max),
+        (None, Some(pct)) => match positive(pct, &format!("{budget_at}.improve_pct")) {
+            Ok(pct) if pct >= 100.0 => Err(format!("{budget_at}.improve_pct must be under 100")),
+            pct => pct.map(Budget::ImprovePct),
+        },
+        _ => Err(format!("{budget_at} takes max (absolute) or improve_pct (against the start-of-task baseline), one of them")),
+    });
+    Some(Bench { value: pattern?, runs: runs?, warmup: warmup?, budget: budget?, unit: unit? })
+}
+
+/// An error for each field of `row` that is not in `allowed`.
+fn unknown_fields(row: &Map<String, Value>, allowed: &[&str], at: &str, what: &str, errors: &mut Errors) {
+    for unknown in row.keys().filter(|key| !allowed.contains(&key.as_str())) {
+        errors.add(format!("{at}.{unknown} is not a {what} (allowed: {})", allowed.join(", ")));
+    }
 }
 
 /// One check, validated, with its defaults filled in.
 pub fn parse_check(value: &Value, at: &str) -> Result<Check, String> {
-    let row = value
-        .as_object()
-        .ok_or_else(|| format!("{at} must be an object: {{name, command, kind, given, when, then, red?, timeout_s?, files?, watch?, bench?}}"))?;
-    if let Some(unknown) = row.keys().find(|key| !FIELDS.contains(&key.as_str())) {
-        return Err(format!("{at}.{unknown} is not a check field (allowed: {})", FIELDS.join(", ")));
+    let mut errors = Errors::default();
+    let check = collect_check(value, at, &mut errors);
+    errors.finish(check)
+}
+
+/// `parse_check`, adding what it finds to `errors`. None when a field cannot
+/// be read.
+fn collect_check(value: &Value, at: &str, errors: &mut Errors) -> Option<Check> {
+    let Some(row) = value.as_object() else {
+        errors.add(format!("{at} must be an object: {{name, command, kind, given, when, then, red?, timeout_s?, files?, watch?, bench?}}"));
+        return None;
+    };
+    let given = |key: &str| row.get(key).filter(|value| !value.is_null());
+    unknown_fields(row, FIELDS, at, "check field", errors);
+    let name = errors.check(text_field(row, "name", at, 64));
+    if let Some(name) = name.as_ref().filter(|name| !valid_name(name)) {
+        errors.add(format!("{at}.name \"{name}\" must be lower-case letters, digits and -"));
     }
-    let name = text_field(row, "name", at, 64)?;
-    if !valid_name(&name) {
-        return Err(format!("{at}.name \"{name}\" must be lower-case letters, digits and -"));
+    let at = name.as_ref().map_or(at.to_string(), |name| format!("{at} (check \"{name}\")"));
+    let command = errors.check(text_field(row, "command", &at, 4000));
+    let kind = errors.check(text_field(row, "kind", &at, 40)).filter(|kind| {
+        let known = KINDS.contains(&kind.as_str());
+        if !known {
+            errors.add(format!("{at}.kind \"{kind}\" is not a check kind (kinds: {})", KINDS.join(", ")));
+        }
+        known
+    });
+    let [state, when, then] = ["given", "when", "then"].map(|key| errors.check(text_field(row, key, &at, 600)));
+    let case = given("case").and_then(|_| errors.check(text_field(row, "case", &at, 300)));
+    let characterisation = kind.as_deref() == Some("characterisation");
+    let red = match given("red") {
+        Some(_) if characterisation => {
+            errors.add(format!("{at}.red is not used by a characterisation check: it must pass before the change, not fail"));
+            None
+        }
+        Some(_) => errors.check(text_field(row, "red", &at, 600)),
+        None => case.as_ref().filter(|_| !characterisation).map(|id| format!("CASE {id} FAIL")),
+    };
+    if let (Some(red), Some(_)) = (&red, given("red")) {
+        if let Err(error) = Regex::new(red) {
+            errors.add(format!("{at}.red is not a valid regex: {error}"));
+        }
+        if let Some(id) = case.as_ref().filter(|id| !red.contains(id.as_str())) {
+            errors.add(format!("{at}.red must contain the case id {id}, as in \"CASE {id} FAIL\""));
+        }
     }
-    let at = format!("{at} (check \"{name}\")");
-    let command = text_field(row, "command", &at, 4000)?;
-    let kind = text_field(row, "kind", &at, 40)?;
-    if !KINDS.contains(&kind.as_str()) {
-        return Err(format!("{at}.kind \"{kind}\" is not a check kind (kinds: {})", KINDS.join(", ")));
-    }
-    let given = text_field(row, "given", &at, 600)?;
-    let when = text_field(row, "when", &at, 600)?;
-    let then = text_field(row, "then", &at, 600)?;
-    let red = match row.get("red") {
-        None | Some(Value::Null) => None,
-        Some(_) if kind == "characterisation" => {
-            return Err(format!("{at}.red is not used by a characterisation check: it must pass before the change, not fail"))
+    let timeout_s = errors.check(
+        count(row, "timeout_s", &at, DEFAULT_TIMEOUT_S, 1, MAX_TIMEOUT_S)
+            .map_err(|_| format!("{at}.timeout_s must be a whole number of seconds from 1 to {MAX_TIMEOUT_S}")),
+    );
+    let files = collect_paths(row, "files", &at, errors);
+    let watch = collect_paths(row, "watch", &at, errors);
+    let bench = match (kind.as_deref(), given("bench")) {
+        (Some("benchmark"), None) => {
+            errors.add(format!("{at}.bench is required for a benchmark: {{value, runs, warmup, budget}}"));
+            None
         }
-        Some(_) => {
-            let red = text_field(row, "red", &at, 600)?;
-            Regex::new(&red).map_err(|error| format!("{at}.red is not a valid regex: {error}"))?;
-            Some(red)
+        (Some("benchmark") | None, Some(value)) => collect_bench(value, &format!("{at}.bench"), errors),
+        (Some(_), Some(_)) => {
+            errors.add(format!("{at}.bench is only for kind benchmark"));
+            None
         }
+        (_, None) => None,
     };
-    let timeout_s = count(row, "timeout_s", &at, DEFAULT_TIMEOUT_S, 1, MAX_TIMEOUT_S)
-        .map_err(|_| format!("{at}.timeout_s must be a whole number of seconds from 1 to {MAX_TIMEOUT_S}"))?;
-    let files = paths(row, "files", &at)?;
-    let watch = paths(row, "watch", &at)?;
-    let bench = match (kind.as_str(), row.get("bench")) {
-        ("benchmark", Some(value)) if !value.is_null() => Some(parse_bench(value, &format!("{at}.bench"))?),
-        ("benchmark", _) => return Err(format!("{at}.bench is required for a benchmark: {{value, runs, warmup, budget}}")),
-        (_, None | Some(Value::Null)) => None,
-        (_, Some(_)) => return Err(format!("{at}.bench is only for kind benchmark")),
-    };
-    let case = match row.get("case") {
-        None | Some(Value::Null) => None,
-        Some(_) => Some(text_field(row, "case", &at, 300)?),
-    };
-    let red = match (&case, red) {
-        (Some(id), Some(red)) if !red.contains(id.as_str()) => {
-            return Err(format!("{at}.red must contain the case id {id}, as in \"CASE {id} FAIL\""))
-        }
-        (Some(id), None) if kind != "characterisation" => Some(format!("CASE {id} FAIL")),
-        (_, red) => red,
-    };
-    Ok(Check { name, command, kind, given, when, then, red, timeout_s, files, watch, bench, case })
+    Some(Check {
+        name: name?, command: command?, kind: kind?, given: state?, when: when?, then: then?, red, timeout_s: timeout_s?, files, watch, bench, case,
+    })
 }
 
 /// The one `CASE <grid>/<row>/<col>/<case> PASS|FAIL <measured> <limit>`
@@ -279,42 +303,61 @@ fn case_output(run: &Run) -> &str {
 
 /// A check's list of paths (`files`, `watch`): relative, inside the folder,
 /// without repeats.
-fn paths(row: &Map<String, Value>, key: &str, at: &str) -> Result<Vec<String>, String> {
-    match row.get(key) {
-        None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::Array(items)) => {
-            let mut paths = Vec::new();
-            for (index, item) in items.iter().enumerate() {
-                let path = item.as_str().ok_or_else(|| format!("{at}.{key}[{index}] must be a path (text)"))?.trim().to_string();
-                if !valid_path(&path) {
-                    return Err(format!("{at}.{key}[{index}] \"{path}\" must be a path inside the task's folder, relative to it"));
-                }
-                if !paths.contains(&path) {
-                    paths.push(path);
-                }
-            }
-            Ok(paths)
+fn collect_paths(row: &Map<String, Value>, key: &str, at: &str, errors: &mut Errors) -> Vec<String> {
+    let mut paths = Vec::new();
+    let items = match row.get(key) {
+        None | Some(Value::Null) => return paths,
+        Some(Value::Array(items)) => items,
+        Some(other) => {
+            errors.add(format!("{at}.{key} must be a list of paths, got {}", kind_of(other)));
+            return paths;
         }
-        Some(other) => Err(format!("{at}.{key} must be a list of paths, got {}", kind_of(other))),
+    };
+    for (index, item) in items.iter().enumerate() {
+        match item.as_str().map(str::trim) {
+            None => errors.add(format!("{at}.{key}[{index}] must be a path (text)")),
+            Some(path) if !valid_path(path) => {
+                errors.add(format!("{at}.{key}[{index}] \"{path}\" must be a path inside the task's folder, relative to it"));
+            }
+            Some(path) if !paths.iter().any(|known| known == path) => paths.push(path.to_string()),
+            Some(_) => {}
+        }
     }
+    paths
 }
 
 /// A `checks` list: one or more, names unique.
 pub fn parse_checks(value: &Value, at: &str) -> Result<Vec<Check>, String> {
+    let mut errors = Errors::default();
+    let checks = collect_checks(value, at, &mut errors);
+    errors.finish(Some(checks))
+}
+
+/// `parse_checks`, adding what it finds to `errors`.
+pub fn collect_checks(value: &Value, at: &str, errors: &mut Errors) -> Vec<Check> {
     let items = match value {
         Value::Array(items) if !items.is_empty() => items,
-        Value::Array(_) => return Err(format!("{at} is empty: provide at least one check")),
-        other => return Err(format!("{at} must be a list of checks, got {}", kind_of(other))),
-    };
-    let mut checks: Vec<Check> = Vec::new();
-    for (index, item) in items.iter().enumerate() {
-        let check = parse_check(item, &format!("{at}[{index}]"))?;
-        if checks.iter().any(|known| known.name == check.name) {
-            return Err(format!("{at}[{index}]: duplicate check name \"{}\"; names must be unique within an item", check.name));
+        Value::Array(_) => {
+            errors.add(format!("{at} is empty: provide at least one check"));
+            return Vec::new();
         }
-        checks.push(check);
+        other => {
+            errors.add(format!("{at} must be a list of checks, got {}", kind_of(other)));
+            return Vec::new();
+        }
+    };
+    let name = |item: &Value| item["name"].as_str().map(|name| name.trim().to_string());
+    let mut names: Vec<String> = Vec::new();
+    let mut checks = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        checks.extend(collect_check(item, &format!("{at}[{index}]"), errors));
+        let Some(name) = name(item).filter(|name| !name.is_empty()) else { continue };
+        if names.contains(&name) {
+            errors.add(format!("{at}[{index}]: duplicate check name \"{name}\"; names must be unique within an item"));
+        }
+        names.push(name);
     }
-    Ok(checks)
+    checks
 }
 
 /// Checks already validated (an approved plan); a malformed one is skipped.
@@ -337,24 +380,20 @@ pub fn is_checked(plan: &Value) -> bool {
 /// The raw `checks` of each plan item, `(item id, checks)`, in plan order:
 /// the type's item list, or the plan's own checks under `PLAN_ITEM`, then
 /// each `requirements` entry that has checks (its type's default items).
-pub fn plan_items(kind: &str, plan: &Value) -> Vec<(String, Value)> {
-    let mut items: Vec<(String, Value)> = match super::types::item_lists(kind) {
-        Some((key, _)) => plan[key]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|item| Some((item["id"].as_str()?.to_string(), item.get("checks").cloned().unwrap_or(Value::Null))))
-            .collect(),
-        None => vec![(PLAN_ITEM.to_string(), plan.get("checks").cloned().unwrap_or(Value::Null))],
+/// An item without an id is an error in the plan; its checks are still read.
+fn listed_checks<'a>(kind: &str, plan: &'a Value) -> Vec<(Option<&'a str>, &'a Value)> {
+    let listed = |key: &str| plan[key].as_array().into_iter().flatten().map(|item| (item["id"].as_str(), &item["checks"]));
+    let mut items: Vec<_> = match super::types::item_lists(kind) {
+        Some((key, _)) => listed(key).collect(),
+        None => vec![(Some(PLAN_ITEM), &plan["checks"])],
     };
-    items.extend(
-        plan["requirements"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|item| Some((item["id"].as_str()?.to_string(), item.get("checks")?.clone()))),
-    );
+    items.extend(listed("requirements").filter(|(_, checks)| !checks.is_null()));
     items
+}
+
+/// `listed_checks` of the items that have an id.
+pub fn plan_items(kind: &str, plan: &Value) -> Vec<(String, Value)> {
+    listed_checks(kind, plan).into_iter().filter_map(|(id, checks)| Some((id?.to_string(), checks.clone()))).collect()
 }
 
 /// Every item's checks, parsed.
@@ -367,40 +406,46 @@ pub fn checks_of(kind: &str, plan: &Value, item: &str) -> Option<Vec<Check>> {
     item_checks(kind, plan).into_iter().find(|(id, _)| id == item).map(|(_, checks)| checks)
 }
 
-/// `create` and `propose`: every item must have a check.
-pub fn require_checks(kind: &str, plan: &Value) -> Result<(), String> {
-    for (id, checks) in plan_items(kind, plan) {
-        let at = if id == PLAN_ITEM && super::types::item_lists(kind).is_none() {
-            "plan.checks".to_string()
-        } else {
-            format!("item \"{id}\"")
-        };
-        if checks.is_null() {
-            let list = super::types::item_lists(kind).map(|(key, _)| format!("plan.{key}[] (id \"{id}\")")).unwrap_or(at.clone());
-            return Err(format!(
-                "{list} has no checks: every plan item needs checks: [{{name, command, kind, given, when, then, red, files}}], \
-                 written before the work (see `atelier task types {kind}`)"
-            ));
-        }
-        parse_checks(&checks, &format!("{at}.checks"))?;
+/// `create`, `propose` and `amend`: every item must have a check. The checks
+/// given are validated with the plan (types::collect_plan).
+pub fn require_checks(kind: &str, plan: &Value, errors: &mut Errors) {
+    let missing = |item: &Value| item.get("checks").is_none_or(Value::is_null);
+    let without: Vec<String> = match super::types::item_lists(kind) {
+        None => missing(plan).then(|| "plan.checks".to_string()).into_iter().collect(),
+        Some((key, _)) => plan[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .filter(|(_, item)| item.is_object() && missing(item))
+            .map(|(index, item)| match item["id"].as_str() {
+                Some(id) => format!("plan.{key}[] (id \"{id}\")"),
+                None => format!("plan.{key}[{index}]"),
+            })
+            .collect(),
+    };
+    for item in without {
+        errors.add(format!(
+            "{item} has no checks: every plan item needs checks: [{{name, command, kind, given, when, then, red, files}}], \
+             written before the work (see `atelier task types {kind}`)"
+        ));
     }
-    Ok(())
+}
+
+/// The files a raw check names. They are read even when its other fields have
+/// errors, so a missing file is reported with them.
+fn files_of(check: &Value) -> Vec<String> {
+    check.as_object().map(|row| collect_paths(row, "files", "", &mut Errors::default())).unwrap_or_default()
 }
 
 /// Every file the plan's checks name, in order, without repeats.
 pub fn check_files(kind: &str, plan: &Value) -> Vec<String> {
     let mut seen = BTreeSet::new();
-    let mut files = Vec::new();
-    for (_, checks) in item_checks(kind, plan) {
-        for check in checks {
-            for file in check.files {
-                if seen.insert(file.clone()) {
-                    files.push(file);
-                }
-            }
-        }
-    }
-    files
+    listed_checks(kind, plan)
+        .into_iter()
+        .flat_map(|(_, checks)| checks.as_array().into_iter().flatten().flat_map(files_of))
+        .filter(|file| seen.insert(file.clone()))
+        .collect()
 }
 
 /* ------------------------------------------------------------------ lint */
@@ -959,6 +1004,21 @@ pub fn changed_checks(kind: &str, old: &Value, new: &Value) -> Vec<(String, Vec<
             (!changed.is_empty()).then_some((item, changed))
         })
         .collect()
+}
+
+/// `amend`: the files of new and changed checks must be in the chat's folder.
+pub fn collect_missing_files(kind: &str, old: &Value, new: &Value, hashes: &BTreeMap<String, String>, errors: &mut Errors) {
+    let before = plan_items(kind, old);
+    for (id, checks) in listed_checks(kind, new) {
+        let had = before.iter().find(|(item, _)| Some(item.as_str()) == id).and_then(|(_, checks)| checks.as_array());
+        for check in checks.as_array().into_iter().flatten().filter(|check| !had.is_some_and(|had| had.contains(check))) {
+            for path in files_of(check).iter().filter(|path| hashes.get(*path).is_some_and(|sha| sha == MISSING)) {
+                let item = id.map(|id| format!("{id}: ")).unwrap_or_default();
+                let name = check["name"].as_str().unwrap_or("a check");
+                errors.add(format!("{item}\"{name}\" names {path}, which is not in the chat's folder"));
+            }
+        }
+    }
 }
 
 /// Measure, in the task's folder, what `measure` needs for a task with

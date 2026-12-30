@@ -28,7 +28,7 @@ function filled(control: ListedControl, { providers, read }: ProviderList, own?:
   const info = providerInfo(providers, own);
   const fill = (text: string, provider = own) => text
     .replaceAll(PROVIDER, provider ?? '')
-    .replaceAll('{page}', info?.settingsName ?? info?.cliName ?? providerName(providers, own))
+    .replaceAll('{page}', providerName(providers, own))
     .replaceAll('{parts}', info ? onThePage(info) : 'settings');
   const params = control.params.map(({ can, ...param }) => {
     // Any provider will do until the server has said which there are.

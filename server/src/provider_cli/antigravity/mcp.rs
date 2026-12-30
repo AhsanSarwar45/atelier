@@ -55,7 +55,7 @@ impl Mcp for Antigravity {
     fn add(&self, site: &Site, source: &str, id: &str, config: &Map<String, Value>) -> Result<(), String> {
         let path = file_for(site, source)?;
         if config.get("type").is_some_and(|kind| kind == "sse" || kind == "ws") {
-            return Err("Antigravity connects to a remote MCP server only over streamable HTTP.".into());
+            return Err("Antigravity CLI connects to a remote MCP server only over streamable HTTP.".into());
         }
         let mut entry = Map::new();
         for (key, value) in config.iter().filter(|(key, _)| *key != "type") {

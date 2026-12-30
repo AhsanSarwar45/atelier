@@ -19,11 +19,11 @@ export function patchSubagentControl(source) {
             this.codexAcpClient.readSessionThread(params.agentId),
         ]));
         if (child.sessionId !== root.sessionId) {
-            throw RequestError.invalidParams(undefined, \`Codex agent \${params.agentId} does not belong to this session\`);
+            throw RequestError.invalidParams(undefined, \`Subagent \${params.agentId} does not belong to this session\`);
         }
         const active = [...child.turns].reverse().find(turn => turn.status === "inProgress");
         if (!active) {
-            throw RequestError.invalidParams(undefined, \`Codex agent \${params.agentId} has no active turn to stop\`);
+            throw RequestError.invalidParams(undefined, \`Subagent \${params.agentId} has no active turn to stop\`);
         }
         await this.runWithProcessCheck(() => this.codexAcpClient.turnInterrupt({
             threadId: params.agentId,

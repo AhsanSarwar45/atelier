@@ -30,7 +30,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useMcpSignIn } from '@/workbench/mcp-sign-in';
 import type { Provider, McpElsewhere, McpPlace, McpServer, McpServerList, McpSignInStarted, McpSource, SettingsScope } from '@/workbench/protocol';
 import { ProviderCannot } from '@/workbench/provider-cannot';
-import { useProviderName } from '@/workbench/providers';
+import { useProvider } from '@/workbench/providers';
 import { sendCommand } from '@/workbench/use-session';
 
 function said(e: unknown): string {
@@ -240,7 +240,7 @@ export function McpServersPanel({
   /** Opens the plugin a server comes with on the Plugins tab. */
   onPlugin?: (plugin: string) => void;
 }) {
-  const name = useProviderName(provider);
+  const program = useProvider(provider)?.cliName ?? provider;
   const [open, setOpen] = useOpenItem(item, onItem);
   const [servers, setServers] = useState<McpServer[] | null>(null);
   const [places, setPlaces] = useState<McpPlace[]>([]);
@@ -463,7 +463,7 @@ export function McpServersPanel({
                     </Badge>
                   )}
                   {s.duplicateOf && (
-                    <Tooltip label={`${name} runs ${s.duplicateOf} in its place`}>
+                    <Tooltip label={`${program} runs ${s.duplicateOf} in its place`}>
                       <Badge variant="outline" size="sm" data-testid={`mcp-duplicate-${s.id}`}>
                         Duplicate
                       </Badge>

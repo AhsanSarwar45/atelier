@@ -57,8 +57,8 @@ pub struct Antigravity;
 
 static ABOUT: About = About {
     id: "antigravity",
-    name: "Antigravity",
-    spoken: "Antigravity",
+    name: "Gemini",
+    spoken: "Gemini",
     cli_name: "Antigravity CLI",
     program: Some(Program { name: "agy", variable: "AGY_PATH", ran: RAN, env: &[NO_UPDATE] }),
     install_page: "https://antigravity.google/docs/getting-started/?tab=cli",
@@ -71,8 +71,8 @@ static ABOUT: About = About {
 const RAN: Ran = Ran {
     kind: "run",
     says: &[
-        Said { with: &["acp"], said: "Ran Antigravity's ACP server", kind: None },
-        Said { with: &[], said: "Ran Antigravity {1}", kind: None },
+        Said { with: &["acp"], said: "Ran Antigravity CLI's ACP server", kind: None },
+        Said { with: &[], said: "Ran Antigravity CLI {1}", kind: None },
     ],
 };
 
@@ -117,8 +117,8 @@ impl CliAdapter for Antigravity {
     fn controls(&self) -> Controls {
         Controls {
             steer: Support::Yes(&Steer::SecondPrompt),
-            stop_main: Support::No("Antigravity stops a turn only as a whole."),
-            stop_all: Support::No("Antigravity ends the turn and each subagent by itself."),
+            stop_main: Support::No("Antigravity CLI stops a turn only as a whole."),
+            stop_all: Support::No("Antigravity CLI ends the turn and each subagent by itself."),
             stop_subagent: Support::Yes(&StopSubagent::Cancel),
             context_breakdown: Support::Yes(&ContextBreakdown::Recorded(context::window)),
             always_allow: Support::Yes(&AlwaysAllow::Kept(&Antigravity)),
@@ -163,7 +163,7 @@ impl CliAdapter for Antigravity {
     }
 
     fn apis(&self) -> Support<dyn Apis> {
-        Support::No("Antigravity's agent has no way to choose another API. Its own settings and environment choose it.")
+        Support::No("Antigravity CLI's agent has no way to choose another API. Its own settings and environment choose it.")
     }
 
     fn usage(&self) -> Support<dyn Usage> {

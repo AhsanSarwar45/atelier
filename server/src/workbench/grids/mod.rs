@@ -19,7 +19,7 @@ pub mod proof;
 pub mod search;
 pub mod watch;
 
-use super::tasks::TaskError;
+use super::tasks::{errors::Errors, TaskError};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -2987,38 +2987,49 @@ impl CellRef {
 
 /// Read a `cells` list; `with_reason` for `task done`'s.
 pub fn parse_cells(value: Option<&Value>, with_reason: bool) -> Result<Vec<CellRef>, String> {
-    let items = match value {
-        None | Some(Value::Null) => return Ok(Vec::new()),
-        Some(Value::Array(items)) => items,
-        Some(_) => return Err(format!("cells must be a list of {{grid, row, col{}}}", if with_reason { ", reason" } else { "" })),
-    };
+    let mut errors = Errors::default();
+    let cells = collect_cells(value, with_reason, &mut errors);
+    errors.finish(Some(cells))
+}
+
+/// `parse_cells`, adding what it finds to `errors`.
+pub fn collect_cells(value: Option<&Value>, with_reason: bool, errors: &mut Errors) -> Vec<CellRef> {
     let mut cells: Vec<CellRef> = Vec::new();
-    for (index, item) in items.iter().enumerate() {
-        let allowed: &[&str] = if with_reason { &["grid", "row", "col", "reason"] } else { &["grid", "row", "col"] };
-        let object = item.as_object().ok_or_else(|| format!("cells[{index}] must be an object: {{{}}}", allowed.join(", ")))?;
-        if let Some(unknown) = object.keys().find(|key| !allowed.contains(&key.as_str())) {
-            return Err(format!("cells[{index}].{unknown} is not a cell field (allowed: {})", allowed.join(", ")));
+    let items = match value {
+        None | Some(Value::Null) => return cells,
+        Some(Value::Array(items)) => items,
+        Some(_) => {
+            errors.add(format!("cells must be a list of {{grid, row, col{}}}", if with_reason { ", reason" } else { "" }));
+            return cells;
         }
-        let id = |key: &str| -> Result<String, String> {
+    };
+    let allowed: &[&str] = if with_reason { &["grid", "row", "col", "reason"] } else { &["grid", "row", "col"] };
+    for (index, item) in items.iter().enumerate() {
+        let Some(object) = item.as_object() else {
+            errors.add(format!("cells[{index}] must be an object: {{{}}}", allowed.join(", ")));
+            continue;
+        };
+        for unknown in object.keys().filter(|key| !allowed.contains(&key.as_str())) {
+            errors.add(format!("cells[{index}].{unknown} is not a cell field (allowed: {})", allowed.join(", ")));
+        }
+        let [grid, row, col] = ["grid", "row", "col"].map(|key| {
             let value = item[key].as_str().unwrap_or("");
-            if valid_id(value) {
-                Ok(value.to_string())
-            } else {
-                Err(format!("cells[{index}].{key} \"{value}\" is not a valid id ({ID_RULE})"))
+            let valid = valid_id(value);
+            if !valid {
+                errors.add(format!("cells[{index}].{key} \"{value}\" is not a valid id ({ID_RULE})"));
             }
-        };
-        let cell = CellRef {
-            grid: id("grid")?,
-            row: id("row")?,
-            col: id("col")?,
-            reason: item.get("reason").and_then(Value::as_str).map(str::trim).filter(|r| !r.is_empty()).map(str::to_string),
-        };
+            valid.then(|| value.to_string())
+        });
+        let (Some(grid), Some(row), Some(col)) = (grid, row, col) else { continue };
+        let reason = item.get("reason").and_then(Value::as_str).map(str::trim).filter(|r| !r.is_empty()).map(str::to_string);
+        let cell = CellRef { grid, row, col, reason };
         if cells.iter().any(|known| known.name() == cell.name()) {
-            return Err(format!("cells[{index}] {} is listed twice", cell.name()));
+            errors.add(format!("cells[{index}] {} is listed twice", cell.name()));
+            continue;
         }
         cells.push(cell);
     }
-    Ok(cells)
+    cells
 }
 
 /// Refused when one of these is not a live cell. A task only references
@@ -3668,7 +3679,7 @@ pub fn describe(id: &str, loaded: Option<&Loaded>, prints: &Prints, with_task: b
     let grid = &loaded.grid;
     let counts = counts(loaded, prints);
     let mut lines = vec![format!(
-        "@grid:{id} — coverage grid \"{}\" ({}{}): {}",
+        "@grid:{id} — coverage grid \"{}\" ({}{}): {}\nBefore you work on it, read the skill `atelier-grids`.",
         grid.title,
         grid.status,
         percent(loaded, &counts).map(|p| format!(", {p}% proved")).unwrap_or_default(),

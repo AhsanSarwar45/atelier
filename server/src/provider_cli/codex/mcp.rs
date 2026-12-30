@@ -98,7 +98,7 @@ impl Mcp for Codex {
     fn add(&self, site: &Site, source: &str, id: &str, config: &Map<String, Value>) -> Result<(), String> {
         let path = file_for(site, source)?;
         if let Some(unknown) = config.keys().find(|key| !KEYS.contains(&key.as_str())) {
-            return Err(format!("Codex does not know the server setting \"{unknown}\""));
+            return Err(format!("Codex CLI does not know the server setting \"{unknown}\""));
         }
         rewrite_toml(&path, |document| {
             set_toml(document.as_item_mut(), &["mcp_servers", id], &Value::Object(config.clone()))

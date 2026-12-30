@@ -94,13 +94,13 @@ describe('a permission card from a live agent', () => {
   });
 
   it('keeps the lines of a question that has several', () => {
-    const title = 'Antigravity runs these commands without asking.\n.gemini/hooks.json\n- make check\n- make lint';
+    const title = 'Antigravity CLI runs these commands without asking.\n.gemini/hooks.json\n- make check\n- make lint';
     const asked = (chosen: string | null) => (
       <PermissionCard sessionId="chat-1" askId="ask-1" title={title} toolName="commands from this repository" options={AS_CLAUDE_SENDS_THEM} chosen={chosen} />
     );
     const { rerender } = render(asked(null));
     expect(screen.getByText('Allow commands from this repository?')).toBeInTheDocument();
-    expect(screen.getByText('Antigravity runs these commands without asking.')).toBeInTheDocument();
+    expect(screen.getByText('Antigravity CLI runs these commands without asking.')).toBeInTheDocument();
     expect(screen.getByText(/make check/).textContent).toBe('.gemini/hooks.json\n- make check\n- make lint');
     expect(screen.getByText(/make check/)).toHaveClass('whitespace-pre-wrap');
 

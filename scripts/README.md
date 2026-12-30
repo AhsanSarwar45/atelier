@@ -19,7 +19,8 @@ What a script has to know about one provider, in a folder named by its id:
 - `adapter/`: the pin and the patches of the ACP adapter bundled for it. A
   provider whose own program speaks ACP has none.
 - `home.json`: where it keeps an account, so that a test server gets a folder of
-  its own. `providers/homes.py` reads it for every script that starts a server.
+  its own, and the variable that names its program. `providers/homes.py` reads it
+  for every script that starts a server.
 - `read-once-tests.txt`: its tests that `checks/nothing-is-read-twice.sh` runs.
 - `fresh-machine.json`: the fixture that plays its program in
   `fresh-machine.sh`.

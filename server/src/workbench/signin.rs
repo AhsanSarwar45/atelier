@@ -110,13 +110,13 @@ async fn ask_who(cli: &'static dyn CliAdapter, account: &Account) -> Result<Stan
     if who.in_a_terminal {
         run.env("NO_COLOR", "1").env("TERM", "xterm-256color");
         let command = run.unconfirmed(account)?.in_a_terminal(Purpose::Agent);
-        return Ok((who.read)(&asked_on_a_terminal(command, cli.about().name).await?, account));
+        return Ok((who.read)(&asked_on_a_terminal(command, cli.about().cli_name).await?, account));
     }
     let mut command = run.unconfirmed(account)?.command(Purpose::Agent);
     command.stdin(std::process::Stdio::null()).kill_on_drop(true);
     let finished = tokio::time::timeout(ANSWER_WITHIN, command.output())
         .await
-        .map_err(|_| format!("{} did not respond in time.", cli.about().name))?
+        .map_err(|_| format!("{} did not respond in time.", cli.about().cli_name))?
         .map_err(|why| why.to_string())?;
     // Both streams, because a program may say it on stderr on some machines
     // and on stdout on others.
@@ -188,13 +188,13 @@ pub async fn sign_out(cli: &'static dyn CliAdapter, account: &Account) -> Result
                 _ => Ok(()),
             };
         }
-        (SignOut::Remove(_), Account::System) => return Err(format!("Sign out of {} in a terminal.", cli.about().name)),
+        (SignOut::Remove(_), Account::System) => return Err(format!("Sign out of {} in a terminal.", cli.about().cli_name)),
     };
     let mut run = Run::new(cli)?;
     run.args(args);
     let mut command = run.unconfirmed(account)?.command(Purpose::Agent);
     command.stdin(std::process::Stdio::null()).kill_on_drop(true);
-    let name = cli.about().name;
+    let name = cli.about().cli_name;
     let finished = tokio::time::timeout(ANSWER_WITHIN, command.output())
         .await
         .map_err(|_| format!("{name} did not respond in time."))?
@@ -416,7 +416,7 @@ fn begin(cli: &'static dyn CliAdapter, account: &Account, then: SignedIn) -> Res
         Ok(child) => child,
         Err(why) => {
             finish(after, false);
-            return Err(format!("{} could not be started: {why}", cli.about().name));
+            return Err(format!("{} could not be started: {why}", cli.about().cli_name));
         }
     };
     drop(pair.slave);
@@ -500,7 +500,7 @@ async fn ended(attempt: &Attempt, child: &mut Box<dyn portable_pty::Child + Send
 async fn signed_in(attempt: &Attempt, account: &Account) -> Result<Standing, String> {
     match standing(attempt.cli, account).await {
         standing @ Standing::SignedIn { .. } => Ok(standing),
-        Standing::SignedOut => Err(format!("{} says that nobody is signed in.", attempt.cli.about().name)),
+        Standing::SignedOut => Err(format!("{} says that nobody is signed in.", attempt.cli.about().cli_name)),
         Standing::Unknown(why) => Err(why),
     }
 }

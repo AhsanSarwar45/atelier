@@ -16,6 +16,11 @@ adapter. This script fails, with a list, when shared code
 
 and when an adapter's folder has no `mod.rs`, `terms.txt` or `icon.svg`.
 
+A provider also has two names: `name` is the family of its models, `cli_name`
+the program the user installs. In its own folder this script fails when a
+quoted text has a program's name without its " CLI": the text has to say
+either the family or the whole name of the program.
+
 Tests may name providers. So may prose for people: README, docs, changelog.
 A word that means something else in one file is listed, with the reason, in
 `scripts/provider-names-allowed.tsv`; an entry nothing needs any more fails.
@@ -78,6 +83,26 @@ def split_names(line):
     return re.sub(r'(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])', '_', line)
 
 
+def programs(root, known):
+    """For each adapter whose program is called "Acme CLI": what finds "Acme"
+    alone. A path, a longer name and "Acme CLI" itself are left alone."""
+    found = {}
+    for name in known:
+        try:
+            called = re.search(r'\bcli_name: "([^"]+) CLI"', (root / ADAPTERS / name / 'mod.rs').read_text())
+        except OSError:
+            continue
+        if called:
+            found[name] = re.compile(rf'(?<![\w./-]){re.escape(called[1])}(?! CLI\b)(?![\w/-])')
+    return found
+
+
+def quoted(line):
+    """What is in double quotes on a line, without its comment."""
+    code = re.match(r'(?:[^"/]|"(?:[^"\\]|\\.)*"|/(?!/))*', line)[0]
+    return re.findall(r'"((?:[^"\\]|\\.)*)"', code)
+
+
 def without_tests(name, lines):
     """The lines of a file with its Rust test modules left out, numbered."""
     until = None
@@ -127,8 +152,13 @@ def main():
                 file, word, _why = line.split('\t')
                 allowed[(file, word.lower())] = line
 
+    half = programs(root, known)
     for name in files(root):
         parts = name.split('/')
+        if name.startswith(f'{ADAPTERS}/') and len(parts) > 4 and parts[3] in half and name.endswith(('.rs', '.json')) and not SKIPPED.search(name):
+            for number, line in without_tests(name, (root / name).read_text().split('\n')):
+                if any(half[parts[3]].search(text) for text in quoted(line)):
+                    problems.append((name, number, 'names a program without its "CLI"'))
         own = name.startswith(f'{ADAPTERS}/') and len(parts) > 4 and parts[3] in known
         own = own or (name.startswith('scripts/providers/') and len(parts) > 3 and parts[2] in known)
         if own or not READ.match(name) or SKIPPED.search(name) or name in (ALLOWED, 'scripts/check-provider-names.py'):

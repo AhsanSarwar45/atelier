@@ -545,7 +545,8 @@ fn diff_entry(id: &str, file: Option<&DiffFile>) -> String {
 
 /// What a bare `@matrix` asks of the agent (docs/grids.md, "Drafting").
 pub const NEW_GRID: &str = "@matrix — The user asks you to draft a coverage grid for the area this message describes: \
-one row per user-visible feature, one column per requirement, a cell for each pair. Steps:
+one row per user-visible feature, one column per requirement, a cell for each pair. \
+Read the skill `atelier-grids` first. Steps:
 1. Read the area's code. Write and commit a row-search script that prints one JSON line per feature, \
 `{\"id\", \"name\", \"paths\": [...]}`, plus a combination line `{\"id\", \"name\", \"kind\": \"combination\", \"of\": [ids]}` \
 for features that interact (share energy, a buffer or a pass). Ids are lower-case letters, digits, _ and -. Run it and check the output.
@@ -565,7 +566,7 @@ fn audit_entry(slugs: &[String]) -> String {
         return "@audit — The user asks for an audit, but no grid slug follows @audit. Ask which grid (`atelier grid list`).".into();
     };
     format!(
-        "@audit {slug} — The user asks you to audit coverage grid \"{slug}\" adversarially. Run `atelier grid audit {slug}` \
+        "@audit {slug} — The user asks you to audit coverage grid \"{slug}\" adversarially. Read the skill `atelier-grids` first. Run `atelier grid audit {slug}` \
 for its proved cells, each with its column's proof_rule, proof and last check. For each, decide whether the checks \
 really test the proof_rule, whether the ground truth is independent of the code under test, whether benchmarks are \
 measured rather than asserted, and whether combinations are really exercised. Read the tests themselves. Then give a \
@@ -575,7 +576,7 @@ with what is missing. Finish with `atelier grid audit {slug} --done`. You may no
 }
 
 /// What a bare `@task` asks of the agent.
-const NEW_TASK: &str = "@task — The user asks you to create a task from this message. Pick the type, give a reason for each type in `decisions`, draft the plan and run `atelier task create` (`atelier task types TYPE` prints the payload); do not ask for confirmation first.";
+const NEW_TASK: &str = "@task — The user asks you to create a task from this message. Pick the type, draft the plan and run `atelier task create` (`atelier task types TYPE` prints the payload); do not ask for confirmation first.";
 
 fn task_entry(id: &str, task: Option<&serde_json::Value>) -> String {
     if id.is_empty() {

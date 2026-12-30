@@ -13,6 +13,7 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { useSteadyCallback } from '@/hooks/use-steady-callback';
 import { useHandheldScreen } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
+import { useAppIcons } from '@/sift/app-icons';
 import { useSift } from '@/sift/enabled';
 import { whenEnabled } from '@/sift/guard';
 import { LISTS, VIDEO, type ChangeAddress } from '@/sift/paths';
@@ -48,6 +49,8 @@ function useFloats(): boolean {
   return floats;
 }
 
+const at = (path: string, search: string) => (search ? `${path}?${search}` : path);
+
 function Window({ onCover }: { /** Told whether an open video hides the page of Atelier below it. */ onCover: (covers: boolean) => void }) {
   const search = useSearchParams().toString();
   const path = usePathname();
@@ -67,6 +70,8 @@ function Window({ onCover }: { /** Told whether an open video hides the page of 
   const [started, setStarted] = useState(false);
   /** The address of the lists, for when they are not behind the video. */
   const lists = useRef('');
+  /** What of Sift was last in front. */
+  const [front, setFront] = useState<typeof LISTS | typeof VIDEO | null>(null);
   const video = onVideo ? search : phone && runs ? kept : null;
   const params = useMemo(() => new URLSearchParams(video ?? ''), [video]);
   const mini = !onVideo && !over && video !== null;
@@ -92,6 +97,17 @@ function Window({ onCover }: { /** Told whether an open video hides the page of 
     return () => window.removeEventListener('popstate', down);
   }, [over]);
 
+  useEffect(() => {
+    if (onLists) setFront(LISTS);
+    else if (onVideo || over) setFront(VIDEO);
+  }, [onLists, onVideo, over]);
+  const left = front === VIDEO ? video : onLists ? search : lists.current;
+  useAppIcons({
+    sift: front && left !== null ? at(front, left) : null,
+    atelier: onLists || onVideo ? null : at(path, search),
+    shows: onLists || onVideo ? 'sift' : over ? 'video over atelier' : 'atelier',
+  });
+
   const covers = floats || (over && !gone && !moving);
   useEffect(() => {
     onCover(covers);
@@ -107,7 +123,7 @@ function Window({ onCover }: { /** Told whether an open video hides the page of 
   const minimise = useSteadyCallback(() => {
     const steps = over ? 1 : stepsToLists();
     if (steps > 0) window.history.go(-steps);
-    else window.history.replaceState(null, '', lists.current ? `${LISTS}?${lists.current}` : LISTS);
+    else window.history.replaceState(null, '', at(LISTS, lists.current));
   });
   const expand = useSteadyCallback(() => {
     // The entry is for Back, which brings the video down.
@@ -132,7 +148,10 @@ function Window({ onCover }: { /** Told whether an open video hides the page of 
     event.preventDefault();
     show(link.search.slice(1));
   };
-  const close = useCallback(() => setKept(null), []);
+  const close = useCallback(() => {
+    setKept(null);
+    setFront(LISTS);
+  }, []);
   const start = useCallback(() => setStarted(true), []);
 
   return (

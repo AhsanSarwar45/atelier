@@ -223,7 +223,7 @@ test('accounts, usage, limits and settings show it as they show the others', asy
 
   for (const section of ['antigravity', 'limits', 'dependencies']) {
     await page.goto(`/settings?section=${section}`);
-    await expect(page.getByTestId('settings-body').getByText('Antigravity').first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('settings-body').getByText(section === 'dependencies' ? 'Antigravity CLI' : 'Gemini').first()).toBeVisible({ timeout: 30_000 });
     await page.waitForLoadState('networkidle');
     await shoot(page, `settings-${section}`);
   }

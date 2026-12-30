@@ -33,7 +33,7 @@ Payloads are JSON on stdin; copy their shape from `atelier task types TYPE`.
 atelier task list [--all]
 atelier task show N
 atelier task types [TYPE]
-atelier task create|propose    <<< '{"type":…,"title":…,"why":…,"decisions":{…},"plan":{…}}'
+atelier task create|propose    <<< '{"type":…,"title":…,"why":…,"plan":{…}}'
 atelier task start N
 atelier task check N ITEM
 atelier task block N --cause TEXT --needs TEXT
@@ -47,6 +47,8 @@ atelier task note N --text TEXT
 
 - Run each `atelier task` command on its own and leave its output alone: it
   prints the card the user sees. Never pipe it away or bundle it with work.
+- A refusal lists every error in the payload. Fix them all, then run the
+  command again.
 - `atelier task note N --text TEXT` leaves a note on any task for whoever
   works on it. `task show` prints the notes; read them first.
 
@@ -58,9 +60,6 @@ atelier task note N --text TEXT
 the install or project adds. `atelier task types` lists those on for this
 project. Use `general` only when nothing else fits.
 
-- **Decisions**: `create` and `propose` give one line per type that is on,
-  `{"bug": "…", "feature": "…", …}`: why the chosen type fits and why each
-  other does not. A missing or blank line is refused.
 - **Default items** every task of a type must do: answer each in
   `plan.requirements` with its id, text and `checks`, or `declined` with a
   one-line reason: `"requirements": [{"id": "phone", "text": "…", "checks":
@@ -165,72 +164,12 @@ approval.
 - **Owner reopened task #N** with a note: do it, then `done` again
   (starting the task first if the message says so).
 - **Owner undid the plan change**: continue with the earlier plan.
-- **The user created task #N from a grid**: start it and work its cells.
+- **The user created task #N from a grid**: read `atelier-grids`, start it and
+  work its cells.
 
 ## Grids
 
 A coverage grid lists an area's features (rows) against what each must do
-(columns). A cell is proved, a gap or N/A; a proof goes stale when its
-covered code or its checks change. `@matrix AREA` and `@audit SLUG` come
-with their own steps, `@grid:…` with the cells it names. You may draft a
-grid without `@matrix`. Nothing in a grid waits for the user: a draft,
-change, checks or N/A applies at once.
-
-```
-atelier grid list|show SLUG [ROW COL]
-atelier grid next SLUG [--row ROW | --col COL] [--batch N]
-atelier grid order SLUG        <<< '{"rows":[{"id":…,"after":[…],"reason":…}],"columns":[…],"cells":[{"row":…,"col":…,"after":[["ROW","COL"]],"reason":…}]}'
-atelier grid cases SLUG ROW COL  <<< '{"cases":[{"id":…,"given":…,"when":…,"then":…,"command":…,"covers":"r1g1"}],"dismiss":{"GAP":"reason"}}'
-atelier grid review SLUG ROW COL
-atelier grid prove SLUG ROW COL  <<< '{"summary":…,"commits":[…]}'
-atelier grid verify|na|reopen SLUG ROW COL [--reason TEXT]
-atelier grid note SLUG [--row ROW] [--col COL] --text TEXT
-atelier grid checks SLUG       <<< '{"columns":[{"id":…,"checks":[…]}]}'
-```
-
-**Checks.** A column's check templates apply to every row; `{row}` is
-their only placeholder. Row-specific scenarios belong in the cell's cases.
-A cell may add checks or replace them with `"override": true`; `watch`
-paths also make a proof stale.
-A cell without checks shows "Needs a check"; add column templates with
-`atelier grid checks SLUG`. Every check prints exactly one line
-`CASE <grid>/<row>/<col>/<case> PASS|FAIL <measured> <limit>` (`-` when
-none); wrap a command in `atelier case ID -- COMMAND`. Zero or several
-lines, or another id, make the run invalid; `red` must contain the case id.
-Changing checks makes the proved cells they apply to stale until `verify`
-or `prove` passes again.
-
-**Order.** A grid has no default order. Before anything else, write it
-with `atelier grid order`: every row and column, in working order, each
-with a reason; `after` names only earlier entries. Until then cells show
-"Needs order".
-
-**Cases.** Then give each cell its cases (one scenario each) with
-`atelier grid cases`, then run `atelier grid review`: a fresh agent lists
-missing scenarios as gaps. Answer each with a case (`covers`) or a
-dismissal with a reason, and review again until no gaps (after 3 rounds,
-answering the gaps finishes it). No one approves cases. A row's cells show
-"Needs cases" and cannot be proved until every cell of it is reviewed.
-Editing cases restarts review.
-
-**Steps.** order → cases → reviewed → proved (or N/A).
-`grid show SLUG ROW COL` prints `Step: STEP. Next: COMMAND`; every reply
-names them, and anything out of order is refused.
-
-**The loop.** `atelier grid next SLUG` (first ready cells; `--batch N`
-only for cheap cells) → make the cell's checks pass → commit →
-`atelier grid prove SLUG ROW COL` (runs the cell's checks) → repeat. A
-cell needs no task. A task may list cells; then tick each with
-`atelier task check N ROW.COL` once it is proved.
-
-**Branches.** Grid checks, cases and cell states
-belong to the project, not to a branch: every checkout sees the same grid. `prove` runs the checks
-in your own checkout, the project's folder or a worktree. A proof is judged
-in the checkout that has its commit, and in the project's folder once that
-is merged. The latest proof of a cell counts.
-
-- A task with `cells` ends with proof, N/A or a reason for each (`done`
-  takes `"cells":[{"grid","row","col","reason"}]`).
-- Pass cells only in an `@audit` request; reopen a cell that no longer
-  meets its requirement with `atelier grid reopen`.
-- Leave notes with `atelier grid note`; read those `grid next` prints.
+(columns). Read `atelier-grids` before any work on one: an `@matrix`,
+`@audit` or `@grid:…` request, a task with `cells`, or an `atelier grid`
+command. A cell needs no task, and you may draft a grid without `@matrix`.

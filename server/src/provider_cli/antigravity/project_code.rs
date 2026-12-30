@@ -30,7 +30,7 @@ impl ProjectCode for Antigravity {
     }
 
     fn leave_out(&self) -> Support<[&'static str]> {
-        Support::No("Antigravity cannot be started without them.")
+        Support::No("Antigravity CLI cannot be started without them.")
     }
 }
 

@@ -46,7 +46,7 @@ impl Usage for Codex {
     }
 
     fn breakdown(&self) -> Support<dyn Breakdown> {
-        Support::No("Codex does not say what the usage was spent on.")
+        Support::No("Codex CLI does not say what the usage was spent on.")
     }
 
     fn reset(&self) -> Support<dyn Resets> {

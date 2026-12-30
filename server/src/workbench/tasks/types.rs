@@ -5,6 +5,7 @@
 //! `atelier task types [TYPE]`, so the shape an agent is shown is the shape
 //! the server accepts (docs/tasks.md, "Types").
 
+use super::errors::Errors;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
@@ -377,19 +378,14 @@ fn kind_of(value: &Value) -> &'static str {
     }
 }
 
-fn object<'a>(value: &'a Value, at: &str) -> Result<&'a Row, String> {
-    value
-        .as_object()
-        .ok_or_else(|| format!("{at} must be an object, got {}", kind_of(value)))
+/// The readers below add an error for a field that is missing or malformed.
+fn object<'a>(value: &'a Value, at: &str, errors: &mut Errors) -> Option<&'a Row> {
+    errors.check(value.as_object().ok_or_else(|| format!("{at} must be an object, got {}", kind_of(value))))
 }
 
-fn only(row: &Row, allowed: &[&str], at: &str) -> Result<(), String> {
-    match row.keys().find(|key| !allowed.contains(&key.as_str())) {
-        Some(unknown) => Err(format!(
-            "{at}: {unknown} is not a field here (allowed: {})",
-            allowed.join(", ")
-        )),
-        None => Ok(()),
+fn only(row: &Row, allowed: &[&str], at: &str, errors: &mut Errors) {
+    for unknown in row.keys().filter(|key| !allowed.contains(&key.as_str())) {
+        errors.add(format!("{at}: {unknown} is not a field here (allowed: {})", allowed.join(", ")));
     }
 }
 
@@ -410,86 +406,76 @@ fn text_value<'a>(value: &'a Value, at: &str, limit: usize) -> Result<&'a str, S
     Ok(text)
 }
 
-fn text<'a>(row: &'a Row, key: &str, at: &str) -> Result<&'a str, String> {
-    let value = present(row, key).ok_or_else(|| format!("{at}: {key} is required (text)"))?;
-    text_value(value, &format!("{at}: {key}"), TEXT_LIMIT)
+/// A field's value, or None with an error saying what it must be.
+fn required<'a>(row: &'a Row, key: &str, at: &str, what: &str, errors: &mut Errors) -> Option<&'a Value> {
+    errors.check(present(row, key).ok_or_else(|| format!("{at}: {key} is required ({what})")))
 }
 
-fn long_text<'a>(row: &'a Row, key: &str, at: &str) -> Result<&'a str, String> {
-    let value = present(row, key).ok_or_else(|| format!("{at}: {key} is required (text)"))?;
-    text_value(value, &format!("{at}: {key}"), DOCUMENT_LIMIT)
+fn text<'a>(row: &'a Row, key: &str, at: &str, errors: &mut Errors) -> Option<&'a str> {
+    let value = required(row, key, at, "text", errors)?;
+    errors.check(text_value(value, &format!("{at}: {key}"), TEXT_LIMIT))
 }
 
-fn optional_text<'a>(row: &'a Row, key: &str, at: &str) -> Result<Option<&'a str>, String> {
-    present(row, key)
-        .map(|value| text_value(value, &format!("{at}: {key}"), TEXT_LIMIT))
-        .transpose()
+fn long_text<'a>(row: &'a Row, key: &str, at: &str, errors: &mut Errors) -> Option<&'a str> {
+    let value = required(row, key, at, "text", errors)?;
+    errors.check(text_value(value, &format!("{at}: {key}"), DOCUMENT_LIMIT))
 }
 
-fn boolean(row: &Row, key: &str, at: &str) -> Result<bool, String> {
-    match present(row, key) {
-        None => Err(format!("{at}: {key} is required (true or false)")),
-        Some(Value::Bool(flag)) => Ok(*flag),
-        Some(other) => Err(format!("{at}: {key} must be true or false, got {}", kind_of(other))),
+fn optional_text<'a>(row: &'a Row, key: &str, at: &str, errors: &mut Errors) -> Option<&'a str> {
+    present(row, key)?;
+    text(row, key, at, errors)
+}
+
+fn boolean(row: &Row, key: &str, at: &str, errors: &mut Errors) -> Option<bool> {
+    let value = required(row, key, at, "true or false", errors)?;
+    errors.check(value.as_bool().ok_or_else(|| format!("{at}: {key} must be true or false, got {}", kind_of(value))))
+}
+
+fn optional_boolean(row: &Row, key: &str, at: &str, errors: &mut Errors) -> Option<bool> {
+    present(row, key)?;
+    boolean(row, key, at, errors)
+}
+
+fn number(row: &Row, key: &str, at: &str, errors: &mut Errors) -> Option<f64> {
+    let value = required(row, key, at, "a number", errors)?;
+    let number = value.as_f64().filter(|n| n.is_finite());
+    errors.check(number.ok_or_else(|| format!("{at}: {key} must be a number, got {}", kind_of(value))))
+}
+
+fn integer(row: &Row, key: &str, at: &str, least: i64, errors: &mut Errors) -> Option<i64> {
+    let value = required(row, key, at, "a whole number", errors)?;
+    errors.check(match value.as_i64() {
+        None => Err(format!("{at}: {key} must be a whole number, got {}", kind_of(value))),
+        Some(whole) if whole < least => Err(format!("{at}: {key} is {whole}; it must be at least {least}")),
+        Some(whole) => Ok(whole),
+    })
+}
+
+fn one_of<'a>(row: &'a Row, key: &str, at: &str, allowed: &[&str], errors: &mut Errors) -> Option<&'a str> {
+    let word = present(row, key).and_then(|value| text_value(value, key, TEXT_LIMIT).ok());
+    errors.check(match word {
+        None => Err(format!("{at}: {key} is required and is one of {}", allowed.join(", "))),
+        Some(word) if !allowed.contains(&word) => Err(format!("{at}: {key} is \"{word}\"; it must be one of {}", allowed.join(", "))),
+        Some(word) => Ok(word),
+    })
+}
+
+/// A list's entries; none when it is missing or malformed.
+fn list<'a>(row: &'a Row, key: &str, at: &str, least: usize, errors: &mut Errors) -> &'a [Value] {
+    let Some(value) = required(row, key, at, "a list", errors) else { return &[] };
+    match value.as_array() {
+        None => errors.add(format!("{at}: {key} must be a list, got {}", kind_of(value))),
+        Some(items) if items.len() < least => errors.add(format!("{at}: {key} is empty; it needs at least {least}")),
+        Some(items) => return items,
     }
+    &[]
 }
 
-fn optional_boolean(row: &Row, key: &str, at: &str) -> Result<bool, String> {
-    match present(row, key) {
-        None => Ok(false),
-        Some(_) => boolean(row, key, at),
-    }
-}
-
-fn number(row: &Row, key: &str, at: &str) -> Result<f64, String> {
-    match present(row, key) {
-        None => Err(format!("{at}: {key} is required (a number)")),
-        Some(value) => value
-            .as_f64()
-            .filter(|n| n.is_finite())
-            .ok_or_else(|| format!("{at}: {key} must be a number, got {}", kind_of(value))),
-    }
-}
-
-fn integer(row: &Row, key: &str, at: &str, least: i64) -> Result<i64, String> {
-    let value = present(row, key).ok_or_else(|| format!("{at}: {key} is required (a whole number)"))?;
-    let whole = value
-        .as_i64()
-        .ok_or_else(|| format!("{at}: {key} must be a whole number, got {}", kind_of(value)))?;
-    if whole < least {
-        return Err(format!("{at}: {key} is {whole}; it must be at least {least}"));
-    }
-    Ok(whole)
-}
-
-fn one_of<'a>(row: &'a Row, key: &str, at: &str, allowed: &[&str]) -> Result<&'a str, String> {
-    let word = text(row, key, at).map_err(|_| {
-        format!("{at}: {key} is required and is one of {}", allowed.join(", "))
-    })?;
-    if !allowed.contains(&word) {
-        return Err(format!("{at}: {key} is \"{word}\"; it must be one of {}", allowed.join(", ")));
-    }
-    Ok(word)
-}
-
-fn list<'a>(row: &'a Row, key: &str, at: &str, least: usize) -> Result<&'a Vec<Value>, String> {
-    let value = present(row, key).ok_or_else(|| format!("{at}: {key} is required (a list)"))?;
-    let items = value
-        .as_array()
-        .ok_or_else(|| format!("{at}: {key} must be a list, got {}", kind_of(value)))?;
-    if items.len() < least {
-        return Err(format!("{at}: {key} is empty; it needs at least {least}"));
-    }
-    Ok(items)
-}
-
-fn texts<'a>(row: &'a Row, key: &str, at: &str, least: usize) -> Result<Vec<&'a str>, String> {
+fn texts(row: &Row, key: &str, at: &str, least: usize, errors: &mut Errors) {
     let base = if at.contains(':') || at.contains('[') { format!("{at}: {key}") } else { format!("{at}.{key}") };
-    list(row, key, at, least)?
-        .iter()
-        .enumerate()
-        .map(|(index, item)| text_value(item, &format!("{base}[{index}]"), TEXT_LIMIT))
-        .collect()
+    for (index, item) in list(row, key, at, least, errors).iter().enumerate() {
+        errors.check(text_value(item, &format!("{base}[{index}]"), TEXT_LIMIT));
+    }
 }
 
 /// A path for a field inside `at`: `plan` + `criteria` reads `plan.criteria`.
@@ -497,171 +483,160 @@ fn child(at: &str, key: &str) -> String {
     format!("{at}.{key}")
 }
 
-/// A plan list whose entries carry a unique `id`. Returns `(id, entry, path)`.
-fn plan_items<'a>(
-    row: &'a Row,
-    key: &str,
-    at: &str,
-    allowed: &[&str],
-) -> Result<Vec<(String, &'a Row, String)>, String> {
-    let mut seen: HashMap<String, usize> = HashMap::new();
+/// The entries of a plan list, each with its path. An entry carries an `id`,
+/// unique in the list, and may carry `checks`.
+fn plan_items<'a>(row: &'a Row, key: &str, at: &str, allowed: &[&str], errors: &mut Errors) -> Vec<(&'a Row, String)> {
+    let mut seen: HashMap<&str, usize> = HashMap::new();
+    let mut allowed = allowed.to_vec();
+    allowed.push("checks");
     let mut out = Vec::new();
-    for (index, item) in list(row, key, at, 1)?.iter().enumerate() {
+    for (index, item) in list(row, key, at, 1, errors).iter().enumerate() {
         let mut path = format!("{}[{index}]", child(at, key));
-        let entry = object(item, &path)?;
-        let id = match present(entry, "id") {
-            Some(Value::String(id)) if !id.trim().is_empty() => id.clone(),
-            Some(Value::String(_)) => return Err(format!("{path}: id is blank")),
-            Some(other) => return Err(format!("{path}: id must be text, got {}", kind_of(other))),
-            None => return Err(format!("{path}: id is required (text, unique in {key})")),
-        };
-        if id.chars().count() > 64 {
-            return Err(format!("{path}: id is longer than 64 characters"));
+        let Some(entry) = object(item, &path, errors) else { continue };
+        match present(entry, "id") {
+            Some(Value::String(id)) if id.trim().is_empty() => errors.add(format!("{path}: id is blank")),
+            Some(Value::String(id)) => {
+                if id.chars().count() > 64 {
+                    errors.add(format!("{path}: id is longer than 64 characters"));
+                }
+                match seen.get(id.as_str()) {
+                    Some(first) => errors.add(format!(
+                        "{path}: id \"{id}\" is already used by {}[{first}]; ids must be unique in {key}",
+                        child(at, key)
+                    )),
+                    None => {
+                        seen.insert(id, index);
+                    }
+                }
+                path = format!("{path} (id \"{id}\")");
+            }
+            Some(other) => errors.add(format!("{path}: id must be text, got {}", kind_of(other))),
+            None => errors.add(format!("{path}: id is required (text, unique in {key})")),
         }
-        if let Some(first) = seen.insert(id.clone(), index) {
-            return Err(format!(
-                "{path}: id \"{id}\" is already used by {}[{first}]; ids must be unique in {key}",
-                child(at, key)
-            ));
-        }
-        path = format!("{path} (id \"{id}\")");
-        let mut allowed = allowed.to_vec();
-        allowed.push("checks");
-        only(entry, &allowed, &path)?;
-        if let Some(checks) = present(entry, "checks") {
-            super::checks::parse_checks(checks, &child(&path, "checks"))?;
-        }
-        out.push((id, entry, path));
+        only(entry, &allowed, &path, errors);
+        plan_checks(entry, &path, errors);
+        out.push((entry, path));
     }
-    Ok(out)
+    out
 }
 
-/// The plan's own `checks`, for a type with no item list (bug, plan, review).
-fn plan_checks(row: &Row, at: &str) -> Result<(), String> {
+/// The `checks` of a plan item, or the plan's own for a type with no item
+/// list (bug, plan, review). `require_checks` says which are missing.
+fn plan_checks(row: &Row, at: &str, errors: &mut Errors) {
     if let Some(checks) = present(row, "checks") {
-        super::checks::parse_checks(checks, &child(at, "checks"))?;
+        super::checks::collect_checks(checks, &child(at, "checks"), errors);
     }
-    Ok(())
 }
 
-/// A result list that must have exactly one entry per plan id. Returned in
-/// the result's order as `(id, entry, path)`.
+/// The entries of a result list that must have exactly one per plan id, in
+/// the result's order as `(id, entry, path)`. An entry whose id is not a plan
+/// id, or is given twice, is left out.
 fn covering<'a>(
     plan_ids: &[String],
     row: &'a Row,
     key: &str,
     at: &str,
     allowed: &[&str],
-) -> Result<Vec<(String, &'a Row, String)>, String> {
+    errors: &mut Errors,
+) -> Vec<(&'a str, &'a Row, String)> {
     let name = child(at, key);
-    let value = present(row, key).ok_or_else(|| {
-        format!(
-            "{at}: {key} is required (a list with one entry for each plan id: {})",
-            plan_ids.join(", ")
-        )
-    })?;
-    let items = value
-        .as_array()
-        .ok_or_else(|| format!("{at}: {key} must be a list, got {}", kind_of(value)))?;
-    let mut seen: HashMap<String, usize> = HashMap::new();
+    let what = format!("a list with one entry for each plan id: {}", plan_ids.join(", "));
+    let Some(value) = required(row, key, at, &what, errors) else { return Vec::new() };
+    let Some(items) = value.as_array() else {
+        errors.add(format!("{at}: {key} must be a list, got {}", kind_of(value)));
+        return Vec::new();
+    };
+    let mut seen: HashMap<&str, usize> = HashMap::new();
     let mut out = Vec::new();
     for (index, item) in items.iter().enumerate() {
         let path = format!("{name}[{index}]");
-        let entry = object(item, &path)?;
-        let id = match present(entry, "id") {
-            Some(Value::String(id)) => id.clone(),
-            _ => {
-                return Err(format!(
-                    "{path}: id is required and must be one of the plan ids: {}",
-                    plan_ids.join(", ")
-                ))
-            }
+        let Some(entry) = object(item, &path, errors) else { continue };
+        let Some(id) = present(entry, "id").and_then(Value::as_str) else {
+            errors.add(format!("{path}: id is required and must be one of the plan ids: {}", plan_ids.join(", ")));
+            continue;
         };
-        if !plan_ids.contains(&id) {
-            return Err(format!(
-                "{path}: id \"{id}\" is not in the plan (plan ids: {})",
-                plan_ids.join(", ")
-            ));
+        if !plan_ids.iter().any(|known| known == id) {
+            errors.add(format!("{path}: id \"{id}\" is not in the plan (plan ids: {})", plan_ids.join(", ")));
+            continue;
         }
-        if let Some(first) = seen.insert(id.clone(), index) {
-            return Err(format!(
-                "{path}: id \"{id}\" is already covered by {name}[{first}]; give each plan id exactly once"
-            ));
+        if let Some(first) = seen.get(id) {
+            errors.add(format!("{path}: id \"{id}\" is already covered by {name}[{first}]; give each plan id exactly once"));
+            continue;
         }
+        seen.insert(id, index);
         let path = format!("{path} (id \"{id}\")");
-        only(entry, allowed, &path)?;
+        only(entry, allowed, &path, errors);
         out.push((id, entry, path));
     }
-    let missing: Vec<&str> = plan_ids
-        .iter()
-        .filter(|id| !seen.contains_key(*id))
-        .map(String::as_str)
-        .collect();
+    let missing: Vec<String> =
+        plan_ids.iter().filter(|id| !seen.contains_key(id.as_str())).map(|id| format!("\"{id}\"")).collect();
     if !missing.is_empty() {
-        return Err(format!(
+        errors.add(format!(
             "{name} does not cover plan id{} {}: every plan id needs exactly one entry (record each with `atelier task check` as you go, or give it in the done result)",
             if missing.len() == 1 { "" } else { "s" },
-            missing.iter().map(|id| format!("\"{id}\"")).collect::<Vec<_>>().join(", ")
+            missing.join(", ")
         ));
     }
-    Ok(out)
+    out
 }
 
 /// `{type, title, why}`, as followups and proposed tasks are written.
-pub fn check_suggestion(item: &Value, at: &str) -> Result<(), String> {
-    let row = object(item, at)?;
-    only(row, &["type", "title", "why"], at)?;
-    let kind = text(row, "type", at)?;
-    if find(kind).is_none() {
-        return Err(format!("{at}: type \"{kind}\" is not a task type (types: {})", names()));
+pub fn check_suggestion(item: &Value, at: &str, errors: &mut Errors) {
+    let Some(row) = object(item, at, errors) else { return };
+    only(row, &["type", "title", "why"], at, errors);
+    if let Some(kind) = text(row, "type", at, errors).filter(|kind| find(kind).is_none()) {
+        errors.add(format!("{at}: type \"{kind}\" is not a task type (types: {})", names()));
     }
-    check_title(text(row, "title", at)?, &format!("{at}: title"))?;
-    check_why(text(row, "why", at)?, &format!("{at}: why"))?;
-    Ok(())
+    if let Some(title) = text(row, "title", at, errors) {
+        check_title(title, &format!("{at}: title"), errors);
+    }
+    if let Some(why) = text(row, "why", at, errors) {
+        check_why(why, &format!("{at}: why"), errors);
+    }
 }
 
-pub fn check_title(title: &str, at: &str) -> Result<(), String> {
-    if title.trim().is_empty() {
-        return Err(format!("{at} is blank"));
-    }
-    if title.chars().count() > 120 {
-        return Err(format!("{at} is {} characters; the limit is 120", title.chars().count()));
-    }
-    if title.contains('\n') {
-        return Err(format!("{at} must be one line"));
-    }
-    Ok(())
+pub fn check_title(title: &str, at: &str, errors: &mut Errors) {
+    one_line(title, at, 120, errors);
 }
 
-pub fn check_why(why: &str, at: &str) -> Result<(), String> {
-    if why.trim().is_empty() {
-        return Err(format!("{at} is blank"));
+pub fn check_why(why: &str, at: &str, errors: &mut Errors) {
+    one_line(why, at, 300, errors);
+}
+
+/// Text that is not blank, up to `limit` characters, on one line.
+fn one_line(text: &str, at: &str, limit: usize, errors: &mut Errors) {
+    if text.trim().is_empty() {
+        return errors.add(format!("{at} is blank"));
     }
-    if why.chars().count() > 300 {
-        return Err(format!("{at} is {} characters; the limit is 300", why.chars().count()));
+    let count = text.chars().count();
+    if count > limit {
+        errors.add(format!("{at} is {count} characters; the limit is {limit}"));
     }
-    if why.contains('\n') {
-        return Err(format!("{at} must be one line"));
+    if text.contains('\n') {
+        errors.add(format!("{at} must be one line"));
     }
-    Ok(())
 }
 
 /// Check a plan for its type. A `mutants` key from older plans is accepted
 /// and ignored.
 pub fn check_plan(kind: &str, plan: &Value) -> Result<(), String> {
+    let mut errors = Errors::default();
+    collect_plan(kind, plan, &mut errors);
+    errors.finish(Some(()))
+}
+
+/// `check_plan`, adding what it finds to `errors`.
+pub fn collect_plan(kind: &str, plan: &Value, errors: &mut Errors) {
     let mut rest = plan.clone();
-    if let Some(mutants) = plan.get("mutants") {
-        if !mutants.is_boolean() {
-            return Err("plan.mutants must be true or false".into());
-        }
-        rest.as_object_mut().map(|row| row.remove("mutants"));
+    let mut take = |key: &str| rest.as_object_mut().and_then(|row| row.remove(key));
+    let (mutants, requirements) = (take("mutants"), take("requirements"));
+    if mutants.is_some_and(|mutants| !mutants.is_boolean()) {
+        errors.add("plan.mutants must be true or false");
     }
-    let requirements = rest.as_object_mut().and_then(|row| row.remove("requirements"));
-    check_plan_fields(kind, &rest)?;
+    collect_plan_fields(kind, &rest, errors);
     if let Some(requirements) = requirements {
-        check_requirements(kind, plan, &requirements)?;
+        collect_requirements(kind, plan, &requirements, errors);
     }
-    Ok(())
 }
 
 /// The type a kind is planned and checked as: itself when built in, and
@@ -675,37 +650,37 @@ pub fn shape(kind: &str) -> &str {
 /// type's default items (catalog.rs). Each has checks, or a reason it does
 /// not apply in `declined`, or (in a task the user made from grid cells)
 /// neither yet, which `start` refuses.
-fn check_requirements(kind: &str, plan: &Value, requirements: &Value) -> Result<(), String> {
+fn collect_requirements(kind: &str, plan: &Value, requirements: &Value, errors: &mut Errors) {
     let at = "plan.requirements";
-    let list = requirements.as_array().ok_or_else(|| format!("{at} must be a list of {{id, text, checks}} or {{id, text, declined}}"))?;
+    let Some(list) = requirements.as_array() else {
+        return errors.add(format!("{at} must be a list of {{id, text, checks}} or {{id, text, declined}}"));
+    };
     let items = item_ids(kind, plan);
     let mut seen: Vec<&str> = Vec::new();
     for (index, item) in list.iter().enumerate() {
-        let path = format!("{at}[{index}]");
-        let entry = object(item, &path)?;
-        only(entry, &["id", "text", "checks", "declined"], &path)?;
-        let id = text(entry, "id", &path)?;
-        text(entry, "text", &path)?;
-        if seen.contains(&id) {
-            return Err(format!("{path}: duplicate id \"{id}\" in requirements"));
-        }
-        if items.iter().any(|item| item == id) {
-            return Err(format!("{path}: id \"{id}\" is also a plan item; give the requirement another id"));
-        }
-        seen.push(id);
-        match (present(entry, "checks"), present(entry, "declined")) {
-            (Some(_), Some(_)) => return Err(format!("{path} (id \"{id}\"): specify either checks or declined, not both")),
-            (Some(checks), None) => {
-                super::checks::parse_checks(checks, &format!("{path}.checks"))?;
+        let mut path = format!("{at}[{index}]");
+        let Some(entry) = object(item, &path, errors) else { continue };
+        only(entry, &["id", "text", "checks", "declined"], &path, errors);
+        text(entry, "text", &path, errors);
+        if let Some(id) = text(entry, "id", &path, errors) {
+            if seen.contains(&id) {
+                errors.add(format!("{path}: duplicate id \"{id}\" in requirements"));
             }
-            (None, Some(Value::String(reason))) if !reason.trim().is_empty() => {}
-            (None, Some(_)) => {
-                return Err(format!("{path} (id \"{id}\"): declined is blank; say in a line why the item does not apply"))
+            if items.iter().any(|item| item == id) {
+                errors.add(format!("{path}: id \"{id}\" is also a plan item; give the requirement another id"));
             }
-            (None, None) => {}
+            seen.push(id);
+            path = format!("{path} (id \"{id}\")");
         }
+        let declined = present(entry, "declined");
+        if declined.is_some() && present(entry, "checks").is_some() {
+            errors.add(format!("{path}: specify either checks or declined, not both"));
+        }
+        if declined.is_some_and(|reason| reason.as_str().is_none_or(|reason| reason.trim().is_empty())) {
+            errors.add(format!("{path}: declined is blank; say in a line why the item does not apply"));
+        }
+        plan_checks(entry, &path, errors);
     }
-    Ok(())
 }
 
 /// The requirements of a plan that have neither checks nor a declined reason.
@@ -714,174 +689,173 @@ pub fn unanswered(plan: &Value) -> Vec<String> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|item| item.get("checks").is_none() && item.get("declined").is_none())
+        .filter(|item| ["checks", "declined"].iter().all(|key| item.get(key).is_none_or(Value::is_null)))
         .filter_map(|item| item["id"].as_str().map(str::to_string))
         .collect()
 }
 
-fn check_plan_fields(kind: &str, plan: &Value) -> Result<(), String> {
+fn collect_plan_fields(kind: &str, plan: &Value, errors: &mut Errors) {
     let at = "plan";
-    let row = object(plan, at)?;
+    let Some(row) = object(plan, at, errors) else { return };
     match kind {
         "bug" => {
-            only(row, &["symptom", "repro_steps", "expected", "actual", "suspected_area", "checks"], at)?;
-            plan_checks(row, at)?;
-            text(row, "symptom", at)?;
-            texts(row, "repro_steps", at, 1)?;
-            text(row, "expected", at)?;
-            text(row, "actual", at)?;
-            optional_text(row, "suspected_area", at)?;
+            only(row, &["symptom", "repro_steps", "expected", "actual", "suspected_area", "checks"], at, errors);
+            plan_checks(row, at, errors);
+            text(row, "symptom", at, errors);
+            texts(row, "repro_steps", at, 1, errors);
+            text(row, "expected", at, errors);
+            text(row, "actual", at, errors);
+            optional_text(row, "suspected_area", at, errors);
         }
         "feature" => {
-            only(row, &["outcome", "criteria"], at)?;
-            text(row, "outcome", at)?;
-            for (_, entry, path) in plan_items(row, "criteria", at, &["id", "text"])? {
-                text(entry, "text", &path)?;
+            only(row, &["outcome", "criteria"], at, errors);
+            text(row, "outcome", at, errors);
+            for (entry, path) in plan_items(row, "criteria", at, &["id", "text"], errors) {
+                text(entry, "text", &path, errors);
             }
         }
         "ui_change" => {
-            only(row, &["screens"], at)?;
-            for (_, entry, path) in plan_items(row, "screens", at, &["id", "name", "how_to_reach", "change"])? {
-                text(entry, "name", &path)?;
-                text(entry, "how_to_reach", &path)?;
-                text(entry, "change", &path)?;
+            only(row, &["screens"], at, errors);
+            for (entry, path) in plan_items(row, "screens", at, &["id", "name", "how_to_reach", "change"], errors) {
+                text(entry, "name", &path, errors);
+                text(entry, "how_to_reach", &path, errors);
+                text(entry, "change", &path, errors);
             }
         }
         "ui_feature" => {
-            only(row, &["outcome", "screens"], at)?;
-            text(row, "outcome", at)?;
-            for (_, entry, path) in plan_items(row, "screens", at, &["id", "name", "how_to_reach", "shows", "existed"])? {
-                text(entry, "name", &path)?;
-                text(entry, "how_to_reach", &path)?;
-                text(entry, "shows", &path)?;
-                optional_boolean(entry, "existed", &path)?;
+            only(row, &["outcome", "screens"], at, errors);
+            text(row, "outcome", at, errors);
+            for (entry, path) in plan_items(row, "screens", at, &["id", "name", "how_to_reach", "shows", "existed"], errors) {
+                text(entry, "name", &path, errors);
+                text(entry, "how_to_reach", &path, errors);
+                text(entry, "shows", &path, errors);
+                optional_boolean(entry, "existed", &path, errors);
             }
         }
         "render_feature" => {
-            only(row, &["outcome", "scenes"], at)?;
-            text(row, "outcome", at)?;
+            only(row, &["outcome", "scenes"], at, errors);
+            text(row, "outcome", at, errors);
             let allowed = ["id", "name", "scene", "camera", "shows", "existed", "reference"];
-            for (_, entry, path) in plan_items(row, "scenes", at, &allowed)? {
+            for (entry, path) in plan_items(row, "scenes", at, &allowed, errors) {
                 for key in ["name", "scene", "camera", "shows"] {
-                    text(entry, key, &path)?;
+                    text(entry, key, &path, errors);
                 }
-                optional_boolean(entry, "existed", &path)?;
-                optional_boolean(entry, "reference", &path)?;
+                optional_boolean(entry, "existed", &path, errors);
+                optional_boolean(entry, "reference", &path, errors);
             }
         }
         "ui_bug" => {
-            only(row, &["symptom", "repro_steps", "expected", "actual", "suspected_area", "screens"], at)?;
-            text(row, "symptom", at)?;
-            texts(row, "repro_steps", at, 1)?;
-            text(row, "expected", at)?;
-            text(row, "actual", at)?;
-            optional_text(row, "suspected_area", at)?;
-            for (_, entry, path) in plan_items(row, "screens", at, &["id", "name", "how_to_reach"])? {
-                text(entry, "name", &path)?;
-                text(entry, "how_to_reach", &path)?;
+            only(row, &["symptom", "repro_steps", "expected", "actual", "suspected_area", "screens"], at, errors);
+            text(row, "symptom", at, errors);
+            texts(row, "repro_steps", at, 1, errors);
+            text(row, "expected", at, errors);
+            text(row, "actual", at, errors);
+            optional_text(row, "suspected_area", at, errors);
+            for (entry, path) in plan_items(row, "screens", at, &["id", "name", "how_to_reach"], errors) {
+                text(entry, "name", &path, errors);
+                text(entry, "how_to_reach", &path, errors);
             }
         }
         "render_bug" => {
-            only(row, &["symptom", "repro_steps", "expected", "actual", "suspected_area", "scenes"], at)?;
-            text(row, "symptom", at)?;
-            texts(row, "repro_steps", at, 1)?;
-            text(row, "expected", at)?;
-            text(row, "actual", at)?;
-            optional_text(row, "suspected_area", at)?;
-            for (_, entry, path) in plan_items(row, "scenes", at, &["id", "scene", "camera", "reference"])? {
-                text(entry, "scene", &path)?;
-                text(entry, "camera", &path)?;
-                optional_boolean(entry, "reference", &path)?;
+            only(row, &["symptom", "repro_steps", "expected", "actual", "suspected_area", "scenes"], at, errors);
+            text(row, "symptom", at, errors);
+            texts(row, "repro_steps", at, 1, errors);
+            text(row, "expected", at, errors);
+            text(row, "actual", at, errors);
+            optional_text(row, "suspected_area", at, errors);
+            for (entry, path) in plan_items(row, "scenes", at, &["id", "scene", "camera", "reference"], errors) {
+                text(entry, "scene", &path, errors);
+                text(entry, "camera", &path, errors);
+                optional_boolean(entry, "reference", &path, errors);
             }
         }
-        "visual_bug" => return Err("visual_bug is no longer a task type: use ui_bug for a bug you see in the app's interface, or render_bug for a bug in what a 3D scene renders".into()),
+        "visual_bug" => errors.add("visual_bug is no longer a task type: use ui_bug for a bug you see in the app's interface, or render_bug for a bug in what a 3D scene renders"),
         "render_change" => {
-            only(row, &["scenes"], at)?;
-            for (_, entry, path) in plan_items(row, "scenes", at, &["id", "scene", "camera", "change", "reference"])? {
-                text(entry, "scene", &path)?;
-                text(entry, "camera", &path)?;
-                text(entry, "change", &path)?;
-                optional_boolean(entry, "reference", &path)?;
+            only(row, &["scenes"], at, errors);
+            for (entry, path) in plan_items(row, "scenes", at, &["id", "scene", "camera", "change", "reference"], errors) {
+                text(entry, "scene", &path, errors);
+                text(entry, "camera", &path, errors);
+                text(entry, "change", &path, errors);
+                optional_boolean(entry, "reference", &path, errors);
             }
         }
         "optimization" => {
-            only(row, &["targets"], at)?;
+            only(row, &["targets"], at, errors);
             let allowed = ["id", "name", "metric", "unit", "baseline", "target", "how_measured", "environment", "higher_is_better"];
-            for (_, entry, path) in plan_items(row, "targets", at, &allowed)? {
+            for (entry, path) in plan_items(row, "targets", at, &allowed, errors) {
                 for key in ["name", "metric", "unit"] {
-                    text(entry, key, &path)?;
+                    text(entry, key, &path, errors);
                 }
-                number(entry, "baseline", &path)?;
-                number(entry, "target", &path)?;
-                text(entry, "how_measured", &path)?;
-                text(entry, "environment", &path)?;
-                optional_boolean(entry, "higher_is_better", &path)?;
+                number(entry, "baseline", &path, errors);
+                number(entry, "target", &path, errors);
+                text(entry, "how_measured", &path, errors);
+                text(entry, "environment", &path, errors);
+                optional_boolean(entry, "higher_is_better", &path, errors);
             }
         }
         "plan" => {
-            only(row, &["question", "scope", "constraints", "checks"], at)?;
-            plan_checks(row, at)?;
-            text(row, "question", at)?;
-            text(row, "scope", at)?;
-            texts(row, "constraints", at, 0)?;
+            only(row, &["question", "scope", "constraints", "checks"], at, errors);
+            plan_checks(row, at, errors);
+            text(row, "question", at, errors);
+            text(row, "scope", at, errors);
+            texts(row, "constraints", at, 0, errors);
         }
         "investigation" => {
-            only(row, &["questions"], at)?;
-            for (_, entry, path) in plan_items(row, "questions", at, &["id", "text"])? {
-                text(entry, "text", &path)?;
+            only(row, &["questions"], at, errors);
+            for (entry, path) in plan_items(row, "questions", at, &["id", "text"], errors) {
+                text(entry, "text", &path, errors);
             }
         }
         "refactor" => {
-            only(row, &["change", "reason", "invariants"], at)?;
-            text(row, "change", at)?;
-            text(row, "reason", at)?;
-            for (_, entry, path) in plan_items(row, "invariants", at, &["id", "text"])? {
-                text(entry, "text", &path)?;
+            only(row, &["change", "reason", "invariants"], at, errors);
+            text(row, "change", at, errors);
+            text(row, "reason", at, errors);
+            for (entry, path) in plan_items(row, "invariants", at, &["id", "text"], errors) {
+                text(entry, "text", &path, errors);
             }
         }
         "tests" => {
-            only(row, &["behaviors"], at)?;
-            for (_, entry, path) in plan_items(row, "behaviors", at, &["id", "text"])? {
-                text(entry, "text", &path)?;
+            only(row, &["behaviors"], at, errors);
+            for (entry, path) in plan_items(row, "behaviors", at, &["id", "text"], errors) {
+                text(entry, "text", &path, errors);
             }
         }
         "review" => {
-            only(row, &["target", "focus", "checks"], at)?;
-            plan_checks(row, at)?;
-            text(row, "target", at)?;
-            texts(row, "focus", at, 0)?;
+            only(row, &["target", "focus", "checks"], at, errors);
+            plan_checks(row, at, errors);
+            text(row, "target", at, errors);
+            texts(row, "focus", at, 0, errors);
         }
         "qa" => {
-            only(row, &["scenarios"], at)?;
-            for (_, entry, path) in plan_items(row, "scenarios", at, &["id", "steps", "expected"])? {
-                texts(entry, "steps", &path, 1)?;
-                text(entry, "expected", &path)?;
+            only(row, &["scenarios"], at, errors);
+            for (entry, path) in plan_items(row, "scenarios", at, &["id", "steps", "expected"], errors) {
+                texts(entry, "steps", &path, 1, errors);
+                text(entry, "expected", &path, errors);
             }
         }
         "docs" => {
-            only(row, &["audience", "pages"], at)?;
-            text(row, "audience", at)?;
-            for (_, entry, path) in plan_items(row, "pages", at, &["id", "path", "change"])? {
-                text(entry, "path", &path)?;
-                text(entry, "change", &path)?;
+            only(row, &["audience", "pages"], at, errors);
+            text(row, "audience", at, errors);
+            for (entry, path) in plan_items(row, "pages", at, &["id", "path", "change"], errors) {
+                text(entry, "path", &path, errors);
+                text(entry, "change", &path, errors);
             }
         }
         "chore" => {
-            only(row, &["steps"], at)?;
-            for (_, entry, path) in plan_items(row, "steps", at, &["id", "text"])? {
-                text(entry, "text", &path)?;
+            only(row, &["steps"], at, errors);
+            for (entry, path) in plan_items(row, "steps", at, &["id", "text"], errors) {
+                text(entry, "text", &path, errors);
             }
         }
         "general" => {
-            only(row, &["outcome", "done_when"], at)?;
-            text(row, "outcome", at)?;
-            for (_, entry, path) in plan_items(row, "done_when", at, &["id", "text"])? {
-                text(entry, "text", &path)?;
+            only(row, &["outcome", "done_when"], at, errors);
+            text(row, "outcome", at, errors);
+            for (entry, path) in plan_items(row, "done_when", at, &["id", "text"], errors) {
+                text(entry, "text", &path, errors);
             }
         }
-        other => return Err(format!("type \"{other}\" is not a task type (types: {})", names())),
+        other => errors.add(format!("type \"{other}\" is not a task type (types: {})", names())),
     }
-    Ok(())
 }
 
 /// A plan list's ids, from a plan that has already been checked.
@@ -942,103 +916,98 @@ fn entry_fields(kind: &str) -> &'static [&'static str] {
 
 /// Check one result entry against its plan item. Returns the reason when the
 /// item was not met, None when it was.
-fn check_item(kind: &str, plan_item: &Value, entry: &Row, path: &str) -> Result<Option<String>, String> {
-    let unmet = |flag: bool, why: Option<&str>, key: &str, because: &str| -> Result<Option<String>, String> {
-        if flag {
-            return Ok(None);
+fn check_item(kind: &str, plan_item: &Value, entry: &Row, path: &str, errors: &mut Errors) -> Option<String> {
+    // The reason an unmet item needs, from the field that gives it.
+    let unmet = |met: Option<bool>, key: &str, because: &str, errors: &mut Errors| -> Option<String> {
+        let why = optional_text(entry, key, path, errors);
+        if met != Some(false) {
+            return None;
         }
-        why.map(|why| Some(why.to_string()))
-            .ok_or_else(|| format!("{path}: {key} is required because {because}"))
+        if present(entry, key).is_none() {
+            errors.add(format!("{path}: {key} is required because {because}"));
+        }
+        why.map(str::to_string)
     };
     match shape(kind) {
         "feature" | "general" => {
-            let met = boolean(entry, "met", path)?;
-            text(entry, "evidence", path)?;
-            let reason = optional_text(entry, "reason", path)?;
-            unmet(met, reason, "reason", "met is false")
+            let met = boolean(entry, "met", path, errors);
+            text(entry, "evidence", path, errors);
+            return unmet(met, "reason", "met is false", errors);
         }
         "ui_change" | "ui_feature" | "ui_bug" | "render_change" | "render_feature" | "render_bug" => {
             // A feature's new screen or scene has nothing to show before it.
             let feature = matches!(kind, "ui_feature" | "render_feature");
             let existed = plan_item.get("existed").and_then(Value::as_bool).unwrap_or(false);
-            if feature && existed && present(entry, "before").is_none() {
-                return Err(format!(
+            let unshown = feature && existed && present(entry, "before").is_none();
+            if unshown {
+                errors.add(format!(
                     "{path}: before is required because the plan says this {} existed (existed: true): give an image of how it looked before",
                     if kind == "ui_feature" { "screen" } else { "scene" }
                 ));
             }
-            images(entry, path, !feature || existed)?;
+            images(entry, path, !feature, errors);
             let wanted = plan_item.get("reference").and_then(Value::as_bool).unwrap_or(false);
-            match optional_text(entry, "reference", path)? {
-                Some(shot) => image(shot, "reference", path)?,
-                None if wanted => {
-                    return Err(format!(
-                        "{path}: reference is required because the plan asks for a reference image for this scene"
-                    ))
-                }
-                None => {}
+            if wanted && present(entry, "reference").is_none() {
+                errors.add(format!("{path}: reference is required because the plan asks for a reference image for this scene"));
             }
-            optional_text(entry, "notes", path)?;
-            Ok(None)
+            if let Some(shot) = optional_text(entry, "reference", path, errors) {
+                image(shot, "reference", path, errors);
+            }
+            optional_text(entry, "notes", path, errors);
         }
         "optimization" => {
-            number(entry, "before", path)?;
-            let after = number(entry, "after", path)?;
-            integer(entry, "runs", path, 1)?;
-            let why_faster = optional_text(entry, "why_faster", path)?;
-            let failure = optional_text(entry, "failure_reason", path)?;
-            let (met, how) = target_met(plan_item, after);
-            if met {
-                if why_faster.is_none() {
-                    return Err(format!("{path}: why_faster is required because {how}"));
+            number(entry, "before", path, errors);
+            let after = number(entry, "after", path, errors);
+            integer(entry, "runs", path, 1, errors);
+            optional_text(entry, "why_faster", path, errors);
+            let failure = optional_text(entry, "failure_reason", path, errors);
+            let (met, how) = target_met(plan_item, after?);
+            let given = |key: &str| present(entry, key).is_some();
+            if !met {
+                if !given("failure_reason") {
+                    errors.add(format!("{path}: failure_reason is required because {how}"));
                 }
-                if failure.is_some() {
-                    return Err(format!("{path}: failure_reason is only for a target that was missed, and {how}"));
-                }
-                Ok(None)
-            } else {
-                failure
-                    .map(|why| Some(why.to_string()))
-                    .ok_or_else(|| format!("{path}: failure_reason is required because {how}"))
+                return failure.map(str::to_string);
+            }
+            if !given("why_faster") {
+                errors.add(format!("{path}: why_faster is required because {how}"));
+            }
+            if given("failure_reason") {
+                errors.add(format!("{path}: failure_reason is only for a target that was missed, and {how}"));
             }
         }
         "investigation" => {
-            text(entry, "answer", path)?;
-            texts(entry, "evidence", path, 1)?;
-            one_of(entry, "confidence", path, &["low", "medium", "high"])?;
-            optional_text(entry, "recommendation", path)?;
-            Ok(None)
+            text(entry, "answer", path, errors);
+            texts(entry, "evidence", path, 1, errors);
+            one_of(entry, "confidence", path, &["low", "medium", "high"], errors);
+            optional_text(entry, "recommendation", path, errors);
         }
         "refactor" => {
-            text(entry, "how_verified", path)?;
-            Ok(None)
+            text(entry, "how_verified", path, errors);
         }
         "tests" => {
-            text(entry, "test_path", path)?;
-            text(entry, "test_name", path)?;
-            let fails = boolean(entry, "fails_without_code", path)?;
-            let reason = optional_text(entry, "reason", path)?;
-            unmet(fails, reason, "reason", "fails_without_code is false")
+            text(entry, "test_path", path, errors);
+            text(entry, "test_name", path, errors);
+            let fails = boolean(entry, "fails_without_code", path, errors);
+            return unmet(fails, "reason", "fails_without_code is false", errors);
         }
         "qa" => {
-            let passed = boolean(entry, "passed", path)?;
-            text(entry, "evidence", path)?;
-            let notes = optional_text(entry, "notes", path)?;
-            unmet(passed, notes, "notes", "passed is false")
+            let passed = boolean(entry, "passed", path, errors);
+            text(entry, "evidence", path, errors);
+            return unmet(passed, "notes", "passed is false", errors);
         }
         "docs" => {
-            text(entry, "path", path)?;
-            text(entry, "what_changed", path)?;
-            Ok(None)
+            text(entry, "path", path, errors);
+            text(entry, "what_changed", path, errors);
         }
         "chore" => {
-            let done = boolean(entry, "done", path)?;
-            optional_text(entry, "output", path)?;
-            let reason = optional_text(entry, "reason", path)?;
-            unmet(done, reason, "reason", "done is false")
+            let done = boolean(entry, "done", path, errors);
+            optional_text(entry, "output", path, errors);
+            return unmet(done, "reason", "done is false", errors);
         }
-        other => Err(format!("a {other} task has no plan items to check")),
+        other => errors.add(format!("a {other} task has no plan items to check")),
     }
+    None
 }
 
 /// The types whose every item is proved with images: what to use for
@@ -1053,32 +1022,31 @@ pub fn is_visual(kind: &str) -> bool {
 /// One stored image: the served address an uploaded PNG, JPEG, GIF or WebP
 /// file was given. A path still in the result was not uploaded: the file was
 /// missing, or not an image.
-fn image(shot: &str, side: &str, path: &str) -> Result<(), String> {
-    if is_served_image(shot) {
-        return Ok(());
+fn image(shot: &str, side: &str, path: &str, errors: &mut Errors) {
+    if !is_served_image(shot) {
+        errors.add(format!(
+            "{path}: {side} must be a path to a PNG, JPEG, GIF or WebP file in the session's folder; \"{shot}\" could not be loaded as one (missing, or not an image)"
+        ));
     }
-    Err(format!(
-        "{path}: {side} must be a path to a PNG, JPEG, GIF or WebP file in the session's folder; \"{shot}\" could not be loaded as one (missing, or not an image)"
-    ))
 }
 
 /// A visual item's `before` and `after`: stored images, and not the same
 /// one. The served address is named by the file's SHA-256, so the same file
 /// given twice has the same address. `before` may be left out where it is
 /// not required (a new screen has no before).
-fn images(entry: &Row, path: &str, before_required: bool) -> Result<(), String> {
-    let before = if before_required { Some(text(entry, "before", path)?) } else { optional_text(entry, "before", path)? };
-    let after = text(entry, "after", path)?;
-    if let Some(before) = before {
-        image(before, "before", path)?;
+fn images(entry: &Row, path: &str, before_required: bool, errors: &mut Errors) {
+    let before = if before_required { text(entry, "before", path, errors) } else { optional_text(entry, "before", path, errors) };
+    let after = text(entry, "after", path, errors);
+    for (shot, side) in [(before, "before"), (after, "after")] {
+        if let Some(shot) = shot {
+            image(shot, side, path, errors);
+        }
     }
-    image(after, "after", path)?;
-    if before == Some(after) {
-        return Err(format!(
+    if before.is_some() && before == after {
+        errors.add(format!(
             "{path}: before and after are the same image (the same file contents); before shows how it was, after shows the change"
         ));
     }
-    Ok(())
 }
 
 /// A plan item by its id, from a plan that has already been checked.
@@ -1088,26 +1056,25 @@ fn plan_item<'a>(plan: &'a Value, key: &str, id: &str) -> Option<&'a Value> {
 
 /// Check every entry of a type's item list against the plan, adding each
 /// unmet item to `unmet` as `id: reason`.
-fn check_items(kind: &str, plan: &Value, row: &Row, at: &str, unmet: &mut Vec<String>) -> Result<(), String> {
-    let (plan_key, result_key) = item_lists(kind).ok_or_else(|| format!("a {kind} task has no plan items"))?;
+fn check_items(kind: &str, plan: &Value, row: &Row, at: &str, unmet: &mut Vec<String>, errors: &mut Errors) {
+    let Some((plan_key, result_key)) = item_lists(kind) else { return };
     // A plan with checks: the server ran each item's checks, so done gives
     // no entries for them. Visual types still give each item's images.
     if super::checks::is_checked(plan) && !is_visual(kind) {
         if present(row, result_key).is_some() {
-            return Err(format!(
+            errors.add(format!(
                 "{at}: {result_key} is not given for a task with checks: the server ran each item's checks and ticked it. \
                  Give only the type's other fields (see `atelier task types {kind}`)"
             ));
         }
-        return Ok(());
+        return;
     }
-    for (id, entry, path) in covering(&plan_ids(plan, plan_key), row, result_key, at, entry_fields(kind))? {
-        let item = plan_item(plan, plan_key, &id).unwrap_or(&Value::Null);
-        if let Some(reason) = check_item(kind, item, entry, &path)? {
+    for (id, entry, path) in covering(&plan_ids(plan, plan_key), row, result_key, at, entry_fields(kind), errors) {
+        let item = plan_item(plan, plan_key, id).unwrap_or(&Value::Null);
+        if let Some(reason) = check_item(kind, item, entry, &path, errors) {
             unmet.push(format!("{id}: {reason}"));
         }
     }
-    Ok(())
 }
 
 /// One plan item's result entry, as `atelier task check N ITEM` records it
@@ -1123,16 +1090,13 @@ pub fn check_one(kind: &str, plan: &Value, item: &str, entry: &Value) -> Result<
         format!("\"{item}\" is not an item in the plan (plan {plan_key} ids: {})", ids.join(", "))
     })?;
     let path = format!("{result_key} entry (id \"{item}\")");
-    let row = object(entry, &path)?;
-    match present(row, "id") {
-        None => {}
-        Some(Value::String(id)) if id == item => {}
-        Some(other) => {
-            return Err(format!("{path}: id is {other}, but the command names \"{item}\"; leave id out or make them match"))
-        }
+    let mut errors = Errors::default();
+    let Some(row) = object(entry, &path, &mut errors) else { return errors.finish(None) };
+    if let Some(other) = present(row, "id").filter(|id| id.as_str() != Some(item)) {
+        errors.add(format!("{path}: id is {other}, but the command names \"{item}\"; leave id out or make them match"));
     }
-    only(row, entry_fields(kind), &path)?;
-    let reason = check_item(kind, planned, row, &path)?;
+    only(row, entry_fields(kind), &path, &mut errors);
+    let reason = check_item(kind, planned, row, &path, &mut errors);
     let mut stored = Row::new();
     stored.insert("id".into(), json!(item));
     for (key, value) in row {
@@ -1140,7 +1104,7 @@ pub fn check_one(kind: &str, plan: &Value, item: &str, entry: &Value) -> Result<
             stored.insert(key.clone(), value.clone());
         }
     }
-    Ok((Value::Object(stored), reason))
+    errors.finish(Some((Value::Object(stored), reason)))
 }
 
 /// The plan ids a type ticks, in plan order (empty for a type with none).
@@ -1151,96 +1115,103 @@ pub fn item_ids(kind: &str, plan: &Value) -> Vec<String> {
 /// Check a result against the (approved) plan. Returns the unmet plan items,
 /// each with its reason; an empty list means no unmet criteria.
 pub fn check_result(kind: &str, plan: &Value, result: &Value) -> Result<Vec<String>, String> {
+    let mut errors = Errors::default();
+    let unmet = collect_result(kind, plan, result, &mut errors);
+    errors.finish(Some(unmet))
+}
+
+/// `check_result`, adding what it finds to `errors`.
+pub fn collect_result(kind: &str, plan: &Value, result: &Value, errors: &mut Errors) -> Vec<String> {
     let at = "result";
-    let row = object(result, at)?;
     let mut unmet = Vec::new();
+    let Some(row) = object(result, at, errors) else { return unmet };
     let kind = shape(kind);
     match kind {
         "ui_bug" | "render_bug" => {
             let (_, list) = item_lists(kind).unwrap();
-            only(row, &["root_cause", "fix", list], at)?;
-            text(row, "root_cause", at)?;
-            text(row, "fix", at)?;
-            check_items(kind, plan, row, at, &mut unmet)?;
+            only(row, &["root_cause", "fix", list], at, errors);
+            text(row, "root_cause", at, errors);
+            text(row, "fix", at, errors);
+            check_items(kind, plan, row, at, &mut unmet, errors);
         }
         "bug" => {
-            only(row, &["root_cause", "fix", "proof", "regression_checked", "screens"], at)?;
-            text(row, "root_cause", at)?;
-            text(row, "fix", at)?;
-            text(row, "proof", at)?;
-            texts(row, "regression_checked", at, 0)?;
-            screenshots(row, at)?;
+            only(row, &["root_cause", "fix", "proof", "regression_checked", "screens"], at, errors);
+            text(row, "root_cause", at, errors);
+            text(row, "fix", at, errors);
+            text(row, "proof", at, errors);
+            texts(row, "regression_checked", at, 0, errors);
+            screenshots(row, at, errors);
         }
         "feature" => {
-            only(row, &["criteria", "screens"], at)?;
-            check_items(kind, plan, row, at, &mut unmet)?;
-            screenshots(row, at)?;
+            only(row, &["criteria", "screens"], at, errors);
+            check_items(kind, plan, row, at, &mut unmet, errors);
+            screenshots(row, at, errors);
         }
         "optimization" => {
-            only(row, &["method", "targets"], at)?;
-            text(row, "method", at)?;
-            check_items(kind, plan, row, at, &mut unmet)?;
+            only(row, &["method", "targets"], at, errors);
+            text(row, "method", at, errors);
+            check_items(kind, plan, row, at, &mut unmet, errors);
         }
         "plan" => {
-            only(row, &["document", "decisions", "open_questions", "proposed_tasks"], at)?;
-            long_text(row, "document", at)?;
-            texts(row, "decisions", at, 0)?;
-            texts(row, "open_questions", at, 0)?;
-            for (index, item) in list(row, "proposed_tasks", at, 0)?.iter().enumerate() {
-                check_suggestion(item, &format!("result.proposed_tasks[{index}]"))?;
+            only(row, &["document", "decisions", "open_questions", "proposed_tasks"], at, errors);
+            long_text(row, "document", at, errors);
+            texts(row, "decisions", at, 0, errors);
+            texts(row, "open_questions", at, 0, errors);
+            for (index, item) in list(row, "proposed_tasks", at, 0, errors).iter().enumerate() {
+                check_suggestion(item, &format!("result.proposed_tasks[{index}]"), errors);
             }
         }
         "refactor" => {
-            only(row, &["invariants", "files_changed", "net_lines", "deviations"], at)?;
-            check_items(kind, plan, row, at, &mut unmet)?;
-            integer(row, "files_changed", at, 0)?;
-            integer(row, "net_lines", at, i64::MIN)?;
-            texts(row, "deviations", at, 0)?;
+            only(row, &["invariants", "files_changed", "net_lines", "deviations"], at, errors);
+            check_items(kind, plan, row, at, &mut unmet, errors);
+            integer(row, "files_changed", at, 0, errors);
+            integer(row, "net_lines", at, i64::MIN, errors);
+            texts(row, "deviations", at, 0, errors);
         }
         "review" => {
-            only(row, &["verdict", "findings"], at)?;
-            let verdict = one_of(row, "verdict", at, &["approve", "changes_needed"])?;
-            let findings = list(row, "findings", at, 0)?;
-            if verdict == "changes_needed" && findings.is_empty() {
-                return Err("result: findings is empty, and verdict changes_needed needs at least one finding".into());
+            only(row, &["verdict", "findings"], at, errors);
+            let verdict = one_of(row, "verdict", at, &["approve", "changes_needed"], errors);
+            let findings = list(row, "findings", at, 0, errors);
+            if verdict == Some("changes_needed") && findings.is_empty() && present(row, "findings").is_some_and(Value::is_array) {
+                errors.add("result: findings is empty, and verdict changes_needed needs at least one finding");
             }
             for (index, item) in findings.iter().enumerate() {
                 let path = format!("result.findings[{index}]");
-                let entry = object(item, &path)?;
-                only(entry, &["severity", "location", "summary", "failure_scenario"], &path)?;
-                one_of(entry, "severity", &path, &["high", "medium", "low"])?;
-                text(entry, "location", &path)?;
-                text(entry, "summary", &path)?;
-                text(entry, "failure_scenario", &path)?;
+                let Some(entry) = object(item, &path, errors) else { continue };
+                only(entry, &["severity", "location", "summary", "failure_scenario"], &path, errors);
+                one_of(entry, "severity", &path, &["high", "medium", "low"], errors);
+                text(entry, "location", &path, errors);
+                text(entry, "summary", &path, errors);
+                text(entry, "failure_scenario", &path, errors);
             }
         }
         other => {
             let Some((_, result_key)) = item_lists(other) else {
-                return Err(format!("type \"{other}\" is not a task type (types: {})", names()));
+                errors.add(format!("type \"{other}\" is not a task type (types: {})", names()));
+                return unmet;
             };
-            only(row, &[result_key], at)?;
-            check_items(kind, plan, row, at, &mut unmet)?;
+            only(row, &[result_key], at, errors);
+            check_items(kind, plan, row, at, &mut unmet, errors);
         }
     }
-    Ok(unmet)
+    unmet
 }
 
 /// The optional `screens[] {name, before?, after}` of a `feature` or `bug`
 /// result: screenshots of what the commits changed on screen, checked against the
 /// visual types' image rule. Required when the commits change visual files
 /// (`visual_files`).
-fn screenshots(row: &Row, at: &str) -> Result<(), String> {
+fn screenshots(row: &Row, at: &str, errors: &mut Errors) {
     if present(row, "screens").is_none() {
-        return Ok(());
+        return;
     }
-    for (index, item) in list(row, "screens", at, 1)?.iter().enumerate() {
+    for (index, item) in list(row, "screens", at, 1, errors).iter().enumerate() {
         let path = format!("{at}.screens[{index}]");
-        let entry = object(item, &path)?;
-        only(entry, &["name", "before", "after"], &path)?;
-        text(entry, "name", &path)?;
-        images(entry, &path, false)?;
+        let Some(entry) = object(item, &path, errors) else { continue };
+        only(entry, &["name", "before", "after"], &path, errors);
+        text(entry, "name", &path, errors);
+        images(entry, &path, false, errors);
     }
-    Ok(())
 }
 
 /// Whether a result carries screenshots (`screenshots`).
@@ -1361,7 +1332,8 @@ mod tests {
             {"id": "images", "met": true, "evidence": "e"}]})),
             "result.criteria[1]: id \"export\" is already covered by result.criteria[0]; give each plan id exactly once");
         assert_eq!(result_error("feature", plan, json!({"criteria": [{"id": "nope", "met": true, "evidence": "e"}]})),
-            "result.criteria[0]: id \"nope\" is not in the plan (plan ids: export, images)");
+            "The payload has 2 errors:\n- result.criteria[0]: id \"nope\" is not in the plan (plan ids: export, images)\n\
+             - result.criteria does not cover plan ids \"export\", \"images\": every plan id needs exactly one entry (record each with `atelier task check` as you go, or give it in the done result)");
     }
 
     #[test]

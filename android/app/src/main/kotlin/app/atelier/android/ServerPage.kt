@@ -45,7 +45,8 @@ class ServerPage(activity: Activity, val server: String, private val owner: Owne
     }
 
     val view = WebView(activity)
-    var failed = false
+    /** The address that could not be loaded. */
+    var failed: String? = null
         private set
     /** The way back to the page, once it has sent its first message. */
     private var page: JavaScriptReplyProxy? = null
@@ -79,16 +80,22 @@ class ServerPage(activity: Activity, val server: String, private val owner: Owne
     }
 
     fun load(url: String) {
-        failed = false
+        failed = null
         page = null
         view.loadUrl(url)
     }
 
     /** Opens a page of the server, without loading the app again when it is already there. */
     fun open(url: String) {
-        if (url == view.url && !failed) return
-        if (page == null || failed) return load(url)
+        if (url == view.url && failed == null) return
+        if (page == null || failed != null) return load(url)
         tell(JSONObject().put("type", "open").put("href", url.removePrefix(server)))
+    }
+
+    /** Shows a side of the app, at `url` unless the page is on that side already. */
+    fun turn(side: Side, url: String) {
+        if (page == null || failed != null) return open(url)
+        tell(JSONObject().put("type", "side").put("side", side.key).put("href", url.removePrefix(server)))
     }
 
     fun tell(message: JSONObject) {
@@ -118,22 +125,22 @@ class ServerPage(activity: Activity, val server: String, private val owner: Owne
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-            if (!failed) owner.visited(url)
+            if (failed == null) owner.visited(url)
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (!request.isForMainFrame) return
-            failed = true
+            failed = request.url.toString()
             view.visibility = View.INVISIBLE
             owner.unreachable()
         }
 
         override fun onPageCommitVisible(view: WebView, url: String) {
-            if (!failed) view.visibility = View.VISIBLE
+            if (failed == null) view.visibility = View.VISIBLE
         }
 
         override fun onPageFinished(view: WebView, url: String) {
-            if (!failed) owner.loaded()
+            if (failed == null) owner.loaded()
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {

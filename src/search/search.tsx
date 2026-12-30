@@ -81,7 +81,9 @@ function FilterMenu({
   onChange: (value: string | null) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const shown = value ? (choices.find((c) => c.value.toLowerCase() === value.toLowerCase())?.label ?? value) : label;
+  const written = value?.toLowerCase();
+  const chosen = choices.find((c) => [c.value, ...(c.also ?? [])].some((word) => word.toLowerCase() === written));
+  const shown = value ? (chosen?.label ?? value) : label;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -118,7 +120,7 @@ function FilterMenu({
             key={choice.value}
             inset="md"
             radius="md"
-            selected={value?.toLowerCase() === choice.value.toLowerCase()}
+            selected={choice === chosen}
             data-testid={`${testId}-choice`}
             data-value={choice.value}
             onClick={() => {

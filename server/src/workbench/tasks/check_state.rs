@@ -257,41 +257,9 @@ pub fn edited_warning(edited: &[String]) -> String {
     )
 }
 
-/// The agent files an amend of a task with checks: a changed check must name files
-/// in the chat's folder. Their hashes are kept for `apply_amend`.
-pub fn file_amend(task: &mut TaskRow, plan: &Value, check_results: Option<&CheckResults>) -> Result<(), TaskError> {
-    let found = measured(check_results, "the amend")?;
-    let mut stored = stored(task);
-    let changed = checks::changed_checks(&task.kind, &task.plan, plan);
-    let mut problems = Vec::new();
-    let mut files = serde_json::Map::new();
-    for (item, checks) in &changed {
-        for check in checks {
-            for path in &check.files {
-                match found.hashes.get(path) {
-                    Some(sha) if sha == checks::MISSING => {
-                        problems.push(format!("{item}: \"{}\" names {path}, which is not in the chat's folder", check.name))
-                    }
-                    Some(sha) => {
-                        files.insert(path.clone(), json!(sha));
-                    }
-                    None => {}
-                }
-            }
-        }
-    }
-    if !problems.is_empty() {
-        return refuse(format!("the amendment cannot be submitted: {}", problems.join("; ")));
-    }
-    stored["amendProof"] = json!({"files": files});
-    task.check_state = Some(stored);
-    Ok(())
-}
-
 /// An amend of a task with checks applies: its changed checks' files are recorded
 /// anew, while the rest keep their approval.
 pub fn apply_amend(task: &mut TaskRow, plan: &Value, check_results: Option<&CheckResults>) -> Result<(), TaskError> {
-    checks::require_checks(&task.kind, plan)?;
     let found = measured(check_results, "the amend")?;
     let mut stored = stored(task);
     let changed = checks::changed_checks(&task.kind, &task.plan, plan);
@@ -354,7 +322,7 @@ pub(crate) mod tests {
             session: (!owner).then(|| "s1".to_string()),
             project: "p".into(),
             number,
-            payload: crate::workbench::tasks::decided(payload),
+            payload,
             check_results,
             now: 1,
             ..Default::default()

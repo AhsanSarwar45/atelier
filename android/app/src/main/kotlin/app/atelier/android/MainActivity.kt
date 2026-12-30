@@ -92,7 +92,7 @@ class MainActivity : Activity(), ServerPage.Owner {
         super.onResume()
         inFront = true
         landing = false
-        show(opened?.data?.toString())
+        show(opened)
         opened = null
         tellStatus()
     }
@@ -116,8 +116,14 @@ class MainActivity : Activity(), ServerPage.Owner {
         super.onDestroy()
     }
 
-    /** Shows the current server, at the page a notification asked for if there is one. */
-    private fun show(asked: String?) {
+    /** Shows the current server, at the page a notification asked for or on the side an icon opens. */
+    private fun show(opened: Intent?) {
+        val asked = opened?.data?.toString()
+        val side = when {
+            opened == null -> null
+            opened.hasCategory(Intent.CATEGORY_LAUNCHER) -> Side.ATELIER
+            else -> Side.of(opened.getStringExtra(SIDE))
+        }
         val owner = asked?.let { servers.all.firstOrNull { server -> ServerAddress.owns(server, it) } }
         if (owner != null) servers.connect(owner)
         val server = servers.current ?: return open(Intent(this, ServersActivity::class.java))
@@ -125,12 +131,16 @@ class MainActivity : Activity(), ServerPage.Owner {
 
         val shown = page
         if (shown?.server == server) {
-            if (owner != null) shown.open(asked) else if (shown.failed) shown.load(servers.lastPage(server))
+            when {
+                owner != null -> shown.open(asked)
+                side != null -> shown.turn(side, servers.lastPage(server, side))
+                else -> shown.failed?.let(shown::load)
+            }
         } else {
             remove(shown)
             page = ServerPage(this, server, this).also {
                 split.addView(it.view, 0, HALF)
-                it.load(if (owner != null) asked else servers.lastPage(server))
+                it.load(if (owner != null) asked else if (side != null) servers.lastPage(server, side) else servers.lastPage(server))
             }
         }
         pageOnScreen = page?.view?.url
@@ -205,6 +215,10 @@ class MainActivity : Activity(), ServerPage.Owner {
         when (message.optString("type")) {
             "status" -> tellStatus()
             "video" -> video.tell(message, fullScreen?.first ?: page?.view)
+            "sift" -> SiftActivity.enable(this, message.getBoolean("enabled"))
+            "left" -> page?.server?.let { server ->
+                Side.of(message.getString("side"))?.let { servers.leave(server, it, ServerAddress.page(server, message.getString("href"))) }
+            }
             "switch-server" -> open(Intent(this, ServersActivity::class.java))
             "enable-notifications" -> enableNotifications(ENABLE)
             "notification-settings" -> open(
@@ -402,6 +416,9 @@ class MainActivity : Activity(), ServerPage.Owner {
         /** The page the user is looking at now, which needs no notification. */
         @Volatile var pageOnScreen: String? = null
             private set
+
+        /** Which [Side] to open. */
+        const val SIDE = "side"
 
         private const val FILES = 1
         private const val ENABLE = 2

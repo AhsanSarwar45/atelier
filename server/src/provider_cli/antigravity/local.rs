@@ -107,7 +107,7 @@ impl Server {
                 return Err(did_not_start(account, &fs::read_to_string(&said).unwrap_or_default()));
             }
             if begun.elapsed() > START {
-                return Err("Antigravity did not respond in time.".to_string().into());
+                return Err("Antigravity CLI did not respond in time.".to_string().into());
             }
             tokio::time::sleep(LOOK_AGAIN).await;
         }
@@ -115,8 +115,8 @@ impl Server {
 
     pub async fn ask(&self, method: &str, what: &Value) -> Result<Value, Unanswered> {
         let lost = |error: reqwest::Error| {
-            tracing::debug!(%error, method, "Antigravity's local server did not answer");
-            Unanswered::Lost(if error.is_timeout() { "Antigravity did not respond in time." } else { "Antigravity stopped responding." }.into())
+            tracing::debug!(%error, method, "Antigravity CLI's local server did not answer");
+            Unanswered::Lost(if error.is_timeout() { "Antigravity CLI did not respond in time." } else { "Antigravity CLI stopped responding." }.into())
         };
         let question = self.client.post(format!("{}/{method}", self.address)).header("x-codeium-csrf-token", &self.word).json(what);
         let answer = question.timeout(ANSWER).send().await.map_err(lost)?;
@@ -124,9 +124,9 @@ impl Server {
         let said = answer.bytes().await.map_err(lost)?;
         let read = serde_json::from_slice::<Value>(&said).ok();
         if status.is_success() {
-            return read.ok_or_else(|| Unanswered::Lost("Antigravity's answer could not be read.".into()));
+            return read.ok_or_else(|| Unanswered::Lost("Antigravity CLI's answer could not be read.".into()));
         }
-        let why = read.and_then(|error| text(&error["message"])).map_or_else(|| format!("Antigravity returned {status}."), |message| why(&message));
+        let why = read.and_then(|error| text(&error["message"])).map_or_else(|| format!("Antigravity CLI returned {status}."), |message| why(&message));
         Err(Unanswered::Refused { status: status.as_u16(), why })
     }
 
@@ -208,7 +208,7 @@ fn did_not_start(account: &Account, said: &str) -> Refusal {
     if failure::read(said).is_some_and(|failure| failure.kind == Kind::SignIn) {
         return Refusal::signed_out(&Antigravity, account);
     }
-    format!("Antigravity's local server did not start. {}", flat(said)).trim().to_string().into()
+    format!("Antigravity CLI's local server did not start. {}", flat(said)).trim().to_string().into()
 }
 
 /// What an error says, without the name and the id it has for the program:

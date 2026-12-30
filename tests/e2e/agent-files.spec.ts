@@ -37,7 +37,7 @@ test('reads provider files, edits one in place and creates a missing one', async
   await expect(page.getByTestId('settings-section-library')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('files-account')).toContainText('System');
   await expect(page.getByRole('heading', { name: 'Claude', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Codex', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'ChatGPT', exact: true })).toBeVisible();
   await expect(page.getByTestId('agent-file-editor')).toContainText('# Personal instructions');
   await expect(page.getByTestId('agent-file-save')).toBeDisabled();
   // One place, one choice: the account above, the search box, and no scope chips
