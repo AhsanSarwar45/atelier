@@ -28,6 +28,11 @@ pub trait Maintenance: Send + Sync {
     /// them.
     fn sweep(&self, folder: &Path, older_than: Duration) -> Result<Swept, String>;
 
+    /// Delete the chats in which the provider's own agent only decided on an
+    /// approval request, once they have been idle for `older_than`, and answer
+    /// their ids. The chat that asked shows the decision.
+    fn clear_reviews(&self, folder: &Path, older_than: Duration) -> Result<Vec<String>, String>;
+
     /// The records of an account's chats that agents began. Nobody opens those
     /// again, so the images in them are replaced once they are finished.
     fn records_by_agents(&self, folder: &Path) -> Vec<PathBuf>;

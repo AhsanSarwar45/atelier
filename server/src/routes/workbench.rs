@@ -1895,18 +1895,21 @@ fn registered_roots(state: &WorkbenchState) -> Vec<std::path::PathBuf> {
 /// is never corrected, and the agent's answer for it is adopted as a person's
 /// (bw-p61.17).
 async fn recorded_sessions(state: &WorkbenchState, provider: &'static str, records: &'static dyn Records) -> Vec<Value> {
-    let accounts = state.registry.account_directories(provider);
+    let accounts = state.registry.every_account(provider);
     let read = tokio::task::spawn_blocking(move || {
-        accounts.iter().map(|account| records.list(account)).collect::<Vec<_>>()
+        accounts.into_iter().map(|(id, folder)| (id, records.list(&folder))).collect::<Vec<_>>()
     });
     let mut rows = Vec::new();
-    for listed in read.await.unwrap_or_default() {
+    for (account, listed) in read.await.unwrap_or_default() {
+        // The computer's own account is saved as none.
+        let profile = (account != crate::workbench::profiles::SYSTEM).then_some(account);
         match listed {
             Ok(chats) => rows.extend(chats.into_iter().map(|chat| {
                 json!({
                     "provider": provider, "externalId": chat.id, "lastActiveAt": chat.last_active_at,
                     "name": chat.name, "cwd": chat.cwd, "branch": chat.branch,
                     "lastSpokeAt": chat.last_spoke_at, "begunBy": chat.begun_by,
+                    "profile": profile,
                 })
             })),
             Err(error) => tracing::warn!(provider, %error, "could not list the chats of an account"),
@@ -1949,7 +1952,7 @@ fn with_records(provider: &str, listed: Vec<ListedSession>, recorded: Vec<Value>
             // (bw-t26l.20). And the folder: the record names the one the chat
             // was begun in, which is the one it is resumed from and the
             // project it belongs to (bw-6twt.1).
-            for field in ["name", "cwd", "branch", "lastActiveAt", "lastSpokeAt", "begunBy"] {
+            for field in ["name", "cwd", "branch", "lastActiveAt", "lastSpokeAt", "begunBy", "profile"] {
                 match known.get(field) {
                     Some(value) if !value.is_null() => {
                         row[field] = value.clone();
@@ -2007,6 +2010,12 @@ async fn restore(
         return Ok(Json(rows));
     }
 
+    // Older versions saved a chat found on the disk without its account.
+    let without_account: HashSet<String> = sessions
+        .iter()
+        .filter(|session| session.origin == "terminal" && session.profile.is_none())
+        .map(|session| session.id.clone())
+        .collect();
     let holds = state.external_sessions().await;
     let checkouts = checkouts_of(sessions.iter().map(|session| session.cwd.as_str())).await;
     let mut rows: Vec<Value> = sessions
@@ -2104,6 +2113,15 @@ async fn restore(
                         .await?;
                 }
             }
+            if let (Some(session_id), Some(profile)) = (row["sessionId"].as_str(), known["profile"].as_str()) {
+                if without_account.contains(session_id) {
+                    let patch = crate::workbench::store::SessionPatch {
+                        profile: Some(Some(profile.to_string())),
+                        ..crate::workbench::store::SessionPatch::default()
+                    };
+                    state.database().update_session(session_id.to_string(), patch, None).await?;
+                }
+            }
             // The saved row says where the chat runs. Discovery has already
             // put each row the user did not move back where its record
             // says it began (`correct_folders`); a moved chat's record still
@@ -2189,7 +2207,7 @@ async fn restore(
                 permission_mode: cli.modes().start.into(),
                 effort: None,
                 collaboration_mode: None,
-                profile: None,
+                profile: known["profile"].as_str().map(str::to_string),
                 title: known["name"].as_str().map(str::to_string),
                 state: "dormant".into(),
                 origin: "terminal".into(),
@@ -4488,6 +4506,42 @@ mod tests {
         let mut every = vec![json!({"externalId":"anywhere","cwd":"/tmp"})];
         only_in_this_folder(&mut every, None, &[]);
         assert_eq!(every.len(), 1);
+    }
+
+    /// A chat found on the disk is saved with the account that keeps it, and
+    /// one saved without it by an older version is given it.
+    #[tokio::test]
+    async fn a_discovered_chat_is_saved_with_its_account() {
+        let (_directory, state) = fixture();
+        let old = Session {
+            provider: "codex".into(),
+            external_id: Some("thread-old".into()),
+            project_path: "/work/project".into(),
+            cwd: "/work/project".into(),
+            origin: "terminal".into(),
+            profile: None,
+            begun_by: Some("person".into()),
+            ..a_chat("old", "p", "idle")
+        };
+        state.database().create_session(old).await.unwrap();
+        let listed = |id: &str, profile: Value| {
+            json!({
+                "provider": "codex", "externalId": id, "cwd": "/work/project", "begunBy": "person",
+                "lastActiveAt": "2026-01-02T00:00:00.000Z", "profile": profile,
+            })
+        };
+        let rows = vec![listed("thread-old", json!("work")), listed("thread-new", json!("work")), listed("thread-own", Value::Null)];
+        state.discovery_cache.lock().await.insert("/work/project".to_string(), (std::time::Instant::now(), rows));
+        restore(
+            State(state.clone()),
+            Query(RestoreQuery { metadata: None, project: Some("p".into()), path: Some("/work/project".into()), all: None, local: None }),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("the chat list failed"));
+        for (id, account) in [("thread-old", Some("work")), ("thread-new", Some("work")), ("thread-own", None)] {
+            let saved = state.database().session_by_external_id(id.to_string()).await.unwrap().unwrap();
+            assert_eq!(saved.profile.as_deref(), account, "ACCOUNT_NOT_SAVED: {id}");
+        }
     }
 
     /// An archived chat's provider record stays out of the chat list until
