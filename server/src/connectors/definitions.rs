@@ -183,13 +183,22 @@ impl Definition {
     }
 }
 
-fn icon(svg: &[u8]) -> String {
+pub fn icon(svg: &[u8]) -> String {
     format!("data:image/svg+xml;base64,{}", base64::engine::general_purpose::STANDARD.encode(svg))
+}
+
+/// The icon of a service that has no file of its own: the first letter of its name.
+fn letter(name: &str) -> String {
+    let letter = name.chars().find(|c| c.is_alphanumeric()).unwrap_or('?').to_uppercase();
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#fff" d="M0 0h32v32H0z"/><text x="16" y="22" text-anchor="middle" font-family="system-ui,sans-serif" font-size="17" font-weight="600" fill="#27272a">{letter}</text></svg>"##
+    );
+    icon(svg.as_bytes())
 }
 
 fn read(json: &[u8], svg: Option<&[u8]>) -> Result<Definition, String> {
     let mut definition: Definition = serde_json::from_slice(json).map_err(|error| error.to_string())?;
-    definition.icon = svg.map(icon);
+    definition.icon = Some(svg.map_or_else(|| letter(&definition.name), icon));
     Ok(definition)
 }
 

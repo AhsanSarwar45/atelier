@@ -11,19 +11,18 @@ import { useCallback, useEffect, useState } from 'react';
 import { Download, LogIn, LogOut, Trash2 } from 'lucide-react';
 
 import { importServers, readImportRows } from '@/components/settings/connectors/import-sheet';
-import { OpenRow, RowSwitch } from '@/components/settings/connectors/parts';
+import { ConnectorIcon, OpenRow, RowSwitch } from '@/components/settings/connectors/parts';
 import { projectsOf } from '@/components/settings/connectors/reach';
 import { useConnectors } from '@/components/settings/connectors/use-connectors';
 import { ItemDialog, useOpenItem } from '@/components/settings/item-page';
-import { KindIcon } from '@/components/settings/kind-icon';
-import { infoOfServer, McpPage } from '@/components/settings/mcp-page';
+import { AUTH, infoOfServer, McpPage } from '@/components/settings/mcp-page';
 import { SettingsGroup } from '@/components/settings/section';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
+import { cn } from '@/lib/utils';
 import type { OwnServer } from '@/workbench/connectors';
 import { useMcpSignIn } from '@/workbench/mcp-sign-in';
 import type { McpPlace, McpServer, McpServerList, McpSignInStarted, Provider } from '@/workbench/protocol';
@@ -37,16 +36,6 @@ function said(e: unknown): string {
 
 /** Why a switch cannot be used. */
 export const NOT_SWITCHABLE = 'This provider cannot leave a server out of one chat';
-
-/** Whether a remote server is signed in, as a badge. Nothing for a server without a sign-in. */
-export function McpAuthBadge({ server }: { server: McpServer }) {
-  if (!server.auth || server.notLoaded) return null;
-  return (
-    <Badge variant={server.auth === 'signedIn' ? 'success' : 'warning'} size="sm" data-testid={`mcp-auth-${server.id}`}>
-      {server.auth === 'signedIn' ? 'Signed in' : server.auth === 'expired' ? 'Sign-in expired' : 'Not signed in'}
-    </Badge>
-  );
-}
 
 const keyOf = (s: Pick<McpServer, 'source' | 'id'>) => `${s.source}/${s.id}`;
 
@@ -186,25 +175,36 @@ export function McpServersPanel({
   };
   const from = (s: McpServer) => (places.some((p) => p.source === s.source) ? `${providerName} settings` : s.from);
 
-  /** Sign in or out, for a server whose sign-in the provider lets Atelier change. */
-  const signButton = (s: McpServer) => {
-    const out = s.actions.includes('signOut');
-    if (!out && !s.actions.includes('signIn')) return null;
-    const words = out ? 'Sign out' : 'Sign in';
-    return (
-      <Button
-        variant="outline"
-        size="sm"
-        className="relative shrink-0 max-md:min-h-11"
-        disabled={busy !== null}
-        aria-label={`${words} ${out ? 'of' : 'to'} ${s.name}`}
-        onClick={() => void (out ? signOutOf(s) : signInTo(s))}
-        data-testid={`mcp-${out ? 'logout' : 'login'}-${s.id}`}
-      >
-        {out ? <LogOut /> : <LogIn />} {words}
+  /** What a row says about a server, after where it comes from: the first that holds. */
+  const stateOf = (s: McpServer): { kind: string; text: string; why?: string; warns?: boolean } | null => {
+    const by = own[keyOf(s)]?.replacedBy;
+    if (by) return { kind: 'replaced', text: `Replaced by ${by.name}`, why: `Chats use ${by.name}` };
+    if (s.notLoaded) return { kind: 'not-loaded', text: 'Not loaded', why: s.notLoaded };
+    if (s.duplicateOf) return { kind: 'duplicate', text: 'Duplicate', why: `${program} runs ${s.duplicateOf} in its place` };
+    if (s.approval === 'pending') return { kind: 'approval', text: 'Not yet approved', warns: true };
+    return s.auth ? { kind: 'auth', text: AUTH[s.auth], warns: s.auth !== 'signedIn' } : null;
+  };
+
+  /** The words a row says on hover, for the server's page: a phone has no hover. */
+  const standingOf = (s: McpServer) => {
+    const absent = stateOf(s)?.why;
+    if (absent) return { label: 'Not in chats', value: absent };
+    const { on, why } = switchOf(s);
+    return why === undefined ? undefined : { label: on ? 'Always on' : 'Always off', value: why };
+  };
+
+  const importButton = (s: McpServer, testId: string, className?: string) =>
+    own[keyOf(s)]?.importable && (
+      <Button variant="outline" size="sm" className={className} disabled={busy !== null} aria-label={`Import ${s.name}`} onClick={() => void importIt(s)} data-testid={`${testId}-${s.id}`}>
+        <Download /> Import
       </Button>
     );
-  };
+  const signInButton = (s: McpServer, testId: string, className?: string) =>
+    s.actions.includes('signIn') && (
+      <Button variant="outline" size="sm" className={className} disabled={busy !== null} aria-label={`Sign in to ${s.name}`} onClick={() => void signInTo(s)} data-testid={`${testId}-${s.id}`}>
+        <LogIn /> Sign in
+      </Button>
+    );
 
   // A plugin's page names its server bare, which is not always the id it is listed under.
   const page = open ? servers.find((s) => s.id === open) ?? servers.find((s) => s.plugin && s.name === open) : undefined;
@@ -215,12 +215,18 @@ export function McpServersPanel({
       <ItemDialog open={!!page} onClose={() => setOpen(null)} title={page?.name ?? heading} testId="mcp-dialog">
         {page && paged && (
           <McpPage
-            info={{ ...infoOfServer(page), from: from(page) }}
+            info={{ ...infoOfServer(page), icon: page.icon ?? own[keyOf(page)]?.icon ?? undefined, from: from(page), standing: standingOf(page) }}
             onPlugin={onPlugin}
             actions={
               <>
                 <RowSwitch label={`${page.name} on this account`} checked={paged.on} disabled={busy !== null} why={paged.why} onChange={(on) => void paged.set(on)} testId={`mcp-page-enabled-${page.id}`} />
-                {signButton(page)}
+                {importButton(page, 'mcp-page-import')}
+                {signInButton(page, 'mcp-page-login')}
+                {page.actions.includes('signOut') && (
+                  <Button variant="outline" size="sm" disabled={busy !== null} aria-label={`Sign out of ${page.name}`} onClick={() => void signOutOf(page)} data-testid={`mcp-page-logout-${page.id}`}>
+                    <LogOut /> Sign out
+                  </Button>
+                )}
                 {page.actions.includes('remove') && (
                   <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => void remove(page).then(() => setOpen(null))} data-testid={`mcp-page-remove-${page.id}`}>
                     <Trash2 /> Remove
@@ -235,56 +241,33 @@ export function McpServersPanel({
       <SettingsGroup title={heading}>
         {servers.map((s) => {
           const key = keyOf(s);
-          const its = own[key];
           const { on, why, set } = switchOf(s);
+          const state = stateOf(s);
           return (
             <OpenRow key={key} label={`Open ${s.name}`} onOpen={() => setOpen(s.id)} openTestId={`mcp-open-${s.id}`} data-testid={`mcp-server-${s.id}`}>
-              <KindIcon kind="server" src={s.icon} />
-              <div className="flex min-w-0 flex-1 flex-col gap-2 md:flex-row md:items-center md:gap-4">
-                <div className="min-w-0 md:w-52 md:shrink-0">
-                  <p className="truncate text-sm font-medium text-t-primary" title={s.id}>
-                    {s.title ?? s.name}
-                  </p>
-                  <p className="truncate text-xs text-t-muted" data-testid={`mcp-source-${s.id}`}>
-                    {from(s)}
-                  </p>
-                </div>
-                {/* Taken out when it is empty, so a phone's row does not keep a gap for it. */}
-                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 empty:hidden">
-                  {its?.replacedBy && (
-                    <Badge variant="secondary" className="max-w-full font-normal" data-testid={`mcp-replaced-${s.id}`}>
-                      <span className="truncate">Replaced by {its.replacedBy.name}</span>
-                    </Badge>
+              <ConnectorIcon icon={s.icon ?? own[key]?.icon ?? null} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-t-primary" title={s.id}>
+                  {s.title ?? s.name}
+                </p>
+                <p className="truncate text-xs text-t-muted">
+                  <span data-testid={`mcp-source-${s.id}`}>{from(s)}</span>
+                  {state && (
+                    <>
+                      {' · '}
+                      <Tooltip label={state.why}>
+                        <span className={cn(state.why && 'md:relative', state.warns && on && 'text-warning')} data-testid={`mcp-${state.kind}-${s.id}`}>
+                          {state.text}
+                        </span>
+                      </Tooltip>
+                    </>
                   )}
-                  {s.approval === 'pending' && (
-                    <Badge variant="warning" size="sm">
-                      Not yet approved
-                    </Badge>
-                  )}
-                  {s.duplicateOf && (
-                    <Tooltip label={`${program} runs ${s.duplicateOf} in its place`}>
-                      <Badge variant="outline" size="sm" className="relative" data-testid={`mcp-duplicate-${s.id}`}>
-                        Duplicate
-                      </Badge>
-                    </Tooltip>
-                  )}
-                  {s.notLoaded && (
-                    <Tooltip label={s.notLoaded}>
-                      <Badge variant="outline" size="sm" className="relative" data-testid={`mcp-not-loaded-${s.id}`}>
-                        Not loaded
-                      </Badge>
-                    </Tooltip>
-                  )}
-                  <McpAuthBadge server={s} />
-                  {its?.importable && (
-                    <Button variant="outline" size="sm" className="relative max-md:min-h-11" disabled={busy !== null} aria-label={`Import ${s.name}`} onClick={() => void importIt(s)} data-testid={`mcp-import-${s.id}`}>
-                      <Download /> Import
-                    </Button>
-                  )}
-                  {signButton(s)}
-                  {busy === key && <Spinner size="2xs" className="text-t-muted" />}
-                </div>
+                </p>
               </div>
+              {busy === key && <Spinner size="2xs" className="text-t-muted" />}
+              {/* A phone has them on the server's page. */}
+              {importButton(s, 'mcp-import', 'relative max-md:hidden')}
+              {state?.warns && signInButton(s, 'mcp-login', 'relative max-md:hidden')}
               {s.actions.includes('remove') && (
                 <Button
                   variant="ghost"

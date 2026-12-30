@@ -1,11 +1,12 @@
 /**
  * The connectors of one chat, in its details: the ones it has, with what is
- * wrong with them, then the ones it does not have and why. A row opens the
- * connector in Settings.
+ * wrong with them, the account's own servers that nobody signed in to, folded
+ * away, then the ones it does not have and why. A row opens the connector in
+ * Settings.
  */
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
 import Link from 'next/link';
 
@@ -14,7 +15,7 @@ import { Check, CircleUser, Clock, Folder, PowerOff, Replace, type LucideIcon } 
 import { ConnectorIcon, SignInAgain, canSignIn } from '@/components/settings/connectors/parts';
 import { useSignInAgain } from '@/components/settings/connectors/sign-in-again';
 import { useConnectors } from '@/components/settings/connectors/use-connectors';
-import { Badge } from '@/components/ui/badge';
+import { Collapsible, CollapsibleContent, CollapsibleTriggerRow } from '@/components/ui/collapsible';
 import { Panel } from '@/components/ui/panel';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Spinner } from '@/components/ui/spinner';
@@ -27,15 +28,20 @@ const WAITING_MS = 3000;
 
 const REASON: Record<ChatConnector['reasons'][number]['kind'], LucideIcon> = { account: CircleUser, project: Folder, replaced: Replace, off: PowerOff };
 
-/** The account's own tab in Settings, where a server of its own is switched and signed in to. */
-function accountHref({ provider, profileId }: ConnectorAccount): string {
-  const to = new URLSearchParams({ section: provider, tab: 'connectors' });
+/** The page of a server of the account's own, on the account's tab in Settings. */
+function serverHref({ provider, profileId }: ConnectorAccount, server: string): string {
+  const to = new URLSearchParams({ section: provider, tab: 'connectors', item: server });
   if (profileId !== SYSTEM_PROFILE) to.set('account', profileId);
   return `/settings?${to}`;
 }
 
+function repositoryHref(projectId: string): string {
+  return `/project?${new URLSearchParams({ id: projectId, settings: 'connectors' })}`;
+}
+
 interface ChatConnectorsProps {
   sessionId: string;
+  projectId: string | null;
   /** Whether the panel this is in is open. */
   shown: boolean;
   /** What the chat is doing. Its agent takes up a change between turns, and when it starts. */
@@ -50,7 +56,7 @@ export function ChatConnectors(props: ChatConnectorsProps) {
   return seen ? <Connectors {...props} /> : null;
 }
 
-function Connectors({ sessionId, shown, state, account }: ChatConnectorsProps) {
+function Connectors({ sessionId, projectId, shown, state, account }: ChatConnectorsProps) {
   const [listed, setListed] = useState<{ of: string; answer: Listed } | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -86,42 +92,64 @@ function Connectors({ sessionId, shown, state, account }: ChatConnectorsProps) {
 
   if (!now) return unread !== null ? <ReadFailed what="Couldn’t load the connectors." why={unread} onRetry={again} /> : <Spinner label="Loading…" size="sm" />;
 
-  const row = (c: ChatConnector, has: boolean) => {
+  const hrefOf = ({ id, server, repository }: ChatConnector) => {
+    if (id !== null) return connectorHref(id);
+    if (repository) return projectId === null ? undefined : repositoryHref(projectId);
+    return account && server !== null ? serverHref(account, server) : undefined;
+  };
+  const row = (c: ChatConnector, at: number, has: boolean) => {
     const connector = list?.connectors.find((one) => one.id === c.id);
-    const href = c.id !== null ? connectorHref(c.id) : account && accountHref(account);
     return (
       <ChatRow
-        // A server of the account's own has no id, and its name is the one it is listed under.
-        key={c.id ?? `own ${c.name}`}
+        // A server that is not Atelier's has no such id, and two can have one name.
+        key={c.id ?? `own ${at}`}
         connector={c}
         has={has}
-        href={href}
+        href={hrefOf(c)}
         onSignIn={connector && canSignIn(connector) ? () => signIn(connector) : undefined}
       />
     );
   };
 
+  // A plugin can bring many servers, and one without a sign-in has no tools.
+  const isUnsigned = (c: ChatConnector) => c.id === null && c.state === 'signedOut';
+  const usable = now.has.filter((c) => !isUnsigned(c));
+  const unsigned = now.has.filter(isUnsigned);
+
   return (
     <div className="flex min-w-0 flex-col gap-1.5" data-testid="chat-connectors">
-      {now.has.length > 0 ? (
-        <Panel asChild inset="none" className="divide-y divide-border/40 overflow-hidden">
-          <ul>{now.has.map((c) => row(c, true))}</ul>
-        </Panel>
-      ) : (
-        <p className="text-xs text-t-muted">No connectors</p>
+      {usable.length > 0 ? <Rows>{usable.map((c, at) => row(c, at, true))}</Rows> : <p className="text-xs text-t-muted">No connectors</p>}
+      {unsigned.length > 0 && (
+        <Collapsible>
+          <CollapsibleTriggerRow size="sm" className="w-full py-1.5 max-md:min-h-11">
+            Not signed in
+            <span className="text-t-muted">{unsigned.length}</span>
+          </CollapsibleTriggerRow>
+          <CollapsibleContent>
+            <Rows data-testid="chat-connectors-unsigned">{unsigned.map((c, at) => row(c, at, false))}</Rows>
+          </CollapsibleContent>
+        </Collapsible>
       )}
       {now.hasNot.length > 0 && (
         <>
           <h4 className="pt-1.5 text-xs text-t-muted">Not in this chat</h4>
-          <Panel asChild inset="none" className="divide-y divide-border/40 overflow-hidden">
-            <ul data-testid="chat-connectors-not">{now.hasNot.map((c) => row(c, false))}</ul>
-          </Panel>
+          <Rows data-testid="chat-connectors-not">{now.hasNot.map((c, at) => row(c, at, false))}</Rows>
         </>
       )}
       {dialog}
     </div>
   );
 }
+
+function Rows(props: { children: ReactNode; 'data-testid'?: string }) {
+  return (
+    <Panel asChild inset="none" className="divide-y divide-border/40 overflow-hidden">
+      <ul {...props} />
+    </Panel>
+  );
+}
+
+const LINE = 'flex min-w-0 items-center gap-1 text-xs text-t-muted';
 
 function ChatRow({ connector, has, href, onSignIn }: { connector: ChatConnector; has: boolean; href?: string; onSignIn?: () => void }) {
   const { id, name, icon, state, pending, reasons } = connector;
@@ -133,34 +161,28 @@ function ChatRow({ connector, has, href, onSignIn }: { connector: ChatConnector;
         <Link href={href} aria-label={`Open ${name}`} className="absolute inset-0 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" />
       )}
       <ConnectorIcon icon={icon} className={has ? 'size-7' : 'size-7 opacity-60'} />
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5">
-        <div className="min-w-0 flex-1 basis-24">
-          <p className="truncate text-sm text-t-primary" title={name}>
-            {name}
-          </p>
-          {expired && <p className="text-xs text-warning">Not signed in</p>}
-          {has && state === 'failed' && <p className="text-xs text-danger">Not working</p>}
-        </div>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm text-t-primary" title={name}>
+          {name}
+        </p>
+        {expired && <p className="text-xs text-warning">Not signed in</p>}
+        {has && state === 'failed' && <p className="text-xs text-danger">Not working</p>}
         {pending && (
-          <Badge variant="secondary" size="sm" className="shrink-0">
-            <Clock aria-hidden="true" /> After this turn
-          </Badge>
+          <p className={LINE}>
+            <Clock className="size-3 shrink-0" aria-hidden="true" /> After this turn
+          </p>
         )}
-        {expired && onSignIn && <SignInAgain name={name} onClick={onSignIn} />}
-        {reasons.length > 0 && (
-          <div className="flex w-full flex-wrap gap-1.5">
-            {reasons.map(({ kind, text }) => {
-              const Icon = REASON[kind];
-              return (
-                <Badge key={`${kind} ${text}`} variant="secondary" size="sm" className="max-w-full font-normal">
-                  <Icon aria-hidden="true" />
-                  <span className="truncate">{text}</span>
-                </Badge>
-              );
-            })}
-          </div>
-        )}
+        {reasons.map(({ kind, text }) => {
+          const Icon = REASON[kind];
+          return (
+            <p key={`${kind} ${text}`} className={LINE} title={text}>
+              <Icon className="size-3 shrink-0" aria-hidden="true" />
+              <span className="truncate">{text}</span>
+            </p>
+          );
+        })}
       </div>
+      {expired && onSignIn && <SignInAgain name={name} onClick={onSignIn} />}
       {has && state === 'connected' && !pending && <Check role="img" aria-label="Connected" className="size-4 shrink-0 text-t-secondary" />}
     </li>
   );

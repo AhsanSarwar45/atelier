@@ -97,7 +97,12 @@ impl Mcp for Codex {
 
     fn brought(&self, site: &Site) -> Result<Vec<Server>, String> {
         let account = site.of_account();
-        with_bundled(&account, self.defined(&account)?)
+        let mut servers = with_bundled(&account, self.defined(&account)?)?;
+        let store = credentials(&account);
+        for server in servers.iter_mut().filter(|server| server.is_remote()) {
+            server.auth = auth_of(&store, &server.id);
+        }
+        Ok(servers)
     }
 
     /// Codex takes settings for one thread, on top of its files.
@@ -208,7 +213,7 @@ fn list_with(site: &Site, statuses: Statuses) -> Result<Vec<Server>, String> {
     if site.project().is_none() {
         servers = with_bundled(site, servers)?;
     }
-    let store: Vec<Value> = read_credentials(&site.folder.join(".credentials.json")).values().cloned().collect();
+    let store = credentials(site);
     let mut asked = None;
     for server in &mut servers {
         if server.is_remote() {
@@ -294,6 +299,10 @@ fn switch_bundled(site: &Site, id: &str, on: bool) -> Result<(), String> {
         entry["enabled"] = toml_edit::value(on);
         Ok(())
     })
+}
+
+fn credentials(site: &Site) -> Vec<Value> {
+    read_credentials(&site.folder.join(".credentials.json")).values().cloned().collect()
 }
 
 /// What the file says about one server, or `None` when it has no entry and

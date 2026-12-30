@@ -49,12 +49,7 @@ impl Mcp for Claude {
     fn list(&self, site: &Site) -> Result<Vec<Server>, String> {
         let mut servers = self.defined(site)?;
         servers.extend(bundled(site)?);
-        let store = credentials(site);
-        // A connector signs in on claude.ai, so its state was read with it.
-        for server in servers.iter_mut().filter(|server| server.is_remote() && server.source != CONNECTOR) {
-            server.auth = Some(auth_of(&store, &server.id));
-        }
-        mark_shared(&mut servers);
+        read_sign_ins(site, &mut servers);
         if let Some(loaded) = loaded(site) {
             apply_loaded(&mut servers, &loaded);
         }
@@ -95,6 +90,7 @@ impl Mcp for Claude {
             servers.extend(local);
         }
         servers.extend(bundled(site)?);
+        read_sign_ins(site, &mut servers);
         Ok(servers)
     }
 
@@ -349,6 +345,16 @@ fn same_server_key(server: &Server) -> Option<String> {
     }
     let command = server.command.as_deref().filter(|c| !c.is_empty())?;
     Some(format!("command:{command}\u{0}{}", server.args.clone().unwrap_or_default().join("\u{0}")))
+}
+
+/// Notes what the account is signed in to, and which servers are copies.
+fn read_sign_ins(site: &Site, servers: &mut [Server]) {
+    let store = credentials(site);
+    // A connector signs in on claude.ai, so its state was read with it.
+    for server in servers.iter_mut().filter(|server| server.is_remote() && server.source != CONNECTOR) {
+        server.auth = Some(auth_of(&store, &server.id));
+    }
+    mark_shared(servers);
 }
 
 /// Marks each plugin server Claude drops as a copy of another entry, and

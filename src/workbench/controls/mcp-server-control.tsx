@@ -8,7 +8,7 @@ import { ConnectorDot, ConnectorIcon, ConnectorLine, SignInAgain, canSignIn } fr
 import { projectsOf } from '@/components/settings/connectors/reach';
 import { useSignInAgain } from '@/components/settings/connectors/sign-in-again';
 import { signOut, useConnectors } from '@/components/settings/connectors/use-connectors';
-import { McpAuthBadge } from '@/components/settings/mcp-servers-panel';
+import { McpAuthBadge } from '@/components/settings/mcp-page';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTriggerRow } from '@/components/ui/collapsible';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';

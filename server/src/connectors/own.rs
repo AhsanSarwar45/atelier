@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use super::definitions::{self, Definition, Kind, Server as Reached, SignIn};
 use super::reach::{Account, Project, Projects, Reach};
 use super::store::{self, Access, Connector, OwnServer, Saved, Secrets, State};
-use crate::provider_cli::mcp::{Mcp, Server};
+use crate::provider_cli::mcp::{Auth, Mcp, Server};
 use crate::provider_cli::{self, CliAdapter, ProviderId, Site};
 use crate::workbench::mcp_catalogue;
 use crate::workbench::profiles::{self, Profiles, SYSTEM};
@@ -303,6 +303,7 @@ pub struct Shown {
     switchable: bool,
     replaced_by: Option<Value>,
     importable: bool,
+    icon: Option<String>,
 }
 
 /// What Atelier adds to the provider's own list of an account's servers.
@@ -318,7 +319,8 @@ pub fn shown(saved: &Saved, world: &World, account: &Account) -> Result<BTreeMap
             replaced_by: record
                 .and_then(|own| saved.find(own.replaced_by.as_deref()?))
                 .map(|connector| json!({"id": connector.id, "name": connector.title()})),
-            importable: switchable && is_defined(mcp, &server) && importable(&server),
+            importable: is_defined(mcp, &server) && importable(mcp, saved, key, &server),
+            icon: catalogue(&server).1,
         };
         (format!("{}/{}", server.source, server.id), shown)
     };
@@ -455,6 +457,17 @@ pub fn switch_in_repository(world: &World, project: &Project, provider: &str, so
     })
 }
 
+/// Whether a file of the repository defines it, rather than the account.
+pub fn in_repository(account: &Account, server: &Server) -> bool {
+    adapter(&account.provider).ok().and_then(|cli| cli.mcp().yes()).is_some_and(|mcp| !mcp.in_account(server.source))
+}
+
+/// Whether the provider has no sign-in for a server that takes one.
+pub fn needs_sign_in(server: &Server) -> bool {
+    let authorized = server.headers.iter().flat_map(|headers| headers.keys()).any(|name| name.eq_ignore_ascii_case("authorization"));
+    !authorized && server.auth.is_some_and(|auth| auth != Auth::SignedIn)
+}
+
 /// What a person would call a server, and its icon.
 pub fn catalogue(server: &Server) -> (String, Option<String>) {
     if let Some(service) = service_of(server) {
@@ -478,8 +491,15 @@ const TAKEN: [&str; 14] = [
     "startup_timeout_sec", "tool_timeout_sec", "description",
 ];
 
+/// Whether a server is offered for import. One a connector has taken the place
+/// of is in Atelier already, and one that cannot be left out would be in a chat
+/// twice.
+fn importable(mcp: &dyn Mcp, saved: &Saved, key: Key, server: &Server) -> bool {
+    can_be_connector(server) && server.enabled && key.record(saved).is_none_or(|own| own.on) && switchable(mcp, server)
+}
+
 /// Whether a server can become a connector as its entry is.
-fn importable(server: &Server) -> bool {
+fn can_be_connector(server: &Server) -> bool {
     let known = server.config.as_object().is_some_and(|entry| entry.keys().all(|key| TAKEN.contains(&key.as_str())));
     let reached = match (&server.command, &server.url) {
         (Some(_), None) => server.transport == "stdio",
@@ -552,9 +572,7 @@ pub fn importables(saved: &Saved, world: &World) -> Vec<Found> {
                 source: server.source,
                 id: &server.id,
             };
-            // One a connector has taken the place of is in Atelier already, and
-            // one that cannot be left out would be in a chat twice.
-            if !importable(&server) || !switchable(mcp, &server) || !server.enabled || key.record(saved).is_some_and(|own| !own.on) {
+            if !importable(mcp, saved, key, &server) {
                 continue;
             }
             let copy = (Known { account: known.account.clone(), name: known.name.clone() }, project, server);

@@ -20,7 +20,7 @@ export function Card({ icon, name, description, mark, onClick, testId }: { icon:
     <button
       type="button"
       onClick={onClick}
-      className="flex h-full min-h-14 w-full items-center gap-3 rounded-md border border-border/60 px-3 py-2.5 text-left transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex min-h-14 w-full items-center gap-3 rounded-md border border-border/60 px-3 py-2.5 text-left transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       data-testid={testId}
     >
       {icon}

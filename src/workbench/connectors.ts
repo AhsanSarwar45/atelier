@@ -193,6 +193,8 @@ export interface OwnServer {
   replacedBy: { id: string; name: string } | null;
   /** Whether it can be imported as it is. */
   importable: boolean;
+  /** Of the service it is for, when Atelier knows it. */
+  icon: string | null;
 }
 
 /** A server a file of the repository defines, for the provider that reads the file. */
@@ -214,8 +216,11 @@ export interface RepositoryServer {
 
 /** A server in a chat, or one that is not. */
 export interface ChatConnector {
-  /** The connector, or null for a server of the account's own. */
+  /** The connector, or null for a server that is not Atelier's. */
   id: string | null;
+  /** That server's id, and whether a file of the repository defines it. */
+  server: string | null;
+  repository: boolean;
   name: string;
   icon: string | null;
   state: ConnectorState;

@@ -110,6 +110,10 @@ pub struct Shown {
 #[derive(Serialize)]
 struct Row {
     id: Option<String>,
+    /// For a server that is not Atelier's: its id, and whether a file of the
+    /// repository defines it.
+    server: Option<String>,
+    repository: bool,
     name: String,
     icon: Option<String>,
     state: State,
@@ -143,7 +147,7 @@ pub fn chrome_entry() -> Option<&'static mcp_catalogue::Entry> {
 
 /// The name and the icon of Atelier's own Chrome.
 pub fn chrome_look() -> (String, Option<String>) {
-    ("Chrome DevTools".into(), chrome_entry().and_then(|entry| entry.icon.clone()))
+    ("Chrome DevTools".into(), Some(definitions::icon(include_bytes!("chrome.svg"))))
 }
 
 pub fn shown(saved: &Saved, world: &World, place: &Place, project_name: &str) -> Shown {
@@ -158,10 +162,14 @@ pub fn shown(saved: &Saved, world: &World, place: &Place, project_name: &str) ->
     let (mut has, mut has_not) = (Vec::new(), Vec::new());
 
     let mut add = |row: Row| if row.reasons.is_empty() { has.push(row) } else { has_not.push(row) };
-    for connector in &saved.connectors {
+    let mut connectors: Vec<&Connector> = saved.connectors.iter().collect();
+    connectors.sort_by_key(|connector| connector.title().to_lowercase());
+    for connector in connectors {
         let given = connector.reach.has(&place.account, &place.project);
         add(Row {
             id: Some(connector.id.clone()),
+            server: None,
+            repository: false,
             name: connector.title(),
             icon: icon(connector),
             state: connector.state,
@@ -173,6 +181,8 @@ pub fn shown(saved: &Saved, world: &World, place: &Place, project_name: &str) ->
         let (name, icon) = chrome_look();
         add(Row {
             id: Some(CHROME.into()),
+            server: None,
+            repository: false,
             name,
             icon,
             state: State::Connected,
@@ -183,18 +193,22 @@ pub fn shown(saved: &Saved, world: &World, place: &Place, project_name: &str) ->
     let own = own::of_chat(saved, world, &place.account, place.at());
     // The provider reads its own servers when it starts.
     let left_out_now = now.as_ref().is_some_and(|now| now.leave_out != planned.leave_out);
-    let servers = own.has.into_iter().map(|server| (server, None));
+    // The agent starts one of two copies.
+    let servers = own.has.into_iter().filter(|server| server.duplicate_of.is_none()).map(|server| (server, None));
     for (server, left_out) in servers.chain(own.left_out.into_iter().map(|(server, by)| (server, Some(by)))) {
         let (name, icon) = own::catalogue(&server);
+        let state = if own::needs_sign_in(&server) { State::SignedOut } else { State::Connected };
         let reasons = left_out.map(|by| match by.and_then(|id| saved.find(&id).map(Connector::title)) {
             Some(title) => Reason { kind: "replaced", text: format!("Replaced by {title}") },
             None => Reason { kind: "off", text: "Off".into() },
         });
         add(Row {
             id: None,
+            repository: own::in_repository(&place.account, &server),
+            server: Some(server.id),
             name,
             icon,
-            state: if server.auth.is_some_and(|auth| auth != crate::provider_cli::mcp::Auth::SignedIn) { State::SignedOut } else { State::Connected },
+            state,
             pending: reasons.is_none() && left_out_now,
             reasons: reasons.into_iter().collect(),
         });

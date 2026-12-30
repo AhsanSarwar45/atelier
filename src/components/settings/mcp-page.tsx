@@ -29,6 +29,8 @@ export interface McpInfo {
   plugin?: string;
   auth?: McpServer['auth'];
   approval?: McpServer['approval'];
+  /** Whether chats have it, where its switch does not say. */
+  standing?: Fact;
   /** The names of the variables it is given; never their values. */
   variables?: { name: string; description?: string }[];
 }
@@ -51,11 +53,21 @@ export function infoOfServer(s: McpServer): McpInfo {
   };
 }
 
-const AUTH: Record<NonNullable<McpServer['auth']>, string> = {
+export const AUTH: Record<NonNullable<McpServer['auth']>, string> = {
   signedIn: 'Signed in',
   notSignedIn: 'Not signed in',
   expired: 'Sign-in expired',
 };
+
+/** Whether a remote server is signed in, as a badge. Nothing for a server without a sign-in. */
+export function McpAuthBadge({ server }: { server: Pick<McpServer, 'id' | 'auth' | 'notLoaded'> }) {
+  if (!server.auth || server.notLoaded) return null;
+  return (
+    <Badge variant={server.auth === 'signedIn' ? 'success' : 'warning'} size="sm" data-testid={`mcp-auth-${server.id}`}>
+      {AUTH[server.auth]}
+    </Badge>
+  );
+}
 
 /** A server's README, read out of its repository. Null while it is read. */
 export function useMcpDetail(repository: string | null | undefined): McpDetail | null {
@@ -105,6 +117,7 @@ export function McpPage({
     { label: 'Transport', value: info.transport },
     { label: 'Runs', value: info.runs && <code className="break-all font-mono text-xs">{info.runs}</code> },
     { label: 'Sign-in', value: info.auth && AUTH[info.auth] },
+    ...(info.standing ? [info.standing] : []),
     { label: 'Source', value: repository && <Link href={repository} /> },
   ];
 

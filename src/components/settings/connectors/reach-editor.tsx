@@ -97,8 +97,8 @@ function ProjectMenu({ name, value, projects, onChange }: { name: string; value:
     // Modal, so that its list scrolls inside a dialog, which takes the wheel for itself.
     <Popover modal onOpenChange={(open) => open && setQuery('')}>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" className="max-w-[55%] shrink-0 justify-between font-normal" aria-label={`Projects of ${name}: ${summary}`} data-testid="connector-projects">
-          <Folder aria-hidden="true" />
+        <Button variant="outline" size="sm" className="max-w-[55%] shrink-0 justify-between font-normal max-md:border-transparent max-md:bg-transparent max-md:text-t-tertiary" aria-label={`Projects of ${name}: ${summary}`} data-testid="connector-projects">
+          <Folder className="max-md:hidden" aria-hidden="true" />
           <span className="truncate">{summary}</span>
           <ChevronDown className="opacity-60" aria-hidden="true" />
         </Button>

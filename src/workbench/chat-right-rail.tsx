@@ -289,6 +289,7 @@ export interface ChatRightRailProps {
 const NOTHING: never[] = [];
 
 export function ChatRightRail({
+  projectId,
   agents = NOTHING,
   finishedAgentCount,
   items = NOTHING,
@@ -483,7 +484,7 @@ export function ChatRightRail({
           )}
           {sessionId && (
             <Section title="Connectors" region>
-              <ChatConnectors sessionId={sessionId} shown={open} state={state} account={account} />
+              <ChatConnectors sessionId={sessionId} projectId={projectId} shown={open} state={state} account={account} />
             </Section>
           )}
 

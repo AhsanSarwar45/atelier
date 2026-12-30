@@ -53,6 +53,8 @@ impl Mcp for Antigravity {
     fn brought(&self, site: &Site) -> Result<Vec<Server>, String> {
         let mut servers = self.defined(&site.of_account())?;
         servers.extend(plugins::servers(site));
+        let sign_ins = SignIns::of(&site.folder);
+        servers.iter_mut().for_each(|server| sign_ins.note(server));
         Ok(servers)
     }
 
