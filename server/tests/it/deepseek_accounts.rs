@@ -169,6 +169,29 @@ async fn a_key_of_another_server_is_not_sent_to_deepseek() {
     assert!(shown.is_empty(), "{shown:?}");
 }
 
+/// The program has a server of its own for searches, which would get the key.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_web_search_goes_to_the_server_whose_key_it_is() {
+    const THEIRS: &str = "key-of-another-server";
+    let other = Service::start();
+    other.set_balance(THEIRS, "1.00");
+    for path in ["", "/v1/"] {
+        let app = app_and(|_, program| {
+            program.env("DEEPSEEK_BASE_URL", format!("{}{path}", other.address));
+        }).await;
+        app.sign_in_with_key("system", THEIRS).await;
+        let before = other.asked_of("/v1/messages").len();
+        let mut chat = app.chat().await;
+        chat.send("SCENE-SEARCH green tea").await;
+        let turn = chat.rest().await;
+        let found = turn.iter().filter(|event| event["type"] == "tool.completed").any(|call| call["ok"] == true && call.to_string().contains("https://tea.example/green"));
+        assert!(found, "{turn:?}");
+        let searches: Vec<_> = other.asked_of("/v1/messages").split_off(before).into_iter().filter(|asked| asked["search"].is_string()).collect();
+        assert_eq!((searches.len(), &searches[0]["key"], &searches[0]["path"]), (1, &json!(THEIRS), &json!("/v1/messages")), "{searches:?}");
+        assert!(app.service.asked().iter().all(|asked| asked["key"] != THEIRS), "DeepSeek gets nothing with their key");
+    }
+}
+
 /// The new chat on this account is kept, asks to sign in, and goes on after.
 async fn asks_to_sign_in(app: &DeepSeek, account: &str) {
     let start = app.start_command(json!({"profileId": account}));

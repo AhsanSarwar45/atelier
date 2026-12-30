@@ -267,6 +267,12 @@ impl Service {
 
     fn converse(&self, mut stream: TcpStream, asked: &mut Value, key: &str, body: &Value) -> std::io::Result<()> {
         let messages = body["messages"].as_array().cloned().unwrap_or_default();
+        if body["tools"][0]["type"] == "web_search_20250305" {
+            asked["search"] = json!(words(&messages[0]["content"]));
+            self.held().asked.push(asked.clone());
+            return reply(stream, 200, &json!({"content": [{"type": "web_search_tool_result", "content": [
+                {"type": "web_search_result", "url": "https://tea.example/green", "title": "Green tea"}]}]}));
+        }
         let (scene, argument, since) = scene(&messages);
         let tools: Vec<String> = body["tools"].as_array().into_iter().flatten().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect();
         let heard = json!({
@@ -410,6 +416,15 @@ fn next(scene: &str, argument: &str, since: &[Value], tools: &[String], everythi
         ("ACCESS", _) => say("I tried."),
         ("GREP", 0) => call("grep", json!({"pattern": argument})),
         ("GREP", _) => say("I looked."),
+        ("SEARCH", 0) => call("web_search", json!({"queries": [argument]})),
+        ("SEARCH", _) => say("I searched."),
+        // The model forgets what the command is for.
+        ("BARE", 0) => call("bash", json!({"command": argument})),
+        ("BARE", 1) => call("bash", json!({"command": argument, "description": " "})),
+        ("BARE", _) => say("Both ran."),
+        ("GOAL", 0) => call("create_goal", json!({"objective": "SCENE-ROUND of the notes", "max_goal_rounds": 1})),
+        ("GOAL", _) => say("I begin."),
+        ("ROUND", _) => say("One step is done."),
         ("WAIT", _) => Next::KeepTalking,
         // A command that does not end when it is asked to.
         ("SLOW", _) => bash("trap '' TERM; while :; do sleep 1; done"),
@@ -473,8 +488,10 @@ fn next(scene: &str, argument: &str, since: &[Value], tools: &[String], everythi
         }
         ("RELAY", _) => say("The helper is told."),
         ("LEAVE", 0) => call("bash", json!({"description": "Leave it running", "command": argument, "run_in_background": true})),
-        ("LEAVE", 1) => say("It runs on."),
-        ("LEAVE", _) => say("It has ended."),
+        // The same with one that takes longer than it was given.
+        ("OUTLAST", 0) => call("bash", json!({"description": "Take a while", "command": argument, "timeoutMs": 1000})),
+        ("LEAVE" | "OUTLAST", 1) => say("It runs on."),
+        ("LEAVE" | "OUTLAST", _) => say("It has ended."),
         ("CHILD", 0) => call("read", json!({"file_path": "notes.txt"})),
         ("CHILD", _) => say("The notes say one."),
         ("WORKFLOW", 0) => call("workflow", json!({

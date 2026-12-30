@@ -58,6 +58,15 @@
         try { return process.getBuiltinModule('fs').realpathSync(folder) } catch { return '/tmp' }
       }))]
 
+# Searches go with the same key as the chat's own requests, so to the same server.
+- id: web-search-deepseek
+  config:
+    apiKeyEnv: DEEPSEEK_API_KEY
+    baseURL: !!js >-
+      process.env.DEEPSEEK_SEARCH_BASE_URL || ((server) =>
+        !server || /^https:\/\/api\.deepseek\.com(\/|$)/.test(server) ? undefined : server.replace(/\/+$/, '').replace(/(\/v1)?$/, '/v1')
+      )(process.env.DEEPSEEK_BASE_URL?.trim())
+
 # Tests stand in for DeepSeek's servers.
 - id: deepseek-account
   config:
