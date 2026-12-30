@@ -456,6 +456,9 @@ pub async fn serve(screens: Screens, open_browser: bool) {
     if let Err(error) = workbench::moved_records::correct(workbench_state.database(), workbench_state.registry().accounts()).await {
         tracing::warn!("Couldn't correct the chats that moved: {error}");
     }
+    if let Err(error) = workbench::added_blocks::correct(workbench_state.database()).await {
+        tracing::warn!("Couldn't take Atelier's own text out of the saved messages: {error}");
+    }
 
     // A chat whose driver died with the last run of the server still has its
     // driven stretch ahead of its cursor; hand it back once, before a follower

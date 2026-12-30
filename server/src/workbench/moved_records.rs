@@ -42,27 +42,28 @@ const TOLD: &str = "acp-";
 
 /// Call it before a chat can be opened.
 pub async fn correct(database: &ChatDb, accounts: &Profiles) -> Result<(), String> {
-    if database.read_tasks(is_done).await? {
+    if database.read_tasks(|store| is_done(store, NAME)).await? {
         return Ok(());
     }
     correct_places(database, accounts).await?;
     remove_repeats(database).await?;
     hand_over_the_past(database).await?;
-    database.write_tasks(set_done).await?.map_err(|error| error.to_string())
+    database.write_tasks(|store| set_done(store, NAME)).await?.map_err(|error| error.to_string())
 }
 
-fn is_done(store: &Store) -> rusqlite::Result<bool> {
+/// Whether the one-time correction of this name has run.
+pub(super) fn is_done(store: &Store, name: &str) -> rusqlite::Result<bool> {
     let connection = store.connection();
     let kept: bool = connection
         .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='correction'")?
         .exists([])?;
-    Ok(kept && connection.prepare("SELECT 1 FROM correction WHERE name=?1")?.exists([NAME])?)
+    Ok(kept && connection.prepare("SELECT 1 FROM correction WHERE name=?1")?.exists([name])?)
 }
 
-fn set_done(store: &Store) -> rusqlite::Result<()> {
+pub(super) fn set_done(store: &Store, name: &str) -> rusqlite::Result<()> {
     let connection = store.connection();
     connection.execute_batch("CREATE TABLE IF NOT EXISTS correction (name TEXT PRIMARY KEY)")?;
-    connection.execute("INSERT OR IGNORE INTO correction VALUES (?1)", [NAME]).map(drop)
+    connection.execute("INSERT OR IGNORE INTO correction VALUES (?1)", [name]).map(drop)
 }
 
 /// A chat that has a saved place in its record.

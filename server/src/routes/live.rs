@@ -1528,6 +1528,48 @@ mod tests {
         assert!(says(&state, "said in a terminal").await, "the chat is no longer followed");
     }
 
+    /// Older versions saved Atelier's guidance as part of what the user wrote.
+    #[tokio::test]
+    async fn a_saved_message_is_left_with_the_users_words_alone() {
+        let (directory, state) = workbench_fixture();
+        driven_chat(&directory, &state, "claude", "99999999-9999-4999-8999-999999999999").await;
+        let guidance = "<atelier_connection_guidance>\nHow to work here.\n</atelier_connection_guidance>";
+        let quoted = "What does <atelier_connection_guidance> mean?";
+        for (role, id, text) in [
+            ("user", "guided", format!("{guidance}\nUse Postgres")),
+            ("user", "moved", "<account_handoff>\nUser: hello\n</account_handoff>\ngo on".to_string()),
+            ("user", "quoted", quoted.to_string()),
+            ("user", "wordless", guidance.to_string()),
+            ("assistant", "answer", format!("{guidance}\nis what I was told")),
+        ] {
+            for (kind, more) in [
+                ("message.started", serde_json::json!({"role":role})),
+                ("text.delta", serde_json::json!({"text":text})),
+                ("message.completed", serde_json::json!({})),
+            ] {
+                let mut event = serde_json::json!({"type":kind,"sessionId":"chat-1","seq":0,"at":"2026-10-13T10:41:59Z","messageId":id});
+                event.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+                state.database().append(serde_json::from_value(event).unwrap()).await.unwrap();
+            }
+        }
+        for _ in 0..2 {
+            crate::workbench::added_blocks::correct(state.database()).await.unwrap();
+            let shown = state.database().read_tasks(|store| {
+                store
+                    .connection()
+                    .prepare(
+                        "SELECT m.text, json_extract(t.json,'$.text') FROM message m JOIN transcript_item t
+                         ON t.session_id=m.session_id AND t.item_key='message:'||m.message_id ORDER BY m.rowid",
+                    )?
+                    .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
+                    .collect::<rusqlite::Result<Vec<_>>>()
+            });
+            let told = format!("{guidance}\nis what I was told");
+            let expected = ["Use Postgres", "go on", quoted, guidance, &told].map(|text| (text.to_string(), text.to_string()));
+            assert_eq!(shown.await.unwrap(), expected);
+        }
+    }
+
     /// The user answers in a terminal instead: what they type there closes the
     /// chat's question, and what its agent says does not.
     #[tokio::test]
