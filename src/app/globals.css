@@ -295,31 +295,39 @@
  * does), which is why that rule is on every element and not on `html` — on
  * `html` alone the width never reaches a single pane, because the document is
  * the one scroller this app never uses.
+ *
+ * None of this is for a touch screen. Naming `::-webkit-scrollbar` at all turns
+ * Chrome's overlay scrollbar on Android into one that takes its 10px out of the
+ * pane, and nobody drags a scrollbar with a finger. So where the main pointer
+ * is touch the rail parts are left unnamed and the platform draws its own
+ * overlay scrollbar, which takes no space.
  */
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
+@media not all and (pointer: coarse) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
 
-::-webkit-scrollbar-track,
-::-webkit-scrollbar-corner {
-  background: transparent;
-}
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
 
-/* How strongly the slider is drawn. A quarter on a dark skin is a clear step
-   away from the pane; the same quarter over near-white is a step of about six
-   percent, which is nothing, so the light skins name their own in themes.css. */
-::-webkit-scrollbar-thumb {
-  background-color: hsl(var(--text-muted) / var(--rail-strength, 0.25));
-  background-clip: padding-box;
-  border: 2px solid transparent;
-  border-radius: 9999px;
-}
+  /* How strongly the slider is drawn. A quarter on a dark skin is a clear step
+     away from the pane; the same quarter over near-white is a step of about six
+     percent, which is nothing, so the light skins name their own in themes.css. */
+  ::-webkit-scrollbar-thumb {
+    background-color: hsl(var(--text-muted) / var(--rail-strength, 0.25));
+    background-clip: padding-box;
+    border: 2px solid transparent;
+    border-radius: 9999px;
+  }
 
-::-webkit-scrollbar-thumb:hover,
-::-webkit-scrollbar-thumb:active {
-  background-color: hsl(var(--text-muted) / var(--rail-strength-hover, 0.5));
-  border-width: 1px;
+  ::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:active {
+    background-color: hsl(var(--text-muted) / var(--rail-strength-hover, 0.5));
+    border-width: 1px;
+  }
 }
 
 /* Firefox, and only Firefox: `-moz-orient` is answered by nothing else. Driven

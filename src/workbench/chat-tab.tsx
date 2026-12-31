@@ -3391,9 +3391,11 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           onPush={pushQueuedSteady}
           onEdit={editQueuedSteady}
           onDrop={dropQueuedSteady}
+          mentions={mentions}
+          onLook={setLooking}
         />
     </>
-  ), [dropQueuedSteady, editQueuedSteady, queuedBusyId, midTurn, pushQueuedSteady, lines.waiting, view.state, stoppedAt]);
+  ), [dropQueuedSteady, editQueuedSteady, queuedBusyId, mentions, midTurn, pushQueuedSteady, setLooking, lines.waiting, view.state, stoppedAt]);
 
   const settingsRow = useMemo(() => (
     <>
