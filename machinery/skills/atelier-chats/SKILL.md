@@ -1,9 +1,24 @@
 ---
 name: atelier-chats
-description: Read before listing, reading, renaming, moving or messaging chats. If updated guidance or a newly connected tool is missing, run `atelier chat reload` once. Never ask the user to restart the chat.
+description: Chat creation, settings, messages and files.
 ---
 
 # Atelier chats
+
+## Create or change a chat
+
+- Choose an eligible identity with `atelier-accounts`. Start with
+  `atelier chat create --provider PROVIDER --account ID --selection preferred --text "BRIEF" --json`.
+  Use `strict` to require an exact account. Reuse `--request-id KEY` when retrying.
+- Read `atelier chat show ID --json`. Check the actual account, model and state.
+  A queued chat has not started its brief.
+- Change one value with `atelier chat set ID --effort LEVEL`. For an active turn
+  use `atelier chat switch ID --account ACCOUNT --apply after-turn`.
+  Verify once the turn ends. Interrupt only when authorized.
+- Stop ends the current turn. Close releases the process and keeps history.
+  Resume a closed chat with `atelier chat resume ID`.
+
+## Coordination
 
 | Do | Run |
 |---|---|

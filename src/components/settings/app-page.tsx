@@ -119,6 +119,7 @@ export function useAppPage(here: URLSearchParams, patch: (changes: Record<string
     tab,
     find: here.get('find'),
     waiting: Boolean(section) && !page && read !== 'ready',
+    loadingSections: read === 'loading',
     wide: known === 'library',
     related: page ? relatedLinks({ scope: 'app', page: page.id, tab, project: here.get('project'), provider: providerInfo(providers, provider) }) : [],
     children: (

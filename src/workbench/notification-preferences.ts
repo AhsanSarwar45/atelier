@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { tellAndroidApp } from '@/workbench/android-app';
 import { subscribeThisDevice, unsubscribeThisDevice } from '@/workbench/device-push';
@@ -28,20 +28,20 @@ function asPreferences(saved: { off?: unknown; device?: unknown; needsAction?: u
   return { off: [...new Set([...OFF_BY_DEFAULT, ...disabled.map(({ kind }) => kind)])], device };
 }
 
+export function saveNotificationPreferences(next: NotificationPreferences) {
+  localStorage.setItem(KEY, JSON.stringify(next));
+  window.dispatchEvent(new CustomEvent('atelier-notification-preferences', { detail: next }));
+}
+
 export function useNotificationPreferences() {
   const [preferences, setPreferences] = useState(DEFAULT_NOTIFICATION_PREFERENCES);
   useEffect(() => setPreferences(readNotificationPreferences()), []);
-  const save = useCallback((next: NotificationPreferences) => {
-    localStorage.setItem(KEY, JSON.stringify(next));
-    setPreferences(next);
-    window.dispatchEvent(new CustomEvent('atelier-notification-preferences', { detail: next }));
-  }, []);
   useEffect(() => {
     const changed = (event: Event) => setPreferences((event as CustomEvent<NotificationPreferences>).detail);
     window.addEventListener('atelier-notification-preferences', changed);
     return () => window.removeEventListener('atelier-notification-preferences', changed);
   }, []);
-  return { preferences, save };
+  return { preferences, save: saveNotificationPreferences };
 }
 
 /**

@@ -622,7 +622,7 @@ export const QuestionCard = memo(function QuestionCard({
             );
           });
           const custom = (question.allowCustom || question.selection === 'text') && (
-            <Panel tone={draft.custom ? 'accent' : 'default'} className={cn('flex items-start gap-3', !single && 'mt-2')}>
+            <Panel tone={draft.custom ? 'accent' : 'default'} className={cn(motion.answer, 'flex items-start gap-3', !single && 'mt-2')}>
               {single ? (
                 <RadioGroupItem className="mt-0.5" value={CUSTOM_ANSWER} aria-label="Custom answer" />
               ) : question.selection !== 'text' && (

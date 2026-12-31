@@ -35,9 +35,10 @@ import { ChatConnectors } from '@/components/settings/connectors/chat-connectors
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { NOT_PHONE_SCREEN, usePhoneScreen } from '@/lib/screen-width';
+import { usePhoneScreen } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
 import type { ConnectorAccount } from '@/workbench/connectors';
+import { DEVICE_PREFERENCES, LEFT_RAIL, railOpen, RIGHT_RAIL } from '@/workbench/device-preferences';
 import type { SubagentRow, TranscriptItem } from '@/workbench/fold';
 import { GitView } from '@/workbench/git-view';
 import { LedgerPanel } from '@/workbench/ledger-view';
@@ -45,9 +46,6 @@ import type { AgentControl, RestoreRow, SessionState } from '@/workbench/protoco
 import { SubagentPanel } from '@/workbench/subagent-panel';
 import { WatchersSection } from '@/workbench/watchers-section';
 import { OrchestratorLink, useStopWorkers, WorkersList } from '@/workbench/workers-section';
-
-/** Where the rail's open-or-shut is remembered between visits. */
-const RIGHT_RAIL = 'workbench.right-rail';
 
 /**
  * Open unless they shut it, and remembered.
@@ -58,15 +56,13 @@ const RIGHT_RAIL = 'workbench.right-rail';
  * fault that lost the user's kind filter on every reload (bw-qdim).
  */
 export function useRightRail(): [boolean, () => void] {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(() => typeof window === 'undefined' || railOpen(RIGHT_RAIL));
 
   useEffect(() => {
-    // Their own choice beats everything. With no choice made, a wide screen has
-    // room for a column beside the conversation and a phone has not — a rail
-    // that opens over the transcript on first sight is a rail they shut once and
-    // then reads the app around.
-    const chosen = localStorage.getItem(RIGHT_RAIL);
-    setOpen(chosen === null ? window.matchMedia(NOT_PHONE_SCREEN).matches : chosen !== '0');
+    const read = () => setOpen(railOpen(RIGHT_RAIL));
+    read();
+    window.addEventListener(DEVICE_PREFERENCES, read);
+    return () => window.removeEventListener(DEVICE_PREFERENCES, read);
   }, []);
 
   const flip = useCallback(() => {
@@ -79,19 +75,19 @@ export function useRightRail(): [boolean, () => void] {
   return [open, flip];
 }
 
-/** Where the chat list's open-or-shut on a wide screen is remembered. */
-const LEFT_RAIL = 'workbench.left-rail';
-
 /**
  * Whether the chat list stands beside the conversation on a wide screen: open
  * unless they shut it, and remembered the same way as the rail above. A phone
  * does not ask — there the list is a sheet opened for one pick.
  */
 export function useLeftRail(): [boolean, () => void] {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(() => typeof window === 'undefined' || railOpen(LEFT_RAIL));
 
   useEffect(() => {
-    setOpen(localStorage.getItem(LEFT_RAIL) !== '0');
+    const read = () => setOpen(railOpen(LEFT_RAIL));
+    read();
+    window.addEventListener(DEVICE_PREFERENCES, read);
+    return () => window.removeEventListener(DEVICE_PREFERENCES, read);
   }, []);
 
   const flip = useCallback(() => {
@@ -128,11 +124,7 @@ const GIT_DIFF = 'workbench.git-diff';
  * should open on the chat.
  */
 export function useGitPanel(): [boolean, () => void] {
-  const [showing, setShowing] = useState(false);
-
-  useEffect(() => {
-    setShowing(localStorage.getItem(GIT_VIEW) === '1');
-  }, []);
+  const [showing, setShowing] = useState(() => typeof window !== 'undefined' && localStorage.getItem(GIT_VIEW) === '1');
 
   const flip = useCallback(() => {
     setShowing((was) => {
@@ -150,20 +142,14 @@ export function useGitPanel(): [boolean, () => void] {
  *
  * Remembered for the browser and not for one chat, for the same reason the two
  * switches above it are: a person who reads their agents' work as a diff wants
- * it that way in the next chat too. Written where it is changed, and read in an
- * effect, for the same reason as well — an effect that mirrored state back into
- * storage would overwrite what was remembered before the read had run.
+ * it that way in the next chat too. Read once on mount and saved on toggle.
  *
  * Off by default. The diff takes the conversation's own place, and a chat that
  * opens on anything but the conversation is a chat that has answered a question
  * nobody asked.
  */
 export function useGitDiff(): { diffOpen: boolean; flipDiff: () => void } {
-  const [diffOpen, setDiffOpen] = useState(false);
-
-  useEffect(() => {
-    setDiffOpen(localStorage.getItem(GIT_DIFF) === '1');
-  }, []);
+  const [diffOpen, setDiffOpen] = useState(() => typeof window !== 'undefined' && localStorage.getItem(GIT_DIFF) === '1');
 
   const flipDiff = useCallback(() => {
     setDiffOpen((was) => {
@@ -352,7 +338,7 @@ export function ChatRightRail({
       data-view={view}
       style={{ '--chat-right-rail-width': `${desktopWidth}px` } as React.CSSProperties}
       className={cn(
-        'z-30 flex shrink-0 flex-col overflow-hidden border-border/60 bg-background',
+        'z-30 flex shrink-0 flex-col overflow-hidden border-l-0 bg-background',
         !resizing && 'transition-[width] duration-200 ease-out motion-reduce:transition-none',
         open
           ? // A sheet down the whole right edge on a phone, hard against the
@@ -368,7 +354,7 @@ export function ChatRightRail({
             // ends flush with the bars, so there is no gap and no stray box —
             // the door simply stays in the hand that opened it.
             cn(
-              'absolute inset-y-0 right-0 z-50 w-72 max-w-[85vw] border-l shadow-2xl sm:max-w-[85vw]',
+              'absolute inset-y-0 right-0 z-50 w-72 max-w-[85vw] shadow-2xl sm:max-w-[85vw]',
               'md:static md:inset-auto md:z-30 md:h-full md:w-[var(--chat-right-rail-width)] md:max-w-none md:shadow-none',
             )
           : // Shut, it takes no width at all, on a wide screen as much as on
@@ -376,7 +362,7 @@ export function ChatRightRail({
             // edge WAS the handle; the handle is on the bar now, so what was
             // left was two centimetres of bordered nothing down the side of
             // every wide chat (bw-81wt.17).
-            'h-full w-0 border-l-0',
+            'h-full w-0',
       )}
     >
       {/* Mounted whether or not it is open: a panel that unmounts on the way out
@@ -386,7 +372,7 @@ export function ChatRightRail({
         aria-hidden={!open}
         data-testid="chat-right-rail-body"
         className={cn(
-          'flex min-h-0 w-72 flex-1 flex-col divide-y divide-border/60 overflow-y-auto md:w-full',
+          'flex min-h-0 w-72 max-w-[85vw] flex-1 flex-col divide-y divide-border/60 overflow-y-auto border-l border-border/60 md:w-[var(--chat-right-rail-width)] md:max-w-none',
           'transition-opacity duration-150 ease-out motion-reduce:transition-none',
           open ? 'opacity-100' : 'pointer-events-none opacity-0',
         )}

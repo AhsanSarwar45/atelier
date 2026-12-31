@@ -1,12 +1,26 @@
 ---
 name: atelier-workers
-description: Read before starting, messaging, reading, stopping or closing worker chats from an orchestrator chat.
+description: Delegation, worker settings and subagents.
 ---
 
 # Atelier workers
 
 An orchestrator chat hands work to worker chats in the same project. Each
 worker is a full chat the user can open. Give one worker one clear job.
+
+## Configure and delegate
+
+- Read `atelier worker defaults`. If disabled, run `atelier worker enable`.
+  Select a compatible account with `atelier-accounts`.
+- Start with `atelier worker start --text "BRIEF" --provider PROVIDER --account ID --json`.
+  Use a separate file scope and explicit checks for each brief.
+- Inspect `atelier worker settings ID`. Use `atelier worker set ID --effort LEVEL`
+  or `atelier worker switch ID --account ACCOUNT --apply after-turn`.
+  Verify the final settings after any pending switch. For future workers,
+  use `atelier worker defaults set`.
+- Check `atelier permissions show ID` before assigning restricted work.
+
+## Briefs and follow-ups
 
 | Do | Run |
 |---|---|
@@ -26,7 +40,7 @@ worker is a full chat the user can open. Give one worker one clear job.
   the turn, and the reply gives the message's ID. `cancel` takes back your queued messages,
   never the user's.
 - When a worker stops to wait for an answer, Atelier tells you what it asks.
-  Only the user can answer it. Send a message to change course, or stop it.
+  Reserve personal decisions for the user. Send a message to change course, or stop the worker.
 - `list` shows each worker's ID, state and title. Read a worker after it
   finishes rather than polling it.
 - Close each worker once you have accepted its work. A stopped or idle worker

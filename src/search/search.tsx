@@ -14,7 +14,7 @@
  */
 'use client';
 
-import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { ArrowDownUp, ChevronDown, Search as SearchIcon, Sparkles, X } from 'lucide-react';
 
@@ -24,7 +24,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Row } from '@/components/ui/row';
 import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { cancelOverlay, slideSelection } from '@/lib/interaction-motion';
+import { animateAction, cancelOverlay, motionDuration, slideSelection } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import { Ask } from '@/search/ask';
 import { QueryBox } from '@/search/parts';
@@ -147,7 +147,7 @@ export function Search<Item, Thing extends Found = Found>({
   const { words } = source;
   const [q, setQ] = useState(words.seed ?? '');
   const [sort, setSort] = useState(words.sorts[0]?.value ?? '');
-  const [page, setPage] = useState<Page<Item>>({ items: [], next: null });
+  const [page, setPage] = useState<Page<Item> | null>(null);
   const [searched, setSearched] = useState(false);
   const [active, setActive] = useState(0);
   const [mode, setMode] = useState<'words' | 'ai'>('words');
@@ -155,6 +155,8 @@ export function Search<Item, Thing extends Found = Found>({
   const [question, setQuestion] = useState('');
   const box = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const previousHeight = useRef<number>();
+  const resize = useRef<Animation>();
   const asked = useRef(0);
   // The latest way to find, without a new search each time a source redraws.
   const find = useRef(words.find);
@@ -169,17 +171,20 @@ export function Search<Item, Thing extends Found = Found>({
       .catch((): Page<Item> => ({ items: [], next: null }))
       .then((found) => {
         if (mine !== asked.current) return;
-        setPage((had) => (cursor ? { ...found, items: [...had.items, ...found.items] } : found));
+        previousHeight.current = list.current?.offsetHeight;
+        setPage((had) => (cursor && had ? { ...found, items: [...had.items, ...found.items] } : found));
         setSearched(true);
         if (!cursor) setActive(0);
       });
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // Invalidate in-flight results before the next debounce starts.
+    asked.current += 1;
+    setSearched(false);
     if (!q.trim()) {
-      asked.current += 1;
-      setPage({ items: [], next: null });
-      setSearched(false);
+      if (page) previousHeight.current = list.current?.offsetHeight;
+      setPage(null);
       return;
     }
     // A pause, so a search does not run on every keystroke.
@@ -199,8 +204,26 @@ export function Search<Item, Thing extends Found = Found>({
   );
   const suggestions = useMemo(() => suggestionsFor(text, words.grammar), [text, words.grammar]);
 
-  const groups = useMemo(() => words.groups(page.items), [words, page.items]);
-  const choices = useMemo<Place[]>(() => groups.flatMap((group) => [group.head, ...group.places]), [groups]);
+  // Keep the last list in place while typing. Neither a pointer nor Enter
+  // should be able to open a result from the previous query.
+  const pending = Boolean(q.trim()) && !searched;
+  const groups = useMemo(() => page ? words.groups(page.items) : [], [words, page]);
+  const choices = useMemo<Place[]>(() => pending ? [] : groups.flatMap((group) => [group.head, ...group.places]), [groups, pending]);
+  useLayoutEffect(() => {
+    if (list.current) list.current.inert = pending;
+  }, [pending, mode]);
+
+  useLayoutEffect(() => {
+    const node = list.current;
+    const from = previousHeight.current;
+    previousHeight.current = undefined;
+    if (!node || !from) return;
+    resize.current?.cancel();
+    const to = node.offsetHeight;
+    if (from !== to) resize.current = animateAction(node, 'search-height', [
+      { height: from + 'px' }, { height: to + 'px' },
+    ], motionDuration.feedback);
+  }, [page]);
 
   useEffect(() => {
     list.current?.querySelector(`[data-choice="${active}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -436,8 +459,13 @@ export function Search<Item, Thing extends Found = Found>({
             {/* On a phone the panel is the screen, so the results take whatever
                 is left under the box you type in. On a desktop it stays the
                 content-sized card it was. */}
-            <div ref={list} data-testid="search-results" className="min-h-0 flex-1 overflow-y-auto sm:max-h-[60vh] sm:flex-none">
-              {!q.trim() && (
+            <div
+              ref={list}
+              data-testid="search-results"
+              aria-busy={pending}
+              className="min-h-0 flex-1 overflow-y-auto transition-opacity aria-busy:opacity-50 sm:max-h-[60vh] sm:flex-none"
+            >
+              {!page && (
                 <dl data-testid="search-tips" className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-1.5 px-4 py-3 text-xs">
                   {[...WORD_TIPS, ...words.tips].map((tip) => (
                     <Fragment key={tip.example}>
@@ -455,14 +483,14 @@ export function Search<Item, Thing extends Found = Found>({
                 </div>
               ))}
 
-              {page.next !== null && (
+              {page && page.next !== null && (
                 <div className="p-2 text-center">
                   <Button size="xs" variant="ghost" data-testid="search-more" onClick={() => void look(q, sort, page.next!)}>
                     More
                   </Button>
                 </div>
               )}
-              {q.trim() && searched && !page.items.length && (
+              {page && !page.items.length && (
                 <p data-testid="search-nothing" className="px-4 py-6 text-sm text-muted-foreground">
                   {words.nothing}
                 </p>

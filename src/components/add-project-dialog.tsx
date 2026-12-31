@@ -33,12 +33,14 @@ function refusal(err: Error): string {
 }
 
 interface AddProjectDialogProps {
+  trigger?: React.RefObject<HTMLButtonElement>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onInitialized?: () => Promise<void> | void;
 }
 
 export function AddProjectDialog({
+  trigger,
   open: isOpen,
   onOpenChange,
   onInitialized,
@@ -146,7 +148,15 @@ export function AddProjectDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
-      <DialogContent shape="sheet" className={cn(browsing ? "sm:max-w-lg" : "sm:max-w-md")}>
+      <DialogContent
+        shape="sheet"
+        className={cn(browsing ? "sm:max-w-lg" : "sm:max-w-md")}
+        onCloseAutoFocus={(event) => {
+          if (!trigger?.current) return;
+          event.preventDefault();
+          trigger.current.focus({ preventScroll: true });
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Add Project</DialogTitle>
           <DialogDescription>

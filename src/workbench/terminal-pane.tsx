@@ -284,7 +284,21 @@ export function TerminalPane({
       });
     };
 
+    let pendingResize: Animation | undefined;
     const measure = (): void => {
+      // Maximize and restore should reflow shell output once, at the final
+      // size. Dragging a divider still fits the grid on every resize.
+      const resize = box.closest('[data-terminal-window]')?.getAnimations?.()
+        .find(action => action.id === 'atelier-terminal-resize' && action.playState === 'running');
+      if (resize) {
+        if (pendingResize !== resize) {
+          pendingResize = resize;
+          const finish = () => { if (live && pendingResize === resize) measure(); };
+          void resize.finished.then(finish, finish);
+        }
+        return;
+      }
+      pendingResize = undefined;
       const { width, height } = box.getBoundingClientRect();
       if (width <= 0 || height <= 0) return;
       fit.fit();

@@ -74,6 +74,58 @@ fn the_guide_of_a_disabled_part_is_not_offered() {
 }
 
 #[test]
+fn every_group_leads_to_pinned_commands_without_loading_the_catalogue() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    let data = root.join("data");
+    let groups = json(root, &data, &["commands", "--groups", "--json"]);
+    let groups = groups.as_array().unwrap();
+    let entries = commands();
+    let agent: Vec<_> = entries
+        .iter()
+        .filter(|c| c["audience"] == "agent")
+        .collect();
+    let library = library();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut count = 0;
+    for group in groups {
+        let name = group["name"].as_str().unwrap();
+        assert!(seen.insert(name), "duplicate group {name}");
+        let members: Vec<_> = agent
+            .iter()
+            .filter(|c| c["path"].as_str().unwrap().split_whitespace().next() == Some(name))
+            .collect();
+        assert!(!members.is_empty(), "no agent commands in {name}");
+        assert_eq!(group["count"], members.len());
+        count += members.len();
+        let guides = group["guides"].as_array().unwrap();
+        for command in members {
+            let path = command["path"].as_str().unwrap();
+            assert!(guides.contains(&command["guide"]), "wrong guide for {path}");
+            let item = &library[command["guide"].as_str().unwrap()];
+            assert_eq!(item["kind"], "skill", "{path} should load on demand");
+            let usage = format!("atelier {path} {}", command["args"].as_str().unwrap());
+            let body = item["content"].as_str().unwrap();
+            assert!(
+                item["resources"]
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .any(|(file, page)| {
+                        body.contains(file)
+                            && page.as_str().is_some_and(|text| {
+                                text.contains(&format!("`{}`", usage.trim_end()))
+                                    && text.contains(command["summary"].as_str().unwrap())
+                            })
+                    }),
+                "missing usage or summary for {path}"
+            );
+        }
+    }
+    assert_eq!(count, agent.len());
+}
+
+#[test]
 fn area_guides_are_skills_read_only_when_needed() {
     let library = library();
     let guides: std::collections::BTreeSet<String> = commands().iter()

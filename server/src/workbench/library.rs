@@ -768,6 +768,17 @@ fn builtins(data: &Path) -> Vec<Item> {
             ("atelier-ledger", "Atelier ledgers", include_str!("../../../machinery/skills/atelier-ledger/SKILL.md"), vec![]),
             ("atelier-chats", "Atelier chats", include_str!("../../../machinery/skills/atelier-chats/SKILL.md"), vec![]),
             ("atelier-projects", "Atelier projects", include_str!("../../../machinery/skills/atelier-projects/SKILL.md"), vec![]),
+            ("atelier-accounts", "Atelier accounts", include_str!("../../../machinery/skills/atelier-accounts/SKILL.md"), vec![]),
+            ("atelier-reviews", "Atelier reviews", include_str!("../../../machinery/skills/atelier-reviews/SKILL.md"), vec![]),
+            ("atelier-activity", "Atelier activity", include_str!("../../../machinery/skills/atelier-activity/SKILL.md"), vec![]),
+            ("atelier-recovery", "Atelier recovery", include_str!("../../../machinery/skills/atelier-recovery/SKILL.md"), vec![]),
+            ("atelier-devices", "Atelier devices", include_str!("../../../machinery/skills/atelier-devices/SKILL.md"), vec![]),
+            ("atelier-connectors", "Atelier connectors", include_str!("../../../machinery/skills/atelier-connectors/SKILL.md"), vec![]),
+            ("atelier-files", "Atelier files", include_str!("../../../machinery/skills/atelier-files/SKILL.md"), vec![]),
+            ("atelier-git", "Atelier Git", include_str!("../../../machinery/skills/atelier-git/SKILL.md"), vec![]),
+            ("atelier-terminal", "Atelier terminal", include_str!("../../../machinery/skills/atelier-terminal/SKILL.md"), vec![]),
+            ("atelier-system", "Atelier system", include_str!("../../../machinery/skills/atelier-system/SKILL.md"), vec![]),
+            ("atelier-task-tools", "Atelier task details", include_str!("../../../machinery/skills/atelier-task-tools/SKILL.md"), vec![]),
             ("atelier-settings", "Atelier settings", include_str!("../../../machinery/skills/atelier-settings/SKILL.md"), vec![]),
             ("atelier-grids", "Atelier grids", include_str!("../../../machinery/skills/atelier-grids/SKILL.md"), vec![]),
             ("atelier-sudo", "Atelier root access", include_str!("../../../machinery/skills/atelier-sudo/SKILL.md"), vec![]),
@@ -792,6 +803,10 @@ fn builtins(data: &Path) -> Vec<Item> {
             parameters: BTreeMap::new(),
             resources: resources.into_iter().map(|(name, text)| (name.into(), text.into())).collect(),
             bundle: "Atelier".into(),
+        })
+        .map(|mut skill| {
+            crate::commands::guides::attach(&skill.id, &mut skill.content, &mut skill.resources);
+            skill
         }),
     )
     .collect()
@@ -847,7 +862,7 @@ pub fn resolve(data: &Path, root: Option<&Path>) -> Result<Snapshot, String> {
     let mut items: BTreeMap<String, (Item, &str)> = builtins(data)
         .into_iter()
         // Grids are part of tasks: with tasks off, neither is taught.
-        .filter(|i| !(tasks_off && matches!(i.id.as_str(), "atelier-tasks" | "atelier-grids")))
+        .filter(|i| !(tasks_off && matches!(i.id.as_str(), "atelier-tasks" | "atelier-task-tools" | "atelier-grids")))
         .map(|mut i| {
             if !ask_first && i.id == "atelier-tasks" {
                 i.content = without_approval(&i.content);
@@ -1044,16 +1059,14 @@ impl Snapshot {
                     .unwrap_or_else(|| caps[0].into())
             })
             .into_owned();
-        if resource.is_none() && !row.item.resources.is_empty() {
-            text.push_str(&format!(
-                "\n\nSupporting resources (read with atelier_skill_read): {}",
-                row.item
-                    .resources
-                    .keys()
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
+        if resource.is_none() {
+            let extra = row.item.resources.keys()
+                .filter(|path| row.source != "built-in" || !text.contains(path.as_str()))
+                .cloned().collect::<Vec<_>>();
+            if !extra.is_empty() {
+                text.push_str("\n\nSupporting resources (read with atelier_skill_read): ");
+                text.push_str(&extra.join(", "));
+            }
         }
         Ok(text)
     }
@@ -1105,10 +1118,10 @@ impl Snapshot {
         // Native resume can retain older instruction blocks. The connector
         // repeats this snapshot once at connection start; that current block
         // supersedes prior snapshots rather than accumulating their styles.
-        let mut pieces = vec![format!("Shared library revision: {}. Atelier reloads guidance and tools automatically. If a newly connected tool is missing, run `atelier chat reload` once and follow its instructions. Shared skills use atelier_skill_read. Explicitly selected skills arrive in the user turn. Read a relevant automatic skill before using its procedure. If the tool is unavailable, use `atelier tool skills read {} ID [RESOURCE]`. Native provider instructions may also apply. Project customizations replace the corresponding global settings. Output styles affect presentation, never tool permissions or required result formats.", self.revision, self.revision)];
-        pieces.push("On a later connection, atelier_connection_guidance supplies the current user-configured library and supersedes this snapshot, including its instructions and output style. Earlier responses are history, not current configuration.".into());
+        let connection = include_str!("../../../machinery/skills/atelier/connection.md");
+        let mut pieces = vec![connection.trim().replace("{revision}", &self.revision)];
         if let Ok(data) = data_dir() {
-            pieces.push(format!("Read-only workers without the skill tool or shell may read the same pinned skill content and resources from {}. Only items whose state is available apply.", data.join("library-snapshots").join(format!("{}.json", self.revision)).display()));
+            pieces.push(format!("Read-only workers without tools or shell may read available items in {}.", data.join("library-snapshots").join(format!("{}.json", self.revision)).display()));
         }
         let pattern = regex::Regex::new(r"\{\{([a-z0-9-]+)\}\}").expect("constant regex");
         for row in &self.items {

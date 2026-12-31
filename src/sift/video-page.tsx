@@ -15,6 +15,7 @@ import { ReadFailed } from '@/components/ui/read-failed';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useSteadyCallback } from '@/hooks/use-steady-callback';
 import { toast } from '@/hooks/use-toast';
+import { motionAllowed } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import { api, type Card, type Video } from '@/sift/api';
 import { why } from '@/sift/ask';
@@ -42,6 +43,7 @@ import { SectionLinks } from '@/sift/sections';
 import { Status } from '@/sift/status';
 import { useTitle } from '@/sift/title';
 import { Transcript } from '@/sift/transcript';
+import { usePlayerLayout, useVideoTransition } from '@/sift/video-motion';
 import { useTab, VideoTabs, type TabId } from '@/sift/video-tabs';
 import { accountPause, count, language, SITE, siteAddress, titleOf } from '@/sift/words';
 import { holdReload, isOutdated, onOutdated } from '@/workbench/live-wire';
@@ -271,6 +273,7 @@ export function VideoPage({ params, phone, mini, moving, floats, onMoving, onAdd
   const panel = usePanel(params, onAddress);
   const tabs = useTab(params, onAddress);
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
+  const measureLayout = usePlayerLayout(stage, theater, panel.open, full);
   const main = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
@@ -298,6 +301,8 @@ export function VideoPage({ params, phone, mini, moving, floats, onMoving, onAdd
   }, [mini, broken, onClose]);
 
   const opened = data?.id ?? null;
+  const drawn = usePlayer(player, (state) => state.drawn);
+  useVideoTransition(scroller, id, phone, mini || moving || floats || full, broken, opened === id, drawn);
   useEffect(() => {
     if (!data) return;
     const at = from === null || !Number.isFinite(Number(from)) ? null : Number(from);
@@ -352,7 +357,7 @@ export function VideoPage({ params, phone, mini, moving, floats, onMoving, onAdd
       player.play();
       // On a phone the player is always in view, and the list keeps its place.
       const [seen, all] = [stage?.getBoundingClientRect(), scroller.current?.getBoundingClientRect()];
-      if (seen && all && seen.top < all.top - 1) scroller.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      if (seen && all && seen.top < all.top - 1) scroller.current?.scrollTo({ top: 0, behavior: motionAllowed() ? 'smooth' : 'auto' });
     },
     [player, stage],
   );
@@ -370,7 +375,7 @@ export function VideoPage({ params, phone, mini, moving, floats, onMoving, onAdd
         </>
       }
     >
-      <main ref={main} className="relative flex min-h-0 flex-1">
+      <main ref={main} onClickCapture={measureLayout} className="relative flex min-h-0 flex-1">
         <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
           <div
             ref={setStage}
@@ -386,7 +391,7 @@ export function VideoPage({ params, phone, mini, moving, floats, onMoving, onAdd
           ) : !video ? (
             loaded || !id ? <ReadFailed className="m-4" what="Couldn’t load this video." why="The address has no video." /> : <Loading />
           ) : (
-            <div className={cn('[container:page/inline-size]', away && 'invisible')}>
+            <div data-video-details="" className={cn('[container:page/inline-size]', away && 'invisible')}>
               <div className={cn('mx-auto flex w-full max-w-[--page-width] flex-col gap-6 px-4 py-5', WIDE.grid)} style={{ '--page-width': PAGE_WIDTH } as React.CSSProperties}>
                 <div className={cn('contents min-w-0', WIDE.column)}>
                   <div className="order-1 flex flex-col gap-4">

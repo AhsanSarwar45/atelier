@@ -76,6 +76,7 @@ import { imageIds, imageMarker, imageId, promptFromDraft, promptParts, whyNot } 
 import type { DraftImage } from '@/workbench/composer-attachments';
 import { ComposerEditor, ComposerFrame, SendButton, type ComposerHandle } from '@/workbench/composer-editor';
 import { commandFeed, mentionCompletions } from '@/workbench/composer-files';
+import { DEVICE_PREFERENCES } from '@/workbench/device-preferences';
 import { draftFiles, withoutFile, type DraftFile } from '@/workbench/draft-files';
 import { DraftViewer } from '@/workbench/draft-viewer';
 import {
@@ -92,6 +93,7 @@ import { KindFilter, NothingShowing } from '@/workbench/filter-tree';
 import type { SubagentRow } from '@/workbench/fold';
 import { forgetFreshChatSettings, useFreshChatSettings } from '@/workbench/fresh-chat-settings';
 import { GitDiffView, type DiffFocus } from '@/workbench/git-diff-view';
+import { useGitMentions } from '@/workbench/git-mention';
 import { AddImageContext, ImageMenuArea } from '@/workbench/image-menu';
 import { inWords } from '@/workbench/in-words';
 import { useExternalSessionsStale, useExternalSessionMap, useLiveSessionWhere, usePlanUsage, useRunningElsewhere, useRunningSaidAt, useStoppedLevel } from '@/workbench/live';
@@ -132,7 +134,7 @@ import { QueuedMessages } from '@/workbench/queued-messages';
 import { useDescribeReference, type DescribeReference } from '@/workbench/reference-names';
 import { findReferences, parseDiffId, resolveReference, type AtelierKind, type Reference as FileReference } from '@/workbench/references';
 import { RefreshStatus } from '@/workbench/refresh-status';
-import { DEFAULT_PANEL_WIDTH, ResizeDivider, rememberedPanelWidth } from '@/workbench/resize-divider';
+import { ResizeDivider, rememberedPanelWidth } from '@/workbench/resize-divider';
 import { conversationOf, openElsewhere, sessionOwnership, streamStillAnswers } from '@/workbench/running';
 import { SearchPanel } from '@/workbench/search-panel';
 import { SectionHeading } from '@/workbench/section-heading';
@@ -1101,7 +1103,7 @@ const ComposerBody = memo(function ComposerBody({
           a badge, and taking either away takes the characters out of the
           line — which takes the other away with them (bw-oamr.8). */}
       {tray.length > 0 && (
-        <div data-testid="attachment-tray" className="mb-2 flex flex-wrap gap-2">
+        <div data-testid="attachment-tray" data-attachment-group="" className="mb-2 flex flex-wrap gap-2">
           {tray.map((named) => (
             <AttachmentTile
               key={named.key}
@@ -1354,16 +1356,13 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   const hasAccounts = useCallback((provider: Provider) => providerCan(providers, provider, 'accounts'), [providers]);
   const accounted = useMemo(() => providers.map((entry) => entry.provider).filter(hasAccounts), [hasAccounts, providers]);
   const shellRef = useRef<HTMLDivElement | null>(null);
-  const [leftWidth, setLeftWidth] = useState(DEFAULT_PANEL_WIDTH);
-  const [rightWidth, setRightWidth] = useState(DEFAULT_PANEL_WIDTH);
+  const [leftWidth, setLeftWidth] = useState(() => rememberedPanelWidth(LEFT_PANEL_WIDTH));
+  const [rightWidth, setRightWidth] = useState(() => rememberedPanelWidth(RIGHT_PANEL_WIDTH));
+  const [resizingLeft, setResizingLeft] = useState(false);
   const [resizingRight, setResizingRight] = useState(false);
-  const [diffWidth, setDiffWidth] = useState(DEFAULT_DIFF_WIDTH);
-
-  useEffect(() => {
-    setLeftWidth(rememberedPanelWidth(LEFT_PANEL_WIDTH));
-    setRightWidth(rememberedPanelWidth(RIGHT_PANEL_WIDTH));
-    setDiffWidth(rememberedPanelWidth(DIFF_PANE_WIDTH, { fallback: DEFAULT_DIFF_WIDTH, largest: MAX_DIFF_WIDTH }));
-  }, []);
+  const [diffWidth, setDiffWidth] = useState(() =>
+    rememberedPanelWidth(DIFF_PANE_WIDTH, { fallback: DEFAULT_DIFF_WIDTH, largest: MAX_DIFF_WIDTH }),
+  );
 
   const changeLeftWidth = useCallback((width: number) => {
     setLeftWidth(width);
@@ -1700,7 +1699,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   // reference badge, here and in the box it was written in (bw-mi3s.1).
   const describe = useDescribeReference(view.menu.commands);
   const times = host?.times;
-  const mentions = useMemo<Mentions>(() => {
+  const baseMentions = useMemo<Mentions>(() => {
     const files = (text: string) => openableIn(text, where, disk);
     const reference = (kind: AtelierKind, id: string) => (
       <ReferenceBadge reference={describe(kind, id)} projectId={projectId} testId={`mention-${kind}`} className="mx-0.5" />
@@ -1836,6 +1835,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     },
     [phone, diffOpen, rightOpen, flipRight, rememberDiff],
   );
+  const mentions = useGitMentions(baseMentions, !host && sessionId ? where.cwd : '', showCommitInDiff);
   const showWorkingTreeInDiff = useCallback(() => setOpenCommit(null), []);
   /**
    * A file's name in the Git panel, clicked: the diff comes up if it was put
@@ -2100,7 +2100,10 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   const [offKinds, setOffKinds] = useState<ReadonlySet<KindId>>(EVERYTHING);
 
   useEffect(() => {
-    setOffKinds(remembered());
+    const read = () => setOffKinds(remembered());
+    read();
+    window.addEventListener(DEVICE_PREFERENCES, read);
+    return () => window.removeEventListener(DEVICE_PREFERENCES, read);
   }, []);
 
   /** Written where it is changed, for the reason spelled out on `flipOpenAll`. */
@@ -3169,10 +3172,11 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           'z-50 h-full shrink-0 bg-background transition-transform md:relative md:z-30 md:translate-x-0',
           // As wide as the list inside it, with no edge of its own, rather than
           // the three-quarter-width bordered sheet the library would draw.
-          'absolute inset-y-0 left-0 w-auto max-w-none border-r-0 sm:max-w-none md:w-[var(--chat-left-rail-width)]',
+          'absolute inset-y-0 left-0 w-auto max-w-none border-r-0 sm:max-w-none md:overflow-clip',
           railOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full',
           // Folded away manually on a wide screen (bw-flq1.1).
-          !leftOpen && 'md:hidden',
+          leftOpen ? 'md:w-[var(--chat-left-rail-width)]' : 'md:invisible md:w-0',
+          !resizingLeft && 'md:transition-[width,visibility] md:duration-200 md:ease-out',
         )}
       >
         <ChatSidebar
@@ -3196,13 +3200,15 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       {leftOpen && (
         <ResizeDivider
           side="left"
+          panelId={chatListId}
           value={leftWidth}
           onChange={changeLeftWidth}
+          onDragging={setResizingLeft}
           maximum={() => (shellRef.current?.clientWidth ?? window.innerWidth) - (rightOpen && sessionId ? rightWidth : 0) - MIN_CHAT_WIDTH}
         />
       )}
     </>
-  ), [changeLeftWidth, chatListId, everything, flipEverything, forkFromList, leftOpen, leftWidth, newChat, openFromList, openSearch, phone, projectId, projectPath, railOpen, rightOpen, rightWidth, sessionId, starting, switchProvider]);
+  ), [changeLeftWidth, chatListId, everything, flipEverything, forkFromList, leftOpen, leftWidth, newChat, openFromList, openSearch, phone, projectId, projectPath, railOpen, resizingLeft, rightOpen, rightWidth, sessionId, starting, switchProvider]);
 
   const connectorAccount = useMemo(
     () => (sessionProvider ? { provider: sessionProvider, profileId: view.profile ?? SYSTEM_PROFILE } : undefined),
@@ -3216,6 +3222,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           {rightOpen && (
             <ResizeDivider
               side="right"
+              panelId={detailsId}
               value={rightWidth}
               onChange={changeRightWidth}
               onDragging={setResizingRight}

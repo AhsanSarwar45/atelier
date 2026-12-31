@@ -108,11 +108,13 @@ pub struct Shown {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Row {
     id: Option<String>,
-    /// For a server that is not Atelier's: its id, and whether a file of the
-    /// repository defines it.
+    /// For a server that is not Atelier's: its id, the place that defines it,
+    /// and whether that is a file of the repository.
     server: Option<String>,
+    source: Option<&'static str>,
     repository: bool,
     pub(super) name: String,
     /// What this chat's agent calls it.
@@ -174,6 +176,7 @@ pub fn shown(saved: &Saved, world: &World, place: &Place, project_name: &str) ->
         add(Row {
             id: Some(connector.id.clone()),
             server: None,
+            source: None,
             repository: false,
             name: connector.title(),
             agent_name: called.clone(),
@@ -189,6 +192,7 @@ pub fn shown(saved: &Saved, world: &World, place: &Place, project_name: &str) ->
         add(Row {
             id: Some(CHROME.into()),
             server: None,
+            source: None,
             repository: false,
             name,
             agent_name: CHROME.into(),
@@ -215,6 +219,7 @@ pub fn shown(saved: &Saved, world: &World, place: &Place, project_name: &str) ->
             id: None,
             repository: own::in_repository(&place.account, &server),
             agent_name: server.id.clone(),
+            source: Some(server.source),
             server: Some(server.id),
             name,
             icon,

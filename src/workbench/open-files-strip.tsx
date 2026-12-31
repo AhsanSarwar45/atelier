@@ -72,14 +72,17 @@ export function OpenFilesStrip({
 }: OpenFilesStripProps) {
   const list = useRef<HTMLDivElement>(null);
   const dragging = useRef<string | null>(null);
-  const moveTabs = useListMotion(list, 'data-path');
+  const moveTabs = useListMotion(list, 'data-tab-value');
   const move = (from: string, to: string) => {
     if (!onMove || from === to) return;
     moveTabs('move-tab');
     onMove(from, to);
   };
-  useMotionChange('files', state.current, () => {
-    reveal(list.current?.querySelector('[data-current]'), 'open-file', -12, 0);
+  useMotionChange('files', state.current, (previous) => {
+    // Closing the current file already animates the surviving tabs.
+    if (previous && !state.files.some(file => file.path === previous)) return;
+    const current = list.current?.querySelector('[data-current]');
+    reveal(current?.closest('[data-slot="tab"]'), 'open-file', -12, 0);
   });
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
@@ -88,11 +91,12 @@ export function OpenFilesStrip({
       // so this is asked for rather than assumed. Where the app owns the key —
       // a desktop window — it closes the file, which is what a reader means.
       event.preventDefault();
+      moveTabs('close-tab');
       onCloseCurrent();
     };
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
-  }, [onCloseCurrent]);
+  }, [moveTabs, onCloseCurrent]);
 
   if (state.files.length === 0) return null;
 
@@ -106,7 +110,7 @@ export function OpenFilesStrip({
         ref={list}
         data-testid="open-files-strip"
         aria-label="Open files"
-        className={className}
+        className={cn('isolate', className)}
       >
         {state.files.map((file) => {
           const current = file.path === state.current;
@@ -120,6 +124,8 @@ export function OpenFilesStrip({
             <Tooltip key={file.path} label={label} side="bottom">
               <TabsTrigger
                 value={file.path}
+                // Keep the moving tab opaque above the label it crosses.
+                containerClassName={current ? 'z-10' : 'focus-within:z-20 focus-within:bg-surface-base'}
                 data-testid="open-file"
                 data-path={file.path}
                 draggable={Boolean(onMove)}
@@ -153,7 +159,10 @@ export function OpenFilesStrip({
                 data-current={current || undefined}
                 data-dirty={unsaved || undefined}
                 onDoubleClick={() => onPin(file.path)}
-                onClose={() => onClose(file.path)}
+                onClose={() => {
+                  moveTabs('close-tab');
+                  onClose(file.path);
+                }}
                 closeLabel={`Close ${tabName(file.path)}`}
                 closeTestId="open-file-close"
                 closeMark={

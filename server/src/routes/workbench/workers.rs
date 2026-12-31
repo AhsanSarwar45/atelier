@@ -86,7 +86,7 @@ fn words<'a>(value: &'a Option<String>, what: &str) -> Result<&'a str, ApiError>
 
 async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Result<Json<Value>, ApiError> {
     let choice = orchestrator.workers.clone().ok_or_else(|| {
-        ApiError::from("this chat has no workers; the user enables them with Workers in the chat bar".to_string())
+        ApiError::from("Run atelier worker enable to enable workers for this chat".to_string())
     })?;
     let title = words(&ask.title, "title")?;
     let brief = words(&ask.text, "brief")?;
@@ -114,6 +114,8 @@ async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Res
             fields.insert(key.into(), json!(value));
         }
     }
+    super::agent::inherit(state, orchestrator, &id)
+        .map_err(|error| ApiError::from(error["message"].to_string()))?;
     let reply = super::start_unattended(state, fields)
         .await
         .map_err(|error| ApiError::from(format!("the worker could not be started: {error}")))?;

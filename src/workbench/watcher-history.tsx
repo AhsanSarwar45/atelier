@@ -175,18 +175,25 @@ function HistoryPanel({ sessionId, watcher, onClose }: { sessionId: string; watc
   const [loadingOlder, setLoadingOlder] = useState(false);
   const busy = useRef(false);
   const pane = useRef<HTMLDivElement>(null);
-  // Rows added above, to keep the run the user was reading where it was.
-  const added = useRef<number | null>(null);
+  const getItemKey = useCallback((index: number) => runs[index]!.seq, [runs]);
 
   const virtual = useVirtualizer({
     count: runs.length,
     getScrollElement: () => pane.current,
     estimateSize: () => 96,
-    getItemKey: (index) => runs[index]?.seq ?? index,
+    getItemKey,
+    // Preserve the run and its offset when older pages arrive.
+    anchorTo: 'end',
+    scrollEndThreshold: -1,
     overscan: 8,
     // Before the pane is measured, a screenful is drawn rather than nothing.
     initialRect: { width: 720, height: 640 },
   });
+  // Correct height estimates above the viewport in both scroll directions.
+  virtual.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
+    const top = instance.scrollOffset ?? 0;
+    return instance.itemSizeCache.has(item.key) ? item.end <= top : item.start < top;
+  };
 
   useEffect(() => {
     let live = true;
@@ -205,17 +212,10 @@ function HistoryPanel({ sessionId, watcher, onClose }: { sessionId: string; watc
 
   // Opens at the newest run, at the bottom.
   useLayoutEffect(() => {
-    if (state === 'ready' && runs.length > 0 && added.current === null) virtual.scrollToIndex(runs.length - 1, { align: 'end' });
+    if (state === 'ready' && runs.length > 0) virtual.scrollToIndex(runs.length - 1, { align: 'end' });
     // Only once the first page has arrived.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
-
-  useLayoutEffect(() => {
-    if (added.current !== null && added.current > 0) {
-      virtual.scrollToIndex(added.current, { align: 'start' });
-      added.current = 0;
-    }
-  }, [runs, virtual]);
 
   const loadOlder = useCallback(async () => {
     if (busy.current || older === null) return;
@@ -223,7 +223,6 @@ function HistoryPanel({ sessionId, watcher, onClose }: { sessionId: string; watc
     setLoadingOlder(true);
     try {
       const page = await readPage(sessionId, watcher.id, older);
-      added.current = page.runs.length;
       setRuns((now) => [...[...page.runs].reverse(), ...now]);
       setOlder(page.older);
     } catch {
@@ -253,12 +252,12 @@ function HistoryPanel({ sessionId, watcher, onClose }: { sessionId: string; watc
           ref={pane}
           data-testid="watcher-history-scroll"
           data-can-load-older={older !== null}
-          className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
+          className="relative min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
           onScroll={(event) => {
             if (event.currentTarget.scrollTop <= 32) void loadOlder();
           }}
         >
-          {loadingOlder && <div className="py-2 text-center text-[11px] text-muted-foreground">Loading older runs…</div>}
+          {loadingOlder && <div role="status" className="pointer-events-none absolute inset-x-0 top-0 z-10 bg-background text-center text-[11px] text-muted-foreground">Loading older runs…</div>}
           {state === 'loading' && (
             <p role="status" className="p-4 text-xs text-muted-foreground">
               Loading…

@@ -64,7 +64,7 @@ pub struct ProjectSettingsAnswer {
     pub located: LocatedManifest,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 pub struct UpdateSettingsInput {
     #[serde(flatten)]
     pub manifest: ProjectManifest,

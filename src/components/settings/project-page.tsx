@@ -329,6 +329,7 @@ export function useProjectPage({
     tab,
     find,
     waiting: Boolean(section) && !page && read !== 'ready',
+    loadingSections: read === 'loading',
     wide: open === 'library',
     save: open === 'project' && (generalDirty || saving) ? saveButton : null,
     related: page ? relatedLinks({ scope: 'project', page: page.id, tab, project: projectId, provider: providerInfo(providers, provider) }) : [],

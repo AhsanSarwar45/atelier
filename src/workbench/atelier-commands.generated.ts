@@ -11,7 +11,23 @@ export const ATELIER_COMMANDS = [
     "example": "atelier run --no-browser",
     "effect": "run",
     "audience": "owner",
-    "guide": null
+    "guide": null,
+    "json": false,
+    "inputs": "[--no-browser]",
+    "outputs": {
+      "resource": "run",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier run --help"
   },
   {
     "path": "init",
@@ -20,7 +36,23 @@ export const ATELIER_COMMANDS = [
     "example": "atelier init .",
     "effect": "write",
     "audience": "owner",
-    "guide": null
+    "guide": null,
+    "json": false,
+    "inputs": "[folder]",
+    "outputs": {
+      "resource": "init",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier init --help"
   },
   {
     "path": "where",
@@ -29,7 +61,23 @@ export const ATELIER_COMMANDS = [
     "example": "atelier where",
     "effect": "read",
     "audience": "owner",
-    "guide": null
+    "guide": null,
+    "json": false,
+    "inputs": "",
+    "outputs": {
+      "resource": "where",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier where --help"
   },
   {
     "path": "tools",
@@ -38,7 +86,23 @@ export const ATELIER_COMMANDS = [
     "example": "atelier tools",
     "effect": "read",
     "audience": "owner",
-    "guide": null
+    "guide": null,
+    "json": false,
+    "inputs": "",
+    "outputs": {
+      "resource": "tools",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tools --help"
   },
   {
     "path": "--data-dir",
@@ -47,7 +111,23 @@ export const ATELIER_COMMANDS = [
     "example": "atelier --data-dir",
     "effect": "read",
     "audience": "owner",
-    "guide": null
+    "guide": null,
+    "json": false,
+    "inputs": "",
+    "outputs": {
+      "resource": "--data-dir",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier --data-dir --help"
   },
   {
     "path": "help",
@@ -56,7 +136,23 @@ export const ATELIER_COMMANDS = [
     "example": "atelier help",
     "effect": "read",
     "audience": "owner",
-    "guide": null
+    "guide": null,
+    "json": false,
+    "inputs": "",
+    "outputs": {
+      "resource": "help",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier help --help"
   },
   {
     "path": "version",
@@ -65,16 +161,48 @@ export const ATELIER_COMMANDS = [
     "example": "atelier version",
     "effect": "read",
     "audience": "owner",
-    "guide": null
+    "guide": null,
+    "json": false,
+    "inputs": "",
+    "outputs": {
+      "resource": "version",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier version --help"
   },
   {
     "path": "commands",
-    "args": "[--json]",
-    "summary": "List every atelier command",
+    "args": "[--groups] [--json]",
+    "summary": "List commands or browse groups and their guides",
     "example": "atelier commands --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-presentation"
+    "guide": "atelier-reference",
+    "json": true,
+    "inputs": "[--groups] [--json]",
+    "outputs": {
+      "resource": "commands",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier commands --help"
   },
   {
     "path": "hook",
@@ -83,43 +211,123 @@ export const ATELIER_COMMANDS = [
     "example": "atelier hook doing",
     "effect": "run",
     "audience": "owner",
-    "guide": null
+    "guide": null,
+    "json": false,
+    "inputs": "NAME",
+    "outputs": {
+      "resource": "hook",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier hook --help"
   },
   {
     "path": "service status",
     "args": "",
     "summary": "Show whether Atelier starts at login",
-    "example": "atelier service status",
+    "example": "atelier service status --json",
     "effect": "read",
-    "audience": "owner",
-    "guide": null
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "service",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier service status --help"
   },
   {
     "path": "service install",
     "args": "",
     "summary": "Start Atelier at login",
-    "example": "atelier service install",
+    "example": "atelier service install --json",
     "effect": "write",
-    "audience": "owner",
-    "guide": null
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "service",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier service install --help"
   },
   {
     "path": "service uninstall",
     "args": "",
     "summary": "Disable starting Atelier at login",
-    "example": "atelier service uninstall",
+    "example": "atelier service uninstall --json",
     "effect": "write",
-    "audience": "owner",
-    "guide": null
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "service",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier service uninstall --help"
   },
   {
     "path": "remote status",
     "args": "",
     "summary": "Show remote access status",
-    "example": "atelier remote status",
+    "example": "atelier remote status --json",
     "effect": "read",
-    "audience": "owner",
-    "guide": null
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "remote",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier remote status --help"
   },
   {
     "path": "remote install",
@@ -128,7 +336,23 @@ export const ATELIER_COMMANDS = [
     "example": "atelier remote install",
     "effect": "write",
     "audience": "owner",
-    "guide": null
+    "guide": null,
+    "json": false,
+    "inputs": "[--yes]",
+    "outputs": {
+      "resource": "remote",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier remote install --help"
   },
   {
     "path": "sudo setup",
@@ -137,7 +361,23 @@ export const ATELIER_COMMANDS = [
     "example": "atelier sudo setup",
     "effect": "write",
     "audience": "owner",
-    "guide": null
+    "guide": null,
+    "json": false,
+    "inputs": "[--yes]",
+    "outputs": {
+      "resource": "sudo",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sudo setup --help"
   },
   {
     "path": "sudo disable",
@@ -146,7 +386,23 @@ export const ATELIER_COMMANDS = [
     "example": "atelier sudo disable",
     "effect": "write",
     "audience": "owner",
-    "guide": null
+    "guide": null,
+    "json": false,
+    "inputs": "[--yes]",
+    "outputs": {
+      "resource": "sudo",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sudo disable --help"
   },
   {
     "path": "sudo enroll-code",
@@ -155,7 +411,23 @@ export const ATELIER_COMMANDS = [
     "example": "atelier sudo enroll-code",
     "effect": "write",
     "audience": "owner",
-    "guide": null
+    "guide": null,
+    "json": false,
+    "inputs": "[--json]",
+    "outputs": {
+      "resource": "sudo",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sudo enroll-code --help"
   },
   {
     "path": "sudo serve",
@@ -164,7 +436,23 @@ export const ATELIER_COMMANDS = [
     "example": "atelier sudo serve",
     "effect": "run",
     "audience": "owner",
-    "guide": null
+    "guide": null,
+    "json": false,
+    "inputs": "[--socket PATH] [--state DIR] [--rp-id NAME]...",
+    "outputs": {
+      "resource": "sudo",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sudo serve --help"
   },
   {
     "path": "sudo approve",
@@ -173,7 +461,23 @@ export const ATELIER_COMMANDS = [
     "example": "atelier sudo approve g1a2b3c4d < assertion.json",
     "effect": "write",
     "audience": "owner",
-    "guide": null
+    "guide": null,
+    "json": false,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "sudo",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sudo approve --help"
   },
   {
     "path": "sudo deny",
@@ -182,1375 +486,3825 @@ export const ATELIER_COMMANDS = [
     "example": "atelier sudo deny g1a2b3c4d",
     "effect": "write",
     "audience": "owner",
-    "guide": null
+    "guide": null,
+    "json": false,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "sudo",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sudo deny --help"
   },
   {
     "path": "sudo revoke",
     "args": "ID",
     "summary": "End an approved grant now",
-    "example": "atelier sudo revoke g1a2b3c4d",
+    "example": "atelier sudo revoke g1a2b3c4d --json",
     "effect": "write",
-    "audience": "owner",
-    "guide": null
+    "audience": "agent",
+    "guide": "atelier-sudo",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "sudo",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sudo revoke --help"
   },
   {
     "path": "sudo undo",
     "args": "ID",
     "summary": "Undo every change a grant made",
-    "example": "atelier sudo undo g1a2b3c4d",
+    "example": "atelier sudo undo g1a2b3c4d --json",
     "effect": "write",
-    "audience": "owner",
-    "guide": null
+    "audience": "agent",
+    "guide": "atelier-sudo",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "sudo",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sudo undo --help"
   },
   {
     "path": "sudo request",
     "args": "[--json]",
     "summary": "Ask the user for root access from JSON on stdin",
-    "example": "atelier sudo request < grant.json",
+    "example": "atelier sudo request --json < grant.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-sudo"
+    "guide": "atelier-sudo",
+    "json": true,
+    "inputs": "[--json]",
+    "outputs": {
+      "resource": "sudo",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sudo request --help"
   },
   {
     "path": "sudo wait",
     "args": "ID [--timeout SECONDS]",
     "summary": "Wait for the user to answer a grant",
-    "example": "atelier sudo wait g1a2b3c4d",
+    "example": "atelier sudo wait g1a2b3c4d --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-sudo"
+    "guide": "atelier-sudo",
+    "json": true,
+    "inputs": "ID [--timeout SECONDS]",
+    "outputs": {
+      "resource": "sudo",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sudo wait --help"
   },
   {
     "path": "sudo status",
     "args": "ID",
     "summary": "Show a grant and what it changed",
-    "example": "atelier sudo status g1a2b3c4d",
+    "example": "atelier sudo status g1a2b3c4d --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-sudo"
+    "guide": "atelier-sudo",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "sudo",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sudo status --help"
   },
   {
     "path": "sudo list",
     "args": "",
     "summary": "List root access grants",
-    "example": "atelier sudo list",
+    "example": "atelier sudo list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-sudo"
+    "guide": "atelier-sudo",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "sudo",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sudo list --help"
   },
   {
     "path": "sudo extend",
     "args": "ID [--json]",
     "summary": "Request additional permissions for a grant from JSON on stdin",
-    "example": "atelier sudo extend g1a2b3c4d < more.json",
+    "example": "atelier sudo extend g1a2b3c4d --json < more.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-sudo"
+    "guide": "atelier-sudo",
+    "json": true,
+    "inputs": "ID [--json]",
+    "outputs": {
+      "resource": "sudo",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sudo extend --help"
   },
   {
     "path": "sudo package",
     "args": "install|reinstall|remove ID PACKAGE...",
     "summary": "Install, reinstall or remove packages a grant lists",
-    "example": "atelier sudo package install g1a2b3c4d pipewire",
+    "example": "atelier sudo package install g1a2b3c4d pipewire --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-sudo"
+    "guide": "atelier-sudo",
+    "json": true,
+    "inputs": "install|reinstall|remove ID PACKAGE...",
+    "outputs": {
+      "resource": "sudo",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sudo package --help"
   },
   {
     "path": "sudo service",
     "args": "ID ACTION NAME",
     "summary": "Start, stop, restart, reload, enable or disable a service a grant lists",
-    "example": "atelier sudo service g1a2b3c4d restart wireplumber",
+    "example": "atelier sudo service g1a2b3c4d restart wireplumber --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-sudo"
+    "guide": "atelier-sudo",
+    "json": true,
+    "inputs": "ID ACTION NAME",
+    "outputs": {
+      "resource": "sudo",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sudo service --help"
   },
   {
     "path": "sudo write",
     "args": "ID PATH",
     "summary": "Write a file a grant lists from stdin",
-    "example": "atelier sudo write g1a2b3c4d /etc/pipewire/pipewire.conf < pipewire.conf",
+    "example": "atelier sudo write g1a2b3c4d /etc/pipewire/pipewire.conf --json < pipewire.conf",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-sudo"
+    "guide": "atelier-sudo",
+    "json": true,
+    "inputs": "ID PATH",
+    "outputs": {
+      "resource": "sudo",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sudo write --help"
   },
   {
     "path": "sudo run",
     "args": "ID -- COMMAND...",
     "summary": "Run a command the grant names, or any command under a full-access grant",
-    "example": "atelier sudo run g1a2b3c4d -- grub2-mkconfig -o /boot/grub2/grub.cfg",
+    "example": "atelier sudo run g1a2b3c4d -- grub2-mkconfig -o /boot/grub2/grub.cfg --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-sudo"
+    "guide": "atelier-sudo",
+    "json": true,
+    "inputs": "ID -- COMMAND...",
+    "outputs": {
+      "resource": "sudo",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sudo run --help"
   },
   {
     "path": "sudo log",
     "args": "ID",
     "summary": "Print the audit log of a grant",
-    "example": "atelier sudo log g1a2b3c4d",
+    "example": "atelier sudo log g1a2b3c4d --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-sudo"
+    "guide": "atelier-sudo",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "sudo",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sudo log --help"
   },
   {
     "path": "tool present widget",
     "args": "[--input FILE]",
     "summary": "Show a widget in the chat from JSON",
-    "example": "atelier tool present widget --input widget.json",
+    "example": "atelier tool present widget --input widget.json --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-presentation"
+    "guide": "atelier-reference",
+    "json": true,
+    "inputs": "[--input FILE]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool present widget --help"
   },
   {
     "path": "tool present image",
     "args": "--file PATH --alt TEXT",
     "summary": "Show an image in the chat",
-    "example": "atelier tool present image --file screen.png --alt screen",
+    "example": "atelier tool present image --file screen.png --alt screen --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-presentation"
+    "guide": "atelier-reference",
+    "json": true,
+    "inputs": "--file PATH --alt TEXT",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool present image --help"
   },
   {
     "path": "tool present compare",
     "args": "--before PATH --after PATH --before-alt TEXT --after-alt TEXT",
     "summary": "Show a before and after comparison in the chat",
-    "example": "atelier tool present compare --before old.png --after new.png --before-alt old --after-alt new",
+    "example": "atelier tool present compare --before old.png --after new.png --before-alt old --after-alt new --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-presentation"
+    "guide": "atelier-reference",
+    "json": true,
+    "inputs": "--before PATH --after PATH --before-alt TEXT --after-alt TEXT",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool present compare --help"
   },
   {
     "path": "tool present artifact",
     "args": "--file FILE",
     "summary": "Show a diagram, scene or mockup in the chat",
-    "example": "atelier tool present artifact --file report.json",
+    "example": "atelier tool present artifact --file report.json --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-presentation"
+    "guide": "atelier-reference",
+    "json": true,
+    "inputs": "--file FILE",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool present artifact --help"
   },
   {
     "path": "tool screen-check capture",
     "args": "--recipe FILE | --window-id ID | --target IMAGE",
     "summary": "Capture a screenshot once the page is idle, or save an image, as an asset",
-    "example": "atelier tool screen-check capture --recipe recipe.json",
+    "example": "atelier tool screen-check capture --recipe recipe.json --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-browser"
+    "guide": "atelier-browser",
+    "json": true,
+    "inputs": "--recipe FILE | --window-id ID | --target IMAGE",
+    "outputs": {
+      "resource": "tool",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool screen-check capture --help"
   },
   {
     "path": "tool screen-check check",
     "args": "--recipe FILE | --window-id ID | --target IMAGE",
     "summary": "Capture a screen as an asset to check",
-    "example": "atelier tool screen-check check --recipe recipe.json",
+    "example": "atelier tool screen-check check --recipe recipe.json --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-browser"
+    "guide": "atelier-browser",
+    "json": true,
+    "inputs": "--recipe FILE | --window-id ID | --target IMAGE",
+    "outputs": {
+      "resource": "tool",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool screen-check check --help"
   },
   {
     "path": "tool screen-check windows",
     "args": "",
     "summary": "List native windows a screen check can capture",
-    "example": "atelier tool screen-check windows",
+    "example": "atelier tool screen-check windows --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-browser"
+    "guide": "atelier-browser",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool screen-check windows --help"
   },
   {
     "path": "tool screen-check compare",
     "args": "--before PATH --after PATH",
     "summary": "Compare two images and store their difference",
-    "example": "atelier tool screen-check compare --before old.png --after new.png",
+    "example": "atelier tool screen-check compare --before old.png --after new.png --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-browser"
+    "guide": "atelier-browser",
+    "json": true,
+    "inputs": "--before PATH --after PATH",
+    "outputs": {
+      "resource": "tool",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool screen-check compare --help"
   },
   {
     "path": "tool chrome up",
     "args": "[--headless]",
     "summary": "Start this worktree's private Chrome",
-    "example": "atelier tool chrome up",
+    "example": "atelier tool chrome up --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-browser"
+    "guide": "atelier-browser",
+    "json": true,
+    "inputs": "[--headless]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool chrome up --help"
   },
   {
     "path": "tool chrome env",
     "args": "",
     "summary": "Print the CDP address of this worktree's Chrome",
-    "example": "atelier tool chrome env",
+    "example": "atelier tool chrome env --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-browser"
+    "guide": "atelier-browser",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool chrome env --help"
   },
   {
     "path": "tool chrome status",
     "args": "",
     "summary": "Show whether this worktree's Chrome is running",
-    "example": "atelier tool chrome status",
+    "example": "atelier tool chrome status --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-browser"
+    "guide": "atelier-browser",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool chrome status --help"
   },
   {
     "path": "tool chrome down",
     "args": "[--wipe]",
     "summary": "Stop this worktree's Chrome",
-    "example": "atelier tool chrome down",
+    "example": "atelier tool chrome down --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-browser"
+    "guide": "atelier-browser",
+    "json": true,
+    "inputs": "[--wipe]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool chrome down --help"
   },
   {
     "path": "tool chrome mcp",
     "args": "[--headed] [--cwd DIR]",
     "summary": "Serve this worktree's Chrome to an MCP client",
-    "example": "atelier tool chrome mcp",
+    "example": "atelier tool chrome mcp --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-browser"
+    "guide": "atelier-browser",
+    "json": true,
+    "inputs": "[--headed] [--cwd DIR]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool chrome mcp --help"
   },
   {
     "path": "tool skills locations",
     "args": "[--project PATH]",
     "summary": "Print library file paths",
-    "example": "atelier tool skills locations",
+    "example": "atelier tool skills locations --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-library"
+    "guide": "atelier-library",
+    "json": true,
+    "inputs": "[--project PATH]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool skills locations --help"
   },
   {
     "path": "tool skills list",
     "args": "",
     "summary": "Print the library items that apply in this folder",
-    "example": "atelier tool skills list",
+    "example": "atelier tool skills list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-library"
+    "guide": "atelier-library",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool skills list --help"
   },
   {
     "path": "tool skills read",
     "args": "REVISION ID [RESOURCE]",
     "summary": "Read a skill pinned for this chat",
-    "example": "atelier tool skills read 5ce0852b atelier-reference",
+    "example": "atelier tool skills read 5ce0852b atelier-reference --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-library"
+    "guide": "atelier-library",
+    "json": true,
+    "inputs": "REVISION ID [RESOURCE]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool skills read --help"
   },
   {
     "path": "tool skills mcp",
     "args": "REVISION",
     "summary": "Serve pinned skills to an MCP client",
-    "example": "atelier tool skills mcp 5ce0852b",
+    "example": "atelier tool skills mcp 5ce0852b --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-library"
+    "guide": "atelier-library",
+    "json": true,
+    "inputs": "REVISION",
+    "outputs": {
+      "resource": "tool",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool skills mcp --help"
   },
   {
     "path": "tool memory locations",
     "args": "",
     "summary": "Print memory storage paths",
-    "example": "atelier tool memory locations",
+    "example": "atelier tool memory locations --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-memory"
+    "guide": "atelier-memory",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool memory locations --help"
   },
   {
     "path": "tool memory list",
     "args": "[--scope global|project] [--json]",
     "summary": "List saved memories",
-    "example": "atelier tool memory list",
+    "example": "atelier tool memory list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-memory"
+    "guide": "atelier-memory",
+    "json": true,
+    "inputs": "[--scope global|project] [--json]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool memory list --help"
   },
   {
     "path": "tool memory show",
     "args": "ID [--scope global|project] [--json]",
     "summary": "Read one memory",
-    "example": "atelier tool memory show port",
+    "example": "atelier tool memory show port --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-memory"
+    "guide": "atelier-memory",
+    "json": true,
+    "inputs": "ID [--scope global|project] [--json]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool memory show --help"
   },
   {
     "path": "tool memory add",
     "args": "ID --scope global|project --description TEXT [--type TYPE] (--body TEXT | --body-file PATH | --body -)",
     "summary": "Save a memory",
-    "example": "atelier tool memory add port --scope project --description Port --body 3008",
+    "example": "atelier tool memory add port --scope project --description Port --body 3008 --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-memory"
+    "guide": "atelier-memory",
+    "json": true,
+    "inputs": "ID --scope global|project --description TEXT [--type TYPE] (--body TEXT | --body-file PATH | --body -)",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool memory add --help"
   },
   {
     "path": "tool memory edit",
     "args": "ID [--scope global|project] [--rename NEW-ID] [--description TEXT] [--type TYPE] [--body TEXT]",
     "summary": "Change a memory",
-    "example": "atelier tool memory edit port --body 3009",
+    "example": "atelier tool memory edit port --body 3009 --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-memory"
+    "guide": "atelier-memory",
+    "json": true,
+    "inputs": "ID [--scope global|project] [--rename NEW-ID] [--description TEXT] [--type TYPE] [--body TEXT]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool memory edit --help"
   },
   {
     "path": "tool memory remove",
     "args": "ID [--scope global|project]",
     "summary": "Remove a memory",
-    "example": "atelier tool memory remove port",
+    "example": "atelier tool memory remove port --json",
     "effect": "delete",
     "audience": "agent",
-    "guide": "atelier-memory"
+    "guide": "atelier-memory",
+    "json": true,
+    "inputs": "ID [--scope global|project]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool memory remove --help"
   },
   {
     "path": "tool worker start",
     "args": "--title TITLE [--brief FILE | --text TEXT] [--despite N --reason TEXT]",
     "summary": "Start a worker chat from an orchestrator",
-    "example": "atelier tool worker start --title Tests --text Run the tests",
+    "example": "atelier tool worker start --title Tests --text Run the tests --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-workers"
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "--title TITLE [--brief FILE | --text TEXT] [--despite N --reason TEXT]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool worker start --help"
   },
   {
     "path": "tool worker send",
     "args": "ID [--urgent | --queue] [--message FILE | --text TEXT] [--despite N --reason TEXT]",
     "summary": "Send a worker chat a message",
-    "example": "atelier tool worker send chat-2 --text Continue",
+    "example": "atelier tool worker send chat-2 --text Continue --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-workers"
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID [--urgent | --queue] [--message FILE | --text TEXT] [--despite N --reason TEXT]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool worker send --help"
   },
   {
     "path": "tool worker cancel",
     "args": "ID [MESSAGE_ID]",
     "summary": "Cancel messages queued for a worker chat",
-    "example": "atelier tool worker cancel chat-2",
+    "example": "atelier tool worker cancel chat-2 --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-workers"
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID [MESSAGE_ID]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool worker cancel --help"
   },
   {
     "path": "tool worker list",
     "args": "",
     "summary": "List this orchestrator's workers",
-    "example": "atelier tool worker list",
+    "example": "atelier tool worker list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-workers"
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool worker list --help"
   },
   {
     "path": "tool worker read",
     "args": "ID [--all]",
     "summary": "Read a worker chat's latest turn",
-    "example": "atelier tool worker read chat-2",
+    "example": "atelier tool worker read chat-2 --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-workers"
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID [--all]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool worker read --help"
   },
   {
     "path": "tool worker stop",
     "args": "ID",
     "summary": "Stop a worker chat's turn",
-    "example": "atelier tool worker stop chat-2",
+    "example": "atelier tool worker stop chat-2 --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-workers"
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "tool",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool worker stop --help"
   },
   {
     "path": "tool worker close",
     "args": "ID",
     "summary": "Close a worker chat and end its process",
-    "example": "atelier tool worker close chat-2",
+    "example": "atelier tool worker close chat-2 --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-workers"
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "tool",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool worker close --help"
   },
   {
     "path": "tool ledger topic create",
     "args": "SLUG --name NAME [--summary TEXT]",
     "summary": "Create a ledger topic for an area of work",
-    "example": "atelier tool ledger topic create tiles --name \"Tile lookup speed\"",
+    "example": "atelier tool ledger topic create tiles --name \"Tile lookup speed\" --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "SLUG --name NAME [--summary TEXT]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.project"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool ledger topic create --help"
   },
   {
     "path": "tool ledger topic list",
     "args": "",
     "summary": "List this project's ledger topics",
-    "example": "atelier tool ledger topic list",
+    "example": "atelier tool ledger topic list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.project"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool ledger topic list --help"
   },
   {
     "path": "tool ledger attach",
     "args": "SLUG",
     "summary": "Attach this chat to a ledger topic",
-    "example": "atelier tool ledger attach tiles",
+    "example": "atelier tool ledger attach tiles --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "SLUG",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.project"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool ledger attach --help"
   },
   {
     "path": "tool ledger detach",
     "args": "SLUG",
     "summary": "Detach this chat from a ledger topic",
-    "example": "atelier tool ledger detach tiles",
+    "example": "atelier tool ledger detach tiles --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "SLUG",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.project"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool ledger detach --help"
   },
   {
     "path": "tool ledger add",
     "args": "SLUG [--file FILE]",
     "summary": "Record a ledger entry from JSON",
-    "example": "atelier tool ledger add tiles --file entry.json",
+    "example": "atelier tool ledger add tiles --file entry.json --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "SLUG [--file FILE]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.project"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool ledger add --help"
   },
   {
     "path": "tool ledger fields",
     "args": "[TYPE]",
     "summary": "List the fields each ledger entry type takes",
-    "example": "atelier tool ledger fields tried",
+    "example": "atelier tool ledger fields tried --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "[TYPE]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.project"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool ledger fields --help"
   },
   {
     "path": "tool ledger list",
     "args": "SLUG [--type TYPE]",
     "summary": "List a topic's ledger entries",
-    "example": "atelier tool ledger list tiles",
+    "example": "atelier tool ledger list tiles --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "SLUG [--type TYPE]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.project"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool ledger list --help"
   },
   {
     "path": "tool ledger search",
     "args": "SLUG WORDS [--type TYPE]",
     "summary": "Search a topic's ledger entries",
-    "example": "atelier tool ledger search tiles HashMap",
+    "example": "atelier tool ledger search tiles HashMap --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "SLUG WORDS [--type TYPE]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.project"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool ledger search --help"
   },
   {
     "path": "tool ledger contest",
     "args": "SLUG N --reason TEXT --evidence TEXT",
     "summary": "Dispute a ledger entry with evidence",
-    "example": "atelier tool ledger contest tiles 3 --reason \"not hashing\" --evidence \"perf: page faults\"",
+    "example": "atelier tool ledger contest tiles 3 --reason \"not hashing\" --evidence \"perf: page faults\" --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "SLUG N --reason TEXT --evidence TEXT",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.project"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool ledger contest --help"
   },
   {
     "path": "tool ledger explain",
     "args": "SLUG N --explanation TEXT --evidence TEXT",
     "summary": "Record why an attempt succeeded or failed",
-    "example": "atelier tool ledger explain tiles 3 --explanation \"hashing 64-byte keys\" --evidence \"perf record\"",
+    "example": "atelier tool ledger explain tiles 3 --explanation \"hashing 64-byte keys\" --evidence \"perf record\" --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "SLUG N --explanation TEXT --evidence TEXT",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.project"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool ledger explain --help"
   },
   {
     "path": "tool ledger finish",
     "args": "SLUG N [--file FILE]",
     "summary": "Record the outcome of an in-progress entry",
-    "example": "atelier tool ledger finish tiles 4 --file outcome.json",
+    "example": "atelier tool ledger finish tiles 4 --file outcome.json --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "SLUG N [--file FILE]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.project"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool ledger finish --help"
   },
   {
     "path": "tool ledger context",
     "args": "",
     "summary": "Print this chat's ledger context",
-    "example": "atelier tool ledger context",
+    "example": "atelier tool ledger context --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.project"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool ledger context --help"
   },
   {
     "path": "tool ledger suggest",
     "args": "TEXT",
     "summary": "List topics related to some text",
-    "example": "atelier tool ledger suggest tile lookup",
+    "example": "atelier tool ledger suggest tile lookup --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "TEXT",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.project"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool ledger suggest --help"
   },
   {
     "path": "tool watcher presets",
     "args": "",
     "summary": "List the watcher presets this chat can add",
-    "example": "atelier tool watcher presets",
+    "example": "atelier tool watcher presets --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool watcher presets --help"
   },
   {
     "path": "tool watcher preset show",
     "args": "ID",
     "summary": "Print a watcher preset's prompt and settings",
-    "example": "atelier tool watcher preset show scribe",
+    "example": "atelier tool watcher preset show scribe --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool watcher preset show --help"
   },
   {
     "path": "tool watcher preset save",
     "args": "--scope project|install [--file FILE]",
     "summary": "Save a watcher preset from JSON on stdin",
-    "example": "atelier tool watcher preset save --scope project < preset.json",
+    "example": "atelier tool watcher preset save --scope project --json < preset.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "--scope project|install [--file FILE]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool watcher preset save --help"
   },
   {
     "path": "tool watcher preset delete",
     "args": "ID --scope project|install",
     "summary": "Delete a saved watcher preset; a built-in goes back to its default",
-    "example": "atelier tool watcher preset delete scribe --scope project",
+    "example": "atelier tool watcher preset delete scribe --scope project --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "ID --scope project|install",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool watcher preset delete --help"
   },
   {
     "path": "tool watcher add",
     "args": "PRESET [--cooldown SECONDS]",
     "summary": "Add a watcher to this chat",
-    "example": "atelier tool watcher add redundancy",
+    "example": "atelier tool watcher add redundancy --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "PRESET [--cooldown SECONDS]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool watcher add --help"
   },
   {
     "path": "tool watcher list",
     "args": "",
     "summary": "List this chat's watchers",
-    "example": "atelier tool watcher list",
+    "example": "atelier tool watcher list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool watcher list --help"
   },
   {
     "path": "tool watcher show",
     "args": "ID",
     "summary": "Print every setting a watcher of this chat runs with",
-    "example": "atelier tool watcher show verification",
+    "example": "atelier tool watcher show verification --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool watcher show --help"
   },
   {
     "path": "tool watcher set",
     "args": "ID [--every SECONDS] [--tool-calls N] [--events LIST] [--notes-to WHERE] [--file FILE]",
     "summary": "Change when a watcher of this chat runs, where its notes go and its limits",
-    "example": "atelier tool watcher set verification --every 300 --tool-calls 20",
+    "example": "atelier tool watcher set verification --every 300 --tool-calls 20 --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "ID [--every SECONDS] [--tool-calls N] [--events LIST] [--notes-to WHERE] [--file FILE]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool watcher set --help"
   },
   {
     "path": "tool watcher pause",
     "args": "ID",
     "summary": "Pause a watcher",
-    "example": "atelier tool watcher pause redundancy",
+    "example": "atelier tool watcher pause redundancy --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool watcher pause --help"
   },
   {
     "path": "tool watcher resume",
     "args": "ID",
     "summary": "Resume a paused watcher",
-    "example": "atelier tool watcher resume redundancy",
+    "example": "atelier tool watcher resume redundancy --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool watcher resume --help"
   },
   {
     "path": "tool watcher run",
     "args": "ID",
     "summary": "Run a watcher now",
-    "example": "atelier tool watcher run redundancy",
+    "example": "atelier tool watcher run redundancy --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "tool",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool watcher run --help"
   },
   {
     "path": "tool watcher runs",
     "args": "ID",
     "summary": "List a watcher's recent runs",
-    "example": "atelier tool watcher runs redundancy",
+    "example": "atelier tool watcher runs redundancy --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool watcher runs --help"
   },
   {
     "path": "tool watcher remove",
     "args": "ID",
     "summary": "Remove a watcher from this chat",
-    "example": "atelier tool watcher remove redundancy",
+    "example": "atelier tool watcher remove redundancy --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool watcher remove --help"
   },
   {
     "path": "tool watcher notes",
     "args": "",
     "summary": "List the watcher notes sent to or about this chat",
-    "example": "atelier tool watcher notes",
+    "example": "atelier tool watcher notes --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "tool",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool watcher notes --help"
   },
   {
     "path": "tool watcher dismiss",
     "args": "NOTE --reason TEXT",
     "summary": "Dismiss a watcher note with the reason it is wrong or not needed",
-    "example": "atelier tool watcher dismiss 4 --reason \"the patch is in the timed build\"",
+    "example": "atelier tool watcher dismiss 4 --reason \"the patch is in the timed build\" --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-ledger"
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "NOTE --reason TEXT",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool watcher dismiss --help"
   },
   {
     "path": "task types",
     "args": "[TYPE]",
     "summary": "List task types, or print one type's payloads",
-    "example": "atelier task types feature",
+    "example": "atelier task types feature --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-tasks"
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "[TYPE]",
+    "outputs": {
+      "resource": "task",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task types --help"
   },
   {
     "path": "task types create",
     "args": "[--scope install|project]",
     "summary": "Add a task type from JSON on stdin",
-    "example": "atelier task types create < type.json",
+    "example": "atelier task types create --json < type.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks"
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "[--scope install|project]",
+    "outputs": {
+      "resource": "task",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task types create --help"
   },
   {
     "path": "task types edit",
     "args": "TYPE [--scope install|project]",
     "summary": "Change a task type from JSON on stdin",
-    "example": "atelier task types edit feature < type.json",
+    "example": "atelier task types edit feature --json < type.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks"
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "TYPE [--scope install|project]",
+    "outputs": {
+      "resource": "task",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task types edit --help"
   },
   {
     "path": "task types disable",
     "args": "TYPE [--item ID] [--scope install|project]",
     "summary": "Disable a task type or one of its items",
-    "example": "atelier task types disable docs",
+    "example": "atelier task types disable docs --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks"
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "TYPE [--item ID] [--scope install|project]",
+    "outputs": {
+      "resource": "task",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task types disable --help"
   },
   {
     "path": "task types enable",
     "args": "TYPE [--item ID] [--scope install|project]",
     "summary": "Enable a task type or one of its items",
-    "example": "atelier task types enable docs",
+    "example": "atelier task types enable docs --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks"
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "TYPE [--item ID] [--scope install|project]",
+    "outputs": {
+      "resource": "task",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task types enable --help"
   },
   {
     "path": "task types undo",
     "args": "[--scope install|project]",
     "summary": "Undo the last task type change",
-    "example": "atelier task types undo",
+    "example": "atelier task types undo --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks"
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "[--scope install|project]",
+    "outputs": {
+      "resource": "task",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task types undo --help"
   },
   {
     "path": "task create",
     "args": "[--input FILE]",
     "summary": "Create a task from JSON on stdin",
-    "example": "atelier task create < task.json",
+    "example": "atelier task create --json < task.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks"
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "[--input FILE]",
+    "outputs": {
+      "resource": "task",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task create --help"
   },
   {
     "path": "task propose",
     "args": "[--input FILE]",
     "summary": "Propose a task to the user from JSON on stdin",
-    "example": "atelier task propose < task.json",
+    "example": "atelier task propose --json < task.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks"
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "[--input FILE]",
+    "outputs": {
+      "resource": "task",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task propose --help"
   },
   {
     "path": "task start",
     "args": "N",
     "summary": "Start a task",
-    "example": "atelier task start 12",
+    "example": "atelier task start 12 --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-tasks"
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "N",
+    "outputs": {
+      "resource": "task",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task start --help"
   },
   {
     "path": "task check",
     "args": "N ITEM",
     "summary": "Run an item's checks and mark it done when all pass",
-    "example": "atelier task check 12 export",
+    "example": "atelier task check 12 export --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-tasks"
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "N ITEM",
+    "outputs": {
+      "resource": "task",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task check --help"
   },
   {
     "path": "task block",
     "args": "N --cause TEXT --needs TEXT",
     "summary": "Block a task",
-    "example": "atelier task block 12 --cause CI is down --needs CI back",
+    "example": "atelier task block 12 --cause CI is down --needs CI back --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks"
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "N --cause TEXT --needs TEXT",
+    "outputs": {
+      "resource": "task",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task block --help"
   },
   {
     "path": "task unblock",
     "args": "N",
     "summary": "Unblock a task",
-    "example": "atelier task unblock 12",
+    "example": "atelier task unblock 12 --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks"
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "N",
+    "outputs": {
+      "resource": "task",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task unblock --help"
   },
   {
     "path": "task amend",
     "args": "N [--input FILE]",
     "summary": "Change a task's plan from JSON on stdin",
-    "example": "atelier task amend 12 < plan.json",
+    "example": "atelier task amend 12 --json < plan.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks"
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "N [--input FILE]",
+    "outputs": {
+      "resource": "task",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task amend --help"
   },
   {
     "path": "task done",
     "args": "N [--input FILE]",
     "summary": "Finish a task from JSON on stdin",
-    "example": "atelier task done 12 < done.json",
+    "example": "atelier task done 12 --json < done.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks"
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "N [--input FILE]",
+    "outputs": {
+      "resource": "task",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task done --help"
   },
   {
     "path": "task cancel",
     "args": "N --reason TEXT",
     "summary": "Cancel a task",
-    "example": "atelier task cancel 12 --reason Not needed",
+    "example": "atelier task cancel 12 --reason Not needed --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks"
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "N --reason TEXT",
+    "outputs": {
+      "resource": "task",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task cancel --help"
   },
   {
     "path": "task take",
     "args": "N",
     "summary": "Take over a task from another chat",
-    "example": "atelier task take 12",
+    "example": "atelier task take 12 --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks"
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "N",
+    "outputs": {
+      "resource": "task",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task take --help"
   },
   {
     "path": "task note",
     "args": "N --text TEXT",
     "summary": "Leave a note on a task",
-    "example": "atelier task note 12 --text Check the logs",
+    "example": "atelier task note 12 --text Check the logs --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks"
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "N --text TEXT",
+    "outputs": {
+      "resource": "task",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task note --help"
   },
   {
     "path": "task list",
     "args": "[--all]",
     "summary": "List this chat's tasks",
-    "example": "atelier task list",
+    "example": "atelier task list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-tasks"
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "[--all]",
+    "outputs": {
+      "resource": "task",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task list --help"
   },
   {
     "path": "task show",
     "args": "N",
     "summary": "Show a task",
-    "example": "atelier task show 12",
+    "example": "atelier task show 12 --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-tasks"
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "N",
+    "outputs": {
+      "resource": "task",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task show --help"
   },
   {
     "path": "grid list",
     "args": "[--rows]",
     "summary": "List coverage grids",
-    "example": "atelier grid list",
+    "example": "atelier grid list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-grids"
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "[--rows]",
+    "outputs": {
+      "resource": "grid",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid list --help"
   },
   {
     "path": "grid show",
     "args": "SLUG [ROW COL]",
     "summary": "Read a grid or one cell",
-    "example": "atelier grid show login",
+    "example": "atelier grid show login --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-grids"
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "SLUG [ROW COL]",
+    "outputs": {
+      "resource": "grid",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid show --help"
   },
   {
     "path": "grid next",
     "args": "SLUG [--row ROW | --col COL] [--batch N]",
     "summary": "Read the next cells to work on",
-    "example": "atelier grid next login",
+    "example": "atelier grid next login --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-grids"
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "SLUG [--row ROW | --col COL] [--batch N]",
+    "outputs": {
+      "resource": "grid",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid next --help"
   },
   {
     "path": "grid template list",
     "args": "",
     "summary": "List grid templates",
-    "example": "atelier grid template list",
+    "example": "atelier grid template list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-grids"
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "grid",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid template list --help"
   },
   {
     "path": "grid template set",
     "args": "NAME [--input FILE]",
     "summary": "Save a grid template from JSON on stdin",
-    "example": "atelier grid template set web < template.json",
+    "example": "atelier grid template set web --json < template.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-grids"
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "NAME [--input FILE]",
+    "outputs": {
+      "resource": "grid",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid template set --help"
   },
   {
     "path": "grid draft",
     "args": "[--input FILE]",
     "summary": "Draft a grid from JSON on stdin",
-    "example": "atelier grid draft < grid.json",
+    "example": "atelier grid draft --json < grid.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-grids"
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "[--input FILE]",
+    "outputs": {
+      "resource": "grid",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid draft --help"
   },
   {
     "path": "grid checks",
     "args": "SLUG [--input FILE]",
     "summary": "Set a grid's column checks from JSON on stdin",
-    "example": "atelier grid checks login < checks.json",
+    "example": "atelier grid checks login --json < checks.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-grids"
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "SLUG [--input FILE]",
+    "outputs": {
+      "resource": "grid",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid checks --help"
   },
   {
     "path": "grid change",
     "args": "SLUG [--input FILE]",
     "summary": "Add or remove a grid's rows and columns",
-    "example": "atelier grid change login < change.json",
+    "example": "atelier grid change login --json < change.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-grids"
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "SLUG [--input FILE]",
+    "outputs": {
+      "resource": "grid",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid change --help"
   },
   {
     "path": "grid order",
     "args": "SLUG [--input FILE]",
     "summary": "Set a grid's working order",
-    "example": "atelier grid order login < order.json",
+    "example": "atelier grid order login --json < order.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-grids"
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "SLUG [--input FILE]",
+    "outputs": {
+      "resource": "grid",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid order --help"
   },
   {
     "path": "grid cases",
     "args": "SLUG ROW COL [--input FILE]",
     "summary": "Set a cell's cases",
-    "example": "atelier grid cases login mobile proof < cases.json",
+    "example": "atelier grid cases login mobile proof --json < cases.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-grids"
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "SLUG ROW COL [--input FILE]",
+    "outputs": {
+      "resource": "grid",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid cases --help"
   },
   {
     "path": "grid review",
     "args": "SLUG ROW COL",
     "summary": "Ask a new agent to find missing test cases for a cell",
-    "example": "atelier grid review login mobile proof",
+    "example": "atelier grid review login mobile proof --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-grids"
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "SLUG ROW COL",
+    "outputs": {
+      "resource": "grid",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid review --help"
   },
   {
     "path": "grid discover",
     "args": "SLUG",
     "summary": "Rerun a grid's row search",
-    "example": "atelier grid discover login",
+    "example": "atelier grid discover login --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-grids"
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "SLUG",
+    "outputs": {
+      "resource": "grid",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid discover --help"
   },
   {
     "path": "grid prove",
     "args": "SLUG ROW COL [--input FILE]",
     "summary": "Run a cell's checks and mark it proved when they pass",
-    "example": "atelier grid prove login mobile proof < proof.json",
+    "example": "atelier grid prove login mobile proof --json < proof.json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-grids"
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "SLUG ROW COL [--input FILE]",
+    "outputs": {
+      "resource": "grid",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid prove --help"
   },
   {
     "path": "grid verify",
     "args": "SLUG [ROW COL]",
     "summary": "Rerun the checks of proved cells",
-    "example": "atelier grid verify login",
+    "example": "atelier grid verify login --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-grids"
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "SLUG [ROW COL]",
+    "outputs": {
+      "resource": "grid",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid verify --help"
   },
   {
     "path": "grid na",
     "args": "SLUG ROW COL --reason TEXT",
     "summary": "Mark a cell N/A",
-    "example": "atelier grid na login mobile proof --reason No phone",
+    "example": "atelier grid na login mobile proof --reason No phone --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-grids"
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "SLUG ROW COL --reason TEXT",
+    "outputs": {
+      "resource": "grid",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid na --help"
   },
   {
     "path": "grid pass",
     "args": "SLUG ROW COL [--note TEXT]",
     "summary": "Pass a cell in an audit",
-    "example": "atelier grid pass login mobile proof",
+    "example": "atelier grid pass login mobile proof --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-grids"
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "SLUG ROW COL [--note TEXT]",
+    "outputs": {
+      "resource": "grid",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid pass --help"
   },
   {
     "path": "grid note",
     "args": "SLUG [--row ROW] [--col COL] --text TEXT",
     "summary": "Leave a note on a grid",
-    "example": "atelier grid note login --text Slow",
+    "example": "atelier grid note login --text Slow --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-grids"
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "SLUG [--row ROW] [--col COL] --text TEXT",
+    "outputs": {
+      "resource": "grid",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid note --help"
   },
   {
     "path": "grid reopen",
     "args": "SLUG ROW COL --reason TEXT",
     "summary": "Reopen a cell",
-    "example": "atelier grid reopen login mobile proof --reason Broke",
+    "example": "atelier grid reopen login mobile proof --reason Broke --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-grids"
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "SLUG ROW COL --reason TEXT",
+    "outputs": {
+      "resource": "grid",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid reopen --help"
   },
   {
     "path": "grid audit",
     "args": "SLUG [--done]",
     "summary": "List the proved cells to audit",
-    "example": "atelier grid audit login",
+    "example": "atelier grid audit login --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-grids"
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "SLUG [--done]",
+    "outputs": {
+      "resource": "grid",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid audit --help"
   },
   {
     "path": "case",
     "args": "SLUG/ROW/COL/CASE -- COMMAND",
     "summary": "Run a grid case's command and print its CASE line",
-    "example": "atelier case login/mobile/proof/one -- npm test",
+    "example": "atelier case login/mobile/proof/one -- npm test --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-grids"
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "SLUG/ROW/COL/CASE -- COMMAND",
+    "outputs": {
+      "resource": "case",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier case --help"
   },
   {
     "path": "workflow show",
     "args": "[ID [--json]]",
     "summary": "Show a workflow (with --json, in the format save accepts), or with no ID the current run's workflow",
-    "example": "atelier workflow show review",
+    "example": "atelier workflow show review --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-workflows"
+    "guide": "atelier-workflows",
+    "json": true,
+    "inputs": "[ID [--json]]",
+    "outputs": {
+      "resource": "workflow",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "workflow.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier workflow show --help"
   },
   {
     "path": "workflow done",
     "args": "OUTCOME",
     "summary": "Finish the run's current stage with an outcome",
-    "example": "atelier workflow done pass",
+    "example": "atelier workflow done pass --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-workflows"
+    "guide": "atelier-workflows",
+    "json": true,
+    "inputs": "OUTCOME",
+    "outputs": {
+      "resource": "workflow",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "workflow.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier workflow done --help"
   },
   {
     "path": "workflow wait",
     "args": "--minutes N --for TEXT",
     "summary": "Wait in the current stage",
-    "example": "atelier workflow wait --minutes 10 --for CI",
+    "example": "atelier workflow wait --minutes 10 --for CI --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-workflows"
+    "guide": "atelier-workflows",
+    "json": true,
+    "inputs": "--minutes N --for TEXT",
+    "outputs": {
+      "resource": "workflow",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "workflow.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier workflow wait --help"
   },
   {
     "path": "workflow block",
     "args": "--needs TEXT",
     "summary": "Stop the run for the user",
-    "example": "atelier workflow block --needs A token",
+    "example": "atelier workflow block --needs A token --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-workflows"
+    "guide": "atelier-workflows",
+    "json": true,
+    "inputs": "--needs TEXT",
+    "outputs": {
+      "resource": "workflow",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "workflow.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier workflow block --help"
   },
   {
     "path": "workflow list",
     "args": "",
     "summary": "List this project's workflows",
-    "example": "atelier workflow list",
+    "example": "atelier workflow list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-workflows"
+    "guide": "atelier-workflows",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "workflow",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "workflow.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier workflow list --help"
   },
   {
     "path": "workflow save",
     "args": "[--input FILE]",
     "summary": "Add or replace a workflow from JSON on stdin",
-    "example": "atelier workflow save < review.json",
+    "example": "atelier workflow save --json < review.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-workflows"
+    "guide": "atelier-workflows",
+    "json": true,
+    "inputs": "[--input FILE]",
+    "outputs": {
+      "resource": "workflow",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "workflow.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier workflow save --help"
   },
   {
     "path": "workflow delete",
     "args": "ID",
     "summary": "Delete a workflow",
-    "example": "atelier workflow delete review",
+    "example": "atelier workflow delete review --json",
     "effect": "delete",
     "audience": "agent",
-    "guide": "atelier-workflows"
+    "guide": "atelier-workflows",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "workflow",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "workflow.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier workflow delete --help"
   },
   {
     "path": "workflow start",
     "args": "ID [--item JSON]",
     "summary": "Start a run of a workflow",
-    "example": "atelier workflow start review",
+    "example": "atelier workflow start review --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-workflows"
+    "guide": "atelier-workflows",
+    "json": true,
+    "inputs": "ID [--item JSON]",
+    "outputs": {
+      "resource": "workflow",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "workflow.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier workflow start --help"
   },
   {
     "path": "workflow runs",
     "args": "",
     "summary": "List this project's workflow runs",
-    "example": "atelier workflow runs",
+    "example": "atelier workflow runs --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-workflows"
+    "guide": "atelier-workflows",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "workflow",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "workflow.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier workflow runs --help"
   },
   {
     "path": "workflow stop",
     "args": "RUN",
     "summary": "Stop a workflow run",
-    "example": "atelier workflow stop run-1",
+    "example": "atelier workflow stop run-1 --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-workflows"
+    "guide": "atelier-workflows",
+    "json": true,
+    "inputs": "RUN",
+    "outputs": {
+      "resource": "workflow",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "workflow.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier workflow stop --help"
   },
   {
     "path": "chat list",
     "args": "[--all]",
     "summary": "List this project's chats",
-    "example": "atelier chat list",
+    "example": "atelier chat list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-chats"
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "[--all]",
+    "outputs": {
+      "resource": "chat",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat list --help"
   },
   {
     "path": "chat read",
     "args": "ID [--message ITEM-ID]",
     "summary": "Read a whole chat, or one item of it, such as a message or a tool call",
-    "example": "atelier chat read chat-1",
+    "example": "atelier chat read chat-1 --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-chats"
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID [--message ITEM-ID]",
+    "outputs": {
+      "resource": "chat",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat read --help"
   },
   {
     "path": "chat rename",
     "args": "ID TITLE",
     "summary": "Rename a chat",
-    "example": "atelier chat rename chat-1 Login fix",
+    "example": "atelier chat rename chat-1 Login fix --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-chats"
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID TITLE",
+    "outputs": {
+      "resource": "chat",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat rename --help"
   },
   {
     "path": "chat reload",
     "args": "",
     "summary": "Reload this chat's guidance and tools without closing the conversation",
-    "example": "atelier chat reload",
+    "example": "atelier chat reload --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-chats"
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "chat",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat reload --help"
   },
   {
     "path": "chat who",
     "args": "[--all]",
     "summary": "List this project's other active chats and the files each edited lately",
-    "example": "atelier chat who",
+    "example": "atelier chat who --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-chats"
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "[--all]",
+    "outputs": {
+      "resource": "chat",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat who --help"
   },
   {
     "path": "chat send",
     "args": "ID [--urgent | --queue] [--reply-to MSG] [--text TEXT | --message FILE]",
     "summary": "Send another chat a message",
-    "example": "atelier chat send chat-2 --text I renamed login()",
+    "example": "atelier chat send chat-2 --text I renamed login() --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-chats"
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID [--urgent | --queue] [--reply-to MSG] [--text TEXT | --message FILE]",
+    "outputs": {
+      "resource": "chat",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat send --help"
   },
   {
     "path": "chat move",
     "args": "NAME|PATH | --new BRANCH",
     "summary": "Move this chat to another worktree when its turn ends",
-    "example": "atelier chat move --new fix/login",
+    "example": "atelier chat move --new fix/login --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-chats"
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "NAME|PATH | --new BRANCH",
+    "outputs": {
+      "resource": "chat",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat move --help"
   },
   {
     "path": "project list",
     "args": "",
     "summary": "List the projects",
-    "example": "atelier project list",
+    "example": "atelier project list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-projects"
+    "guide": "atelier-projects",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "project",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "project.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier project list --help"
   },
   {
     "path": "project show",
-    "args": "",
-    "summary": "Show the current project",
-    "example": "atelier project show",
+    "args": "[ID]",
+    "summary": "Show a project and its settings",
+    "example": "atelier project show --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-projects"
+    "guide": "atelier-projects",
+    "json": true,
+    "inputs": "[ID]",
+    "outputs": {
+      "resource": "project",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "project.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier project show --help"
   },
   {
     "path": "project set",
-    "args": "[--input FILE]",
-    "summary": "Change the project settings named in the JSON on stdin",
-    "example": "atelier project set < changes.json",
+    "args": "[ID] [--input FILE]",
+    "summary": "Update project settings from a JSON object on stdin or in a file",
+    "example": "atelier project set --json < changes.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-projects"
+    "guide": "atelier-projects",
+    "json": true,
+    "inputs": "[ID] [--input FILE]",
+    "outputs": {
+      "resource": "project",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "project.manage",
+      "settings.project",
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier project set --help"
   },
   {
     "path": "worktree list",
     "args": "",
     "summary": "List this project's worktrees",
-    "example": "atelier worktree list",
+    "example": "atelier worktree list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-projects"
+    "guide": "atelier-projects",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "worktree",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "worktree.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worktree list --help"
   },
   {
     "path": "worktree delete",
     "args": "PATH [--force]",
     "summary": "Delete a worktree and its folder",
-    "example": "atelier worktree delete ../repo-job",
+    "example": "atelier worktree delete ../repo-job --json",
     "effect": "delete",
     "audience": "agent",
-    "guide": "atelier-projects"
+    "guide": "atelier-projects",
+    "json": true,
+    "inputs": "PATH [--force]",
+    "outputs": {
+      "resource": "worktree",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "worktree.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worktree delete --help"
   },
   {
     "path": "sift videos",
     "args": "[--search TEXT] [--list LIST] [--topic NAME] [--limit N]",
     "summary": "List or search Sift's videos with their scores",
-    "example": "atelier sift videos --search rice prices",
+    "example": "atelier sift videos --search rice prices --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-sift"
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "[--search TEXT] [--list LIST] [--topic NAME] [--limit N]",
+    "outputs": {
+      "resource": "sift",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift videos --help"
   },
   {
     "path": "sift show",
     "args": "ID",
     "summary": "Show a video's score, summary, points, claims and chapters",
-    "example": "atelier sift show yt:dQw4w9WgXcQ",
+    "example": "atelier sift show yt:dQw4w9WgXcQ --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-sift"
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "sift",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift show --help"
   },
   {
     "path": "sift transcript",
     "args": "ID [--original]",
     "summary": "Print a video's transcript with the time of each line",
-    "example": "atelier sift transcript yt:dQw4w9WgXcQ",
+    "example": "atelier sift transcript yt:dQw4w9WgXcQ --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-sift"
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "ID [--original]",
+    "outputs": {
+      "resource": "sift",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift transcript --help"
   },
   {
     "path": "sift rate",
     "args": "ID like|dislike|none",
     "summary": "Like or dislike a video, or remove the rating",
-    "example": "atelier sift rate yt:dQw4w9WgXcQ like",
+    "example": "atelier sift rate yt:dQw4w9WgXcQ like --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-sift"
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "ID like|dislike|none",
+    "outputs": {
+      "resource": "sift",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift rate --help"
   },
   {
     "path": "sift save",
     "args": "ID [--remove]",
     "summary": "Save a video to the library, or remove it from there",
-    "example": "atelier sift save yt:dQw4w9WgXcQ",
+    "example": "atelier sift save yt:dQw4w9WgXcQ --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-sift"
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "ID [--remove]",
+    "outputs": {
+      "resource": "sift",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift save --help"
   },
   {
     "path": "sift score",
     "args": "ID",
     "summary": "Score a video now, ahead of the queue",
-    "example": "atelier sift score yt:dQw4w9WgXcQ",
+    "example": "atelier sift score yt:dQw4w9WgXcQ --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-sift"
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "sift",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift score --help"
   },
   {
     "path": "sift topic list",
     "args": "",
     "summary": "List the topics Sift searches",
-    "example": "atelier sift topic list",
+    "example": "atelier sift topic list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-sift"
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "sift",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift topic list --help"
   },
   {
     "path": "sift topic add",
     "args": "NAME [--notes TEXT]",
     "summary": "Add a topic to search",
-    "example": "atelier sift topic add Railways --notes Freight only",
+    "example": "atelier sift topic add Railways --notes Freight only --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-sift"
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "NAME [--notes TEXT]",
+    "outputs": {
+      "resource": "sift",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift topic add --help"
   },
   {
     "path": "sift topic edit",
     "args": "NAME [--name NEW] [--notes TEXT] [--enable | --disable]",
     "summary": "Rename a topic, change its notes, or enable or disable its search",
-    "example": "atelier sift topic edit Railways --disable",
+    "example": "atelier sift topic edit Railways --disable --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-sift"
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "NAME [--name NEW] [--notes TEXT] [--enable | --disable]",
+    "outputs": {
+      "resource": "sift",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift topic edit --help"
   },
   {
     "path": "sift topic delete",
     "args": "NAME",
     "summary": "Delete a topic and its unscored videos",
-    "example": "atelier sift topic delete Railways",
+    "example": "atelier sift topic delete Railways --json",
     "effect": "delete",
     "audience": "agent",
-    "guide": "atelier-sift"
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "NAME",
+    "outputs": {
+      "resource": "sift",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift topic delete --help"
   },
   {
     "path": "sift settings show",
     "args": "",
     "summary": "Print Sift's settings as JSON",
-    "example": "atelier sift settings show",
+    "example": "atelier sift settings show --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-sift"
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "sift",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift settings show --help"
   },
   {
     "path": "sift settings set",
     "args": "[--input FILE]",
     "summary": "Change the Sift settings named in the JSON on stdin",
-    "example": "atelier sift settings set < changes.json",
+    "example": "atelier sift settings set --json < changes.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-sift"
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "[--input FILE]",
+    "outputs": {
+      "resource": "sift",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift settings set --help"
   },
   {
     "path": "library list",
     "args": "[--scope global|project]",
     "summary": "List instructions, skills and styles",
-    "example": "atelier library list",
+    "example": "atelier library list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-library"
+    "guide": "atelier-library",
+    "json": true,
+    "inputs": "[--scope global|project]",
+    "outputs": {
+      "resource": "library",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.global"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier library list --help"
   },
   {
     "path": "library show",
     "args": "ID",
     "summary": "Show a library item",
-    "example": "atelier library show deploy-notes",
+    "example": "atelier library show deploy-notes --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-library"
+    "guide": "atelier-library",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "library",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.global"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier library show --help"
   },
   {
     "path": "library save",
     "args": "--scope global|project [--input FILE]",
     "summary": "Add or replace a library item from JSON on stdin",
-    "example": "atelier library save --scope project < item.json",
+    "example": "atelier library save --scope project --json < item.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-library"
+    "guide": "atelier-library",
+    "json": true,
+    "inputs": "--scope global|project [--input FILE]",
+    "outputs": {
+      "resource": "library",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.global"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier library save --help"
   },
   {
     "path": "library delete",
     "args": "ID --scope global|project",
     "summary": "Delete a library item",
-    "example": "atelier library delete deploy-notes --scope project",
+    "example": "atelier library delete deploy-notes --scope project --json",
     "effect": "delete",
     "audience": "agent",
-    "guide": "atelier-library"
+    "guide": "atelier-library",
+    "json": true,
+    "inputs": "ID --scope global|project",
+    "outputs": {
+      "resource": "library",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.global"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier library delete --help"
   },
   {
     "path": "settings list",
     "args": "",
     "summary": "List the settings an agent may read and change",
-    "example": "atelier settings list",
+    "example": "atelier settings list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings"
+    "guide": "atelier-settings",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "settings",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.global"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier settings list --help"
   },
   {
     "path": "settings get",
     "args": "NAME",
     "summary": "Print one group of settings as JSON",
-    "example": "atelier settings get search",
+    "example": "atelier settings get search --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings"
+    "guide": "atelier-settings",
+    "json": true,
+    "inputs": "NAME",
+    "outputs": {
+      "resource": "settings",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.global"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier settings get --help"
   },
   {
     "path": "settings set",
-    "args": "NAME [--input FILE]",
-    "summary": "Replace one group of settings from JSON on stdin",
-    "example": "atelier settings set search < search.json",
+    "args": "NAME [VALUE] [--input FILE]",
+    "summary": "Set a single field or replace a settings group from JSON",
+    "example": "atelier settings set search --json < search.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings"
+    "guide": "atelier-settings",
+    "json": true,
+    "inputs": "NAME [VALUE] [--input FILE]",
+    "outputs": {
+      "resource": "settings",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.global"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier settings set --help"
   },
   {
     "path": "app controls",
-    "args": "[--json]",
-    "summary": "List the app's settings: what each changes, where it is and who can change it",
+    "args": "[--json] [--resolved]",
+    "summary": "List controls and commands. Use --resolved for provider pages and choices",
     "example": "atelier app controls --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings"
+    "guide": "atelier-settings",
+    "json": true,
+    "inputs": "[--json] [--resolved]",
+    "outputs": {
+      "resource": "app",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier app controls --help"
   },
   {
     "path": "app find",
     "args": "TEXT [--json]",
-    "summary": "Search settings by description",
-    "example": "atelier app find sign in to an mcp server",
+    "summary": "Search Atelier commands and settings by intent",
+    "example": "atelier app find sign in to an mcp server --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings"
+    "guide": "atelier-settings",
+    "json": true,
+    "inputs": "TEXT [--json]",
+    "outputs": {
+      "resource": "app",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier app find --help"
   },
   {
     "path": "app show",
@@ -1559,16 +4313,48 @@ export const ATELIER_COMMANDS = [
     "example": "atelier app show setting group=new-chat",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings"
+    "guide": "atelier-settings",
+    "json": true,
+    "inputs": "CONTROL [NAME=VALUE ...]",
+    "outputs": {
+      "resource": "app",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier app show --help"
   },
   {
     "path": "connector list",
-    "args": "[WORDS] [--provider PROVIDER] [--json]",
+    "args": "[WORDS] [--provider PROVIDER] [--account ID] [--project ID] [--json]",
     "summary": "List the connectors and MCP servers this chat has, those that need the user first, and the services the user can connect",
-    "example": "atelier connector list calendar",
+    "example": "atelier connector list calendar --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings"
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "[WORDS] [--provider PROVIDER] [--account ID] [--project ID] [--json]",
+    "outputs": {
+      "resource": "connector",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector list --help"
   },
   {
     "path": "connector show",
@@ -1577,79 +4363,7773 @@ export const ATELIER_COMMANDS = [
     "example": "atelier connector show slack",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings"
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME|ADDRESS|COMMAND",
+    "outputs": {
+      "resource": "connector",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector show --help"
+  },
+  {
+    "path": "connector add",
+    "args": "NAME (--input FILE | --data JSON)",
+    "summary": "Show the user an MCP server to connect, from its JSON configuration",
+    "example": "atelier connector add notes --data '{\"url\":\"https://notes.example/mcp\"}'",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME (--input FILE | --data JSON)",
+    "outputs": {
+      "resource": "connector",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector add --help"
+  },
+  {
+    "path": "connector login",
+    "args": "NAME",
+    "summary": "Show the user the sign-in for a connector",
+    "example": "atelier connector login slack",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME",
+    "outputs": {
+      "resource": "connector",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector login --help"
+  },
+  {
+    "path": "connector reconnect",
+    "args": "NAME",
+    "summary": "Show the user the sign-in for a connector again",
+    "example": "atelier connector reconnect slack",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME",
+    "outputs": {
+      "resource": "connector",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector reconnect --help"
+  },
+  {
+    "path": "connector enable",
+    "args": "NAME",
+    "summary": "Show the user the switch that gives this chat a connector",
+    "example": "atelier connector enable slack",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME",
+    "outputs": {
+      "resource": "connector",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector enable --help"
+  },
+  {
+    "path": "connector logout",
+    "args": "NAME",
+    "summary": "Show the user the sign-out for a connector",
+    "example": "atelier connector logout slack",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME",
+    "outputs": {
+      "resource": "connector",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector logout --help"
+  },
+  {
+    "path": "connector remove",
+    "args": "NAME",
+    "summary": "Show the user a connector to disconnect",
+    "example": "atelier connector remove slack",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME",
+    "outputs": {
+      "resource": "connector",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector remove --help"
+  },
+  {
+    "path": "connector tools",
+    "args": "NAME",
+    "summary": "List a connector's tools and which of them its access allows",
+    "example": "atelier connector tools slack --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME",
+    "outputs": {
+      "resource": "connector",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector tools --help"
+  },
+  {
+    "path": "connector configure",
+    "args": "NAME (--input FILE | --data JSON)",
+    "summary": "Rename a connector or make it read-only",
+    "example": "atelier connector configure slack --data '{\"label\":\"Acme\",\"access\":\"read\"}' --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME (--input FILE | --data JSON)",
+    "outputs": {
+      "resource": "connector",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector configure --help"
+  },
+  {
+    "path": "connector disable",
+    "args": "NAME [--all-projects | --project ID] [--provider PROVIDER] [--account ID]",
+    "summary": "Turn a connector off for this account in this project, or in all its projects",
+    "example": "atelier connector disable slack --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME [--all-projects | --project ID] [--provider PROVIDER] [--account ID]",
+    "outputs": {
+      "resource": "connector",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector disable --help"
+  },
+  {
+    "path": "connector cancel",
+    "args": "NAME",
+    "summary": "Cancel a connector's pending sign-in",
+    "example": "atelier connector cancel slack --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME",
+    "outputs": {
+      "resource": "connector",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector cancel --help"
   },
   {
     "path": "mcp list",
-    "args": "[WORDS] [--provider PROVIDER] [--json]",
+    "args": "[WORDS] [--provider PROVIDER] [--account ID] [--project ID] [--json]",
     "summary": "The same as connector list",
-    "example": "atelier mcp list",
+    "example": "atelier mcp list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings"
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "[WORDS] [--provider PROVIDER] [--account ID] [--project ID] [--json]",
+    "outputs": {
+      "resource": "mcp",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier mcp list --help"
   },
   {
     "path": "mcp login",
-    "args": "ID [--provider PROVIDER]",
+    "args": "ID [--provider PROVIDER] [--account ID]",
     "summary": "Show the user the sign-in for a connector or an MCP server",
     "example": "atelier mcp login linear",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings"
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "ID [--provider PROVIDER] [--account ID]",
+    "outputs": {
+      "resource": "mcp",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier mcp login --help"
   },
   {
     "path": "mcp logout",
-    "args": "ID [--provider PROVIDER]",
+    "args": "ID [--provider PROVIDER] [--account ID]",
     "summary": "Show the user the sign-out for a connector or an MCP server",
     "example": "atelier mcp logout linear",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings"
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "ID [--provider PROVIDER] [--account ID]",
+    "outputs": {
+      "resource": "mcp",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier mcp logout --help"
   },
   {
     "path": "plugin list",
-    "args": "[--provider PROVIDER] [--json]",
+    "args": "[--provider PROVIDER] [--account ID] [--json]",
     "summary": "List an account's plugins and whether each is enabled",
-    "example": "atelier plugin list",
+    "example": "atelier plugin list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings"
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "[--provider PROVIDER] [--account ID] [--json]",
+    "outputs": {
+      "resource": "plugin",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier plugin list --help"
   },
   {
     "path": "plugin find",
-    "args": "WORDS [--provider PROVIDER] [--json]",
+    "args": "WORDS [--provider PROVIDER] [--account ID] [--json]",
     "summary": "Search the plugins the user can install",
-    "example": "atelier plugin find code review",
+    "example": "atelier plugin find code review --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings"
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "WORDS [--provider PROVIDER] [--account ID] [--json]",
+    "outputs": {
+      "resource": "plugin",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier plugin find --help"
   },
   {
     "path": "plugin show",
-    "args": "ID [--provider PROVIDER]",
+    "args": "ID [--provider PROVIDER] [--account ID]",
     "summary": "Show the user a plugin in the chat, to install it or turn it on",
     "example": "atelier plugin show skilltap@market",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings"
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "ID [--provider PROVIDER] [--account ID]",
+    "outputs": {
+      "resource": "plugin",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier plugin show --help"
   },
   {
     "path": "plugin enable",
-    "args": "ID [--provider PROVIDER]",
+    "args": "ID [--provider PROVIDER] [--account ID]",
     "summary": "Enable a plugin",
-    "example": "atelier plugin enable skilltap@market",
+    "example": "atelier plugin enable skilltap@market --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings"
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "ID [--provider PROVIDER] [--account ID]",
+    "outputs": {
+      "resource": "plugin",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier plugin enable --help"
   },
   {
     "path": "plugin disable",
-    "args": "ID [--provider PROVIDER]",
+    "args": "ID [--provider PROVIDER] [--account ID]",
     "summary": "Disable a plugin",
-    "example": "atelier plugin disable skilltap@market",
+    "example": "atelier plugin disable skilltap@market --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings"
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "ID [--provider PROVIDER] [--account ID]",
+    "outputs": {
+      "resource": "plugin",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier plugin disable --help"
+  },
+  {
+    "path": "context",
+    "args": "[--startup]",
+    "summary": "Show the current chat, project, worktree, accounts, tools and pending work",
+    "example": "atelier context --startup --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-activity",
+    "json": true,
+    "inputs": "[--startup]",
+    "outputs": {
+      "resource": "context",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier context --help"
+  },
+  {
+    "path": "status",
+    "args": "",
+    "summary": "Show the current chat's state and active settings",
+    "example": "atelier status --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-activity",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "status",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier status --help"
+  },
+  {
+    "path": "capabilities",
+    "args": "",
+    "summary": "List registered commands, effective permissions and available tools",
+    "example": "atelier capabilities --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-activity",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "capabilities",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier capabilities --help"
+  },
+  {
+    "path": "history",
+    "args": "[--chat ID] [--status STATUS]",
+    "summary": "List changes and denied actions in this project",
+    "example": "atelier history --status applied --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-settings",
+    "json": true,
+    "inputs": "[--chat ID] [--status STATUS]",
+    "outputs": {
+      "resource": "history",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier history --help"
+  },
+  {
+    "path": "undo",
+    "args": "CHANGE_ID",
+    "summary": "Undo a recorded change if the current value still matches",
+    "example": "atelier undo CHANGE_ID --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-settings",
+    "json": true,
+    "inputs": "CHANGE_ID",
+    "outputs": {
+      "resource": "undo",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier undo --help"
+  },
+  {
+    "path": "doctor",
+    "args": "[--chat ID | --worker ID | --workflow RUN | --provider PROVIDER [--model MODEL] | --connector ID | --plugin ID] [--resume | --fix [--stalled-after SECONDS] [--compact-at PERCENT]]",
+    "summary": "Diagnose a failure or attempt recovery with --fix",
+    "example": "atelier doctor --chat self --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-recovery",
+    "json": true,
+    "inputs": "[--chat ID | --worker ID | --workflow RUN | --provider PROVIDER [--model MODEL] | --connector ID | --plugin ID] [--resume | --fix [--stalled-after SECONDS] [--compact-at PERCENT]]",
+    "outputs": {
+      "resource": "doctor",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier doctor --help"
+  },
+  {
+    "path": "provider list",
+    "args": "[--all]",
+    "summary": "List installed providers or include unavailable providers with --all",
+    "example": "atelier provider list --all --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "[--all]",
+    "outputs": {
+      "resource": "provider",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier provider list --help"
+  },
+  {
+    "path": "provider show",
+    "args": "PROVIDER",
+    "summary": "Show a provider's installation, version, models and features",
+    "example": "atelier provider show PROVIDER --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "PROVIDER",
+    "outputs": {
+      "resource": "provider",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier provider show --help"
+  },
+  {
+    "path": "provider models",
+    "args": "PROVIDER [--account ID] [--model MODEL]",
+    "summary": "List models and effort levels for a provider account",
+    "example": "atelier provider models PROVIDER --account ID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "PROVIDER [--account ID] [--model MODEL]",
+    "outputs": {
+      "resource": "provider",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier provider models --help"
+  },
+  {
+    "path": "provider capabilities",
+    "args": "PROVIDER",
+    "summary": "Inspect supported tools, settings and permission modes",
+    "example": "atelier provider capabilities PROVIDER --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "PROVIDER",
+    "outputs": {
+      "resource": "provider",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier provider capabilities --help"
+  },
+  {
+    "path": "provider defaults",
+    "args": "[PROVIDER] [--account ID]",
+    "summary": "Read the default model, effort and permission mode",
+    "example": "atelier provider defaults PROVIDER --account ID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "[PROVIDER] [--account ID]",
+    "outputs": {
+      "resource": "provider",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier provider defaults --help"
+  },
+  {
+    "path": "provider settings",
+    "args": "[PROVIDER] [--account ID] [--project ID]",
+    "summary": "List provider configuration files and writable layers",
+    "example": "atelier provider settings PROVIDER --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "[PROVIDER] [--account ID] [--project ID]",
+    "outputs": {
+      "resource": "provider",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier provider settings --help"
+  },
+  {
+    "path": "provider configure",
+    "args": "[PROVIDER] [--account ID] [--project ID] --layer LAYER (--input FILE | --data JSON)",
+    "summary": "Apply a JSON patch to a writable provider settings layer",
+    "example": "atelier provider configure PROVIDER --layer LAYER --input patch.json --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "[PROVIDER] [--account ID] [--project ID] --layer LAYER (--input FILE | --data JSON)",
+    "outputs": {
+      "resource": "provider",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier provider configure --help"
+  },
+  {
+    "path": "provider update",
+    "args": "PROVIDER",
+    "summary": "Start an update for the selected provider",
+    "example": "atelier provider update PROVIDER --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "PROVIDER",
+    "outputs": {
+      "resource": "provider",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier provider update --help"
+  },
+  {
+    "path": "account list",
+    "args": "[--provider PROVIDER]",
+    "summary": "List accounts, sign-in status, usage and availability",
+    "example": "atelier account list --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "[--provider PROVIDER]",
+    "outputs": {
+      "resource": "account",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier account list --help"
+  },
+  {
+    "path": "account show",
+    "args": "ID [--provider PROVIDER]",
+    "summary": "Inspect an account's identity, usage, models and tools",
+    "example": "atelier account show ID --provider PROVIDER --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "ID [--provider PROVIDER]",
+    "outputs": {
+      "resource": "account",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier account show --help"
+  },
+  {
+    "path": "account usage",
+    "args": "[ID] [--provider PROVIDER]",
+    "summary": "Show usage windows, remaining capacity and reset times",
+    "example": "atelier account usage ID --provider PROVIDER --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "[ID] [--provider PROVIDER]",
+    "outputs": {
+      "resource": "account",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier account usage --help"
+  },
+  {
+    "path": "account refresh",
+    "args": "[ID] [--provider PROVIDER]",
+    "summary": "Refresh account status and resume eligible queued chats",
+    "example": "atelier account refresh --provider PROVIDER --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "[ID] [--provider PROVIDER]",
+    "outputs": {
+      "resource": "account",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier account refresh --help"
+  },
+  {
+    "path": "account available",
+    "args": "[--provider PROVIDER]",
+    "summary": "List signed-in accounts that can start work",
+    "example": "atelier account available --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "[--provider PROVIDER]",
+    "outputs": {
+      "resource": "account",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier account available --help"
+  },
+  {
+    "path": "account recommend",
+    "args": "[--for ROLE] [--provider PROVIDER] [--account ID] [--selection auto|preferred|strict] [--model MODEL] [--effort LEVEL] [--tool TOOL] [--reviewer NAME] [--prefer ID] [--refresh] [--allow-paid BOOL] [--require-paid] [--budget AMOUNT]",
+    "summary": "Recommend a compatible account and explain alternatives and exclusions",
+    "example": "atelier account recommend --for external-review --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "[--for ROLE] [--provider PROVIDER] [--account ID] [--selection auto|preferred|strict] [--model MODEL] [--effort LEVEL] [--tool TOOL] [--reviewer NAME] [--prefer ID] [--refresh] [--allow-paid BOOL] [--require-paid] [--budget AMOUNT]",
+    "outputs": {
+      "resource": "account",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier account recommend --help"
+  },
+  {
+    "path": "account create",
+    "args": "NAME [--provider PROVIDER]",
+    "summary": "Create a provider account profile",
+    "example": "atelier account create Review --provider PROVIDER --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "NAME [--provider PROVIDER]",
+    "outputs": {
+      "resource": "account",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier account create --help"
+  },
+  {
+    "path": "account rename",
+    "args": "ID NAME [--provider PROVIDER]",
+    "summary": "Rename a provider account profile",
+    "example": "atelier account rename ID Review --provider PROVIDER --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "ID NAME [--provider PROVIDER]",
+    "outputs": {
+      "resource": "account",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier account rename --help"
+  },
+  {
+    "path": "account default",
+    "args": "ID [--provider PROVIDER]",
+    "summary": "Choose the default account for new chats with this provider",
+    "example": "atelier account default ID --provider PROVIDER --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "ID [--provider PROVIDER]",
+    "outputs": {
+      "resource": "account",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier account default --help"
+  },
+  {
+    "path": "account delete",
+    "args": "ID [--provider PROVIDER]",
+    "summary": "Delete a provider account profile",
+    "example": "atelier account delete ID --provider PROVIDER --json",
+    "effect": "delete",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "ID [--provider PROVIDER]",
+    "outputs": {
+      "resource": "account",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier account delete --help"
+  },
+  {
+    "path": "account login",
+    "args": "ID [--provider PROVIDER]",
+    "summary": "Start account sign-in and show any required authentication step",
+    "example": "atelier account login ID --provider PROVIDER --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "ID [--provider PROVIDER]",
+    "outputs": {
+      "resource": "account",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier account login --help"
+  },
+  {
+    "path": "account logout",
+    "args": "ID [--provider PROVIDER]",
+    "summary": "Sign out of an account",
+    "example": "atelier account logout ID --provider PROVIDER --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "ID [--provider PROVIDER]",
+    "outputs": {
+      "resource": "account",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier account logout --help"
+  },
+  {
+    "path": "account copy",
+    "args": "SOURCE_ID TARGET_ID [--provider PROVIDER]",
+    "summary": "Copy model, effort and permission defaults between accounts",
+    "example": "atelier account copy SOURCE_ID TARGET_ID --provider PROVIDER --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "SOURCE_ID TARGET_ID [--provider PROVIDER]",
+    "outputs": {
+      "resource": "account",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier account copy --help"
+  },
+  {
+    "path": "account wait",
+    "args": "ID [--provider PROVIDER] [--available] [--timeout SECONDS]",
+    "summary": "Wait for an account to become available",
+    "example": "atelier account wait ID --provider PROVIDER --timeout 60 --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "ID [--provider PROVIDER] [--available] [--timeout SECONDS]",
+    "outputs": {
+      "resource": "account",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "account.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier account wait --help"
+  },
+  {
+    "path": "review available",
+    "args": "[--provider PROVIDER] [--account ID] [--reviewer NAME]",
+    "summary": "List eligible accounts for an independent external review",
+    "example": "atelier review available --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-reviews",
+    "json": true,
+    "inputs": "[--provider PROVIDER] [--account ID] [--reviewer NAME]",
+    "outputs": {
+      "resource": "review",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier review available --help"
+  },
+  {
+    "path": "review recommend",
+    "args": "[--provider PROVIDER] [--account ID] [--reviewer NAME] [--selection auto|preferred|strict]",
+    "summary": "Choose a compatible reviewer and account",
+    "example": "atelier review recommend --reviewer reviewer --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-reviews",
+    "json": true,
+    "inputs": "[--provider PROVIDER] [--account ID] [--reviewer NAME] [--selection auto|preferred|strict]",
+    "outputs": {
+      "resource": "review",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier review recommend --help"
+  },
+  {
+    "path": "review start",
+    "args": "--base REV --head REV [--provider PROVIDER] [--account ID] [--reviewer NAME] [--criteria TEXT] [--evidence TEXT] [--timeout SECONDS]",
+    "summary": "Start an independent review of the diff between two commits",
+    "example": "atelier review start --base HEAD^ --head HEAD --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-reviews",
+    "json": true,
+    "inputs": "--base REV --head REV [--provider PROVIDER] [--account ID] [--reviewer NAME] [--criteria TEXT] [--evidence TEXT] [--timeout SECONDS]",
+    "outputs": {
+      "resource": "review",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier review start --help"
+  },
+  {
+    "path": "review status",
+    "args": "ID",
+    "summary": "Show the state and selected account for a review",
+    "example": "atelier review status ID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-reviews",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "review",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier review status --help"
+  },
+  {
+    "path": "review result",
+    "args": "ID [--wait SECONDS]",
+    "summary": "Read a completed review's verdict and findings",
+    "example": "atelier review result ID --wait 60 --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-reviews",
+    "json": true,
+    "inputs": "ID [--wait SECONDS]",
+    "outputs": {
+      "resource": "review",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier review result --help"
+  },
+  {
+    "path": "chat show",
+    "args": "ID",
+    "summary": "Show a chat's state, account, revision and settings",
+    "example": "atelier chat show self --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "chat",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat show --help"
+  },
+  {
+    "path": "chat settings",
+    "args": "ID",
+    "summary": "Inspect a chat's current model, permissions and options",
+    "example": "atelier chat settings self --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "chat",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat settings --help"
+  },
+  {
+    "path": "chat create",
+    "args": "[--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--title TITLE] [--selection auto|preferred|strict] [--preset ID] [--project ID] [--cwd PATH | --new-branch BRANCH] [--instructions TEXT] [--topic SLUG] [--skill ID] [--output-style ID] [--watcher ID] [--attach FILE] [--request-id KEY] [--wait-for-account] [--text TEXT] [--workers on]",
+    "summary": "Create a chat and optionally send the first message",
+    "example": "atelier chat create --title \"Build review\" --text \"Investigate the failure\" --selection auto --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "[--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--title TITLE] [--selection auto|preferred|strict] [--preset ID] [--project ID] [--cwd PATH | --new-branch BRANCH] [--instructions TEXT] [--topic SLUG] [--skill ID] [--output-style ID] [--watcher ID] [--attach FILE] [--request-id KEY] [--wait-for-account] [--text TEXT] [--workers on]",
+    "outputs": {
+      "resource": "chat",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat create --help"
+  },
+  {
+    "path": "chat set",
+    "args": "ID [--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--title TITLE] [--apply now|after-turn|interrupt] [--revision REV] [--retry-conflicts] [--dry-run]",
+    "summary": "Update chat settings or preview changes with --dry-run",
+    "example": "atelier chat set ID --effort high --dry-run --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID [--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--title TITLE] [--apply now|after-turn|interrupt] [--revision REV] [--retry-conflicts] [--dry-run]",
+    "outputs": {
+      "resource": "chat",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat set --help"
+  },
+  {
+    "path": "chat switch",
+    "args": "ID [--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--title TITLE] [--apply now|after-turn|interrupt] [--revision REV] [--retry-conflicts] [--dry-run]",
+    "summary": "Switch the provider or account now or after the current turn",
+    "example": "atelier chat switch ID --account auto --apply after-turn --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID [--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--title TITLE] [--apply now|after-turn|interrupt] [--revision REV] [--retry-conflicts] [--dry-run]",
+    "outputs": {
+      "resource": "chat",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat switch --help"
+  },
+  {
+    "path": "chat fork",
+    "args": "ID [--at MESSAGE] [--provider PROVIDER] [--account ID]",
+    "summary": "Start a new chat from an existing conversation",
+    "example": "atelier chat fork ID --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID [--at MESSAGE] [--provider PROVIDER] [--account ID]",
+    "outputs": {
+      "resource": "chat",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat fork --help"
+  },
+  {
+    "path": "chat stop",
+    "args": "ID",
+    "summary": "Stop work and keep the chat session open",
+    "example": "atelier chat stop ID --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "chat",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat stop --help"
+  },
+  {
+    "path": "chat close",
+    "args": "ID",
+    "summary": "End the chat process and retain the conversation",
+    "example": "atelier chat close ID --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "chat",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat close --help"
+  },
+  {
+    "path": "chat resume",
+    "args": "ID",
+    "summary": "Resume a closed chat with its history",
+    "example": "atelier chat resume ID --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "chat",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat resume --help"
+  },
+  {
+    "path": "chat archive",
+    "args": "ID",
+    "summary": "Close and archive a chat",
+    "example": "atelier chat archive ID --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "chat",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat archive --help"
+  },
+  {
+    "path": "chat restore",
+    "args": "ID",
+    "summary": "Remove a chat from the archive",
+    "example": "atelier chat restore ID --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "chat",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat restore --help"
+  },
+  {
+    "path": "chat delete",
+    "args": "ID",
+    "summary": "Close and delete a chat session",
+    "example": "atelier chat delete ID --json",
+    "effect": "delete",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "chat",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat delete --help"
+  },
+  {
+    "path": "chat messages",
+    "args": "ID [--limit N] [--before SEQ] [--include-queued]",
+    "summary": "Read chat messages and optionally include the queue",
+    "example": "atelier chat messages self --limit 20 --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID [--limit N] [--before SEQ] [--include-queued]",
+    "outputs": {
+      "resource": "chat",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat messages --help"
+  },
+  {
+    "path": "chat queue",
+    "args": "ID",
+    "summary": "List queued messages for a chat in delivery order",
+    "example": "atelier chat queue ID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "chat",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat queue --help"
+  },
+  {
+    "path": "chat cancel",
+    "args": "ID MESSAGE",
+    "summary": "Remove one queued chat message",
+    "example": "atelier chat cancel ID MESSAGE --json",
+    "effect": "delete",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID MESSAGE",
+    "outputs": {
+      "resource": "chat",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat cancel --help"
+  },
+  {
+    "path": "chat reorder",
+    "args": "ID MESSAGE --before OTHER_MESSAGE",
+    "summary": "Move a queued message before another message",
+    "example": "atelier chat reorder ID MESSAGE --before OTHER_MESSAGE --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID MESSAGE --before OTHER_MESSAGE",
+    "outputs": {
+      "resource": "chat",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat reorder --help"
+  },
+  {
+    "path": "chat export",
+    "args": "ID [--limit N] [--before SEQ] [--include-queued]",
+    "summary": "Export transcript entries as JSON",
+    "example": "atelier chat export ID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID [--limit N] [--before SEQ] [--include-queued]",
+    "outputs": {
+      "resource": "chat",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat export --help"
+  },
+  {
+    "path": "chat import",
+    "args": "(--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--title TITLE]",
+    "summary": "Create a chat with an imported transcript as context",
+    "example": "atelier chat import --input transcript.json --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "(--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--title TITLE]",
+    "outputs": {
+      "resource": "chat",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat import --help"
+  },
+  {
+    "path": "chat history",
+    "args": "ID [--limit N] [--before SEQ] [--include-queued]",
+    "summary": "Read transcript entries including messages and tool calls",
+    "example": "atelier chat history self --limit 20 --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID [--limit N] [--before SEQ] [--include-queued]",
+    "outputs": {
+      "resource": "chat",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat history --help"
+  },
+  {
+    "path": "chat tools",
+    "args": "ID [--limit N] [--before SEQ] [--include-queued]",
+    "summary": "List tool calls in a chat",
+    "example": "atelier chat tools self --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID [--limit N] [--before SEQ] [--include-queued]",
+    "outputs": {
+      "resource": "chat",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat tools --help"
+  },
+  {
+    "path": "chat processes",
+    "args": "ID",
+    "summary": "List the processes running for a chat",
+    "example": "atelier chat processes self --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "chat",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat processes --help"
+  },
+  {
+    "path": "chat questions",
+    "args": "ID [--wait SECONDS]",
+    "summary": "Read pending questions and optionally wait for one",
+    "example": "atelier chat questions ID --wait 5 --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID [--wait SECONDS]",
+    "outputs": {
+      "resource": "chat",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat questions --help"
+  },
+  {
+    "path": "chat answer",
+    "args": "ID REQUEST (--input FILE | --data JSON)",
+    "summary": "Answer a pending chat question with a JSON response",
+    "example": "atelier chat answer ID REQUEST --input answer.json --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID REQUEST (--input FILE | --data JSON)",
+    "outputs": {
+      "resource": "chat",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat answer --help"
+  },
+  {
+    "path": "chat stop-main",
+    "args": "ID",
+    "summary": "Stop the main agent in a chat",
+    "example": "atelier chat stop-main ID --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "chat",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat stop-main --help"
+  },
+  {
+    "path": "chat compact",
+    "args": "ID",
+    "summary": "Ask the agent to compact the conversation",
+    "example": "atelier chat compact ID --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "chat",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat compact --help"
+  },
+  {
+    "path": "chat restore-folder",
+    "args": "ID [--branch BRANCH]",
+    "summary": "Restore a missing chat folder",
+    "example": "atelier chat restore-folder ID --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID [--branch BRANCH]",
+    "outputs": {
+      "resource": "chat",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat restore-folder --help"
+  },
+  {
+    "path": "chat wait",
+    "args": "ID [--timeout SECONDS]",
+    "summary": "Wait until a chat finishes its turn or needs input",
+    "example": "atelier chat wait ID --timeout 60 --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID [--timeout SECONDS]",
+    "outputs": {
+      "resource": "chat",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier chat wait --help"
+  },
+  {
+    "path": "worker enable",
+    "args": "[--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--lock FIELD,...]",
+    "summary": "Enable delegation and configure worker defaults",
+    "example": "atelier worker enable --account auto --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "[--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--lock FIELD,...]",
+    "outputs": {
+      "resource": "worker",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker enable --help"
+  },
+  {
+    "path": "worker disable",
+    "args": "",
+    "summary": "Disable new workers in this chat",
+    "example": "atelier worker disable --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "worker",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker disable --help"
+  },
+  {
+    "path": "worker defaults",
+    "args": "",
+    "summary": "Show the current chat's worker defaults and locked fields",
+    "example": "atelier worker defaults --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "worker",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker defaults --help"
+  },
+  {
+    "path": "worker start",
+    "args": "--text BRIEF [--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--title TITLE] [--selection auto|preferred|strict] [--preset ID] [--project ID] [--cwd PATH | --new-branch BRANCH] [--instructions TEXT] [--topic SLUG] [--skill ID] [--output-style ID] [--watcher ID] [--attach FILE] [--request-id KEY] [--wait-for-account] [--close-on-accept]",
+    "summary": "Start a worker with a brief and selected settings",
+    "example": "atelier worker start --title Verification --text \"Run the focused tests\" --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "--text BRIEF [--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--title TITLE] [--selection auto|preferred|strict] [--preset ID] [--project ID] [--cwd PATH | --new-branch BRANCH] [--instructions TEXT] [--topic SLUG] [--skill ID] [--output-style ID] [--watcher ID] [--attach FILE] [--request-id KEY] [--wait-for-account] [--close-on-accept]",
+    "outputs": {
+      "resource": "worker",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker start --help"
+  },
+  {
+    "path": "worker show",
+    "args": "ID",
+    "summary": "Show a worker's state, account, revision and settings",
+    "example": "atelier worker show ID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "worker",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker show --help"
+  },
+  {
+    "path": "worker settings",
+    "args": "ID",
+    "summary": "Inspect a worker's current model, permissions and options",
+    "example": "atelier worker settings ID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "worker",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker settings --help"
+  },
+  {
+    "path": "worker set",
+    "args": "ID [--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--title TITLE] [--apply now|after-turn|interrupt] [--revision REV] [--retry-conflicts] [--dry-run]",
+    "summary": "Update worker settings or preview changes with --dry-run",
+    "example": "atelier worker set ID --effort high --dry-run --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID [--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--title TITLE] [--apply now|after-turn|interrupt] [--revision REV] [--retry-conflicts] [--dry-run]",
+    "outputs": {
+      "resource": "worker",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker set --help"
+  },
+  {
+    "path": "worker switch",
+    "args": "ID [--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--title TITLE] [--apply now|after-turn|interrupt] [--revision REV] [--retry-conflicts] [--dry-run]",
+    "summary": "Switch the provider or account now or after the current turn",
+    "example": "atelier worker switch ID --account auto --apply after-turn --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID [--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--title TITLE] [--apply now|after-turn|interrupt] [--revision REV] [--retry-conflicts] [--dry-run]",
+    "outputs": {
+      "resource": "worker",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker switch --help"
+  },
+  {
+    "path": "worker list",
+    "args": "",
+    "summary": "List this chat's workers",
+    "example": "atelier worker list --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "worker",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker list --help"
+  },
+  {
+    "path": "worker read",
+    "args": "ID [--limit N] [--before SEQ] [--include-queued]",
+    "summary": "Read a worker's transcript",
+    "example": "atelier worker read ID --limit 20 --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID [--limit N] [--before SEQ] [--include-queued]",
+    "outputs": {
+      "resource": "worker",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker read --help"
+  },
+  {
+    "path": "worker send",
+    "args": "ID --text TEXT [--queue | --urgent]",
+    "summary": "Send a worker a message now or queue it for later",
+    "example": "atelier worker send ID --text \"Report the failing test\" --queue --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID --text TEXT [--queue | --urgent]",
+    "outputs": {
+      "resource": "worker",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker send --help"
+  },
+  {
+    "path": "worker queue",
+    "args": "ID",
+    "summary": "List queued messages for a worker in delivery order",
+    "example": "atelier worker queue ID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "worker",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker queue --help"
+  },
+  {
+    "path": "worker cancel",
+    "args": "ID MESSAGE",
+    "summary": "Remove one queued worker message",
+    "example": "atelier worker cancel ID MESSAGE --json",
+    "effect": "delete",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID MESSAGE",
+    "outputs": {
+      "resource": "worker",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker cancel --help"
+  },
+  {
+    "path": "worker stop",
+    "args": "ID | --all",
+    "summary": "Stop work and keep the worker session open",
+    "example": "atelier worker stop ID --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID | --all",
+    "outputs": {
+      "resource": "worker",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker stop --help"
+  },
+  {
+    "path": "worker close",
+    "args": "ID | --all",
+    "summary": "End the worker process and retain the conversation",
+    "example": "atelier worker close ID --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID | --all",
+    "outputs": {
+      "resource": "worker",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker close --help"
+  },
+  {
+    "path": "worker resume",
+    "args": "ID",
+    "summary": "Resume a closed worker with its history",
+    "example": "atelier worker resume ID --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "worker",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker resume --help"
+  },
+  {
+    "path": "worker restart",
+    "args": "ID",
+    "summary": "Close and resume a worker session",
+    "example": "atelier worker restart ID --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "worker",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker restart --help"
+  },
+  {
+    "path": "worker accept",
+    "args": "ID",
+    "summary": "Accept a worker's result and close it if configured",
+    "example": "atelier worker accept ID --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "worker",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker accept --help"
+  },
+  {
+    "path": "worker answer",
+    "args": "ID REQUEST (--input FILE | --data JSON)",
+    "summary": "Answer a pending worker question with a JSON response",
+    "example": "atelier worker answer ID REQUEST --input answer.json --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID REQUEST (--input FILE | --data JSON)",
+    "outputs": {
+      "resource": "worker",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker answer --help"
+  },
+  {
+    "path": "worker transfer",
+    "args": "ID --to WORKER",
+    "summary": "Send a worker's transcript to another worker as a handoff",
+    "example": "atelier worker transfer ID --to WORKER --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID --to WORKER",
+    "outputs": {
+      "resource": "worker",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker transfer --help"
+  },
+  {
+    "path": "worker tree",
+    "args": "",
+    "summary": "Show the parent chat and its workers",
+    "example": "atelier worker tree --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "worker",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker tree --help"
+  },
+  {
+    "path": "worker progress",
+    "args": "ID",
+    "summary": "Show a worker's current state and progress",
+    "example": "atelier worker progress ID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "worker",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker progress --help"
+  },
+  {
+    "path": "worker usage",
+    "args": "ID",
+    "summary": "Inspect a worker's usage, cost and context",
+    "example": "atelier worker usage ID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "worker",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker usage --help"
+  },
+  {
+    "path": "worker reports",
+    "args": "",
+    "summary": "List the current chat's worker sessions and states",
+    "example": "atelier worker reports --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "worker",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker reports --help"
+  },
+  {
+    "path": "worker wait",
+    "args": "ID [--timeout SECONDS]",
+    "summary": "Wait until a worker finishes its turn or needs input",
+    "example": "atelier worker wait ID --timeout 60 --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID [--timeout SECONDS]",
+    "outputs": {
+      "resource": "worker",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker wait --help"
+  },
+  {
+    "path": "worker reload",
+    "args": "ID",
+    "summary": "Reload a worker's tools and guidance",
+    "example": "atelier worker reload ID --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "worker",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker reload --help"
+  },
+  {
+    "path": "worker archive",
+    "args": "ID",
+    "summary": "Close and archive a worker",
+    "example": "atelier worker archive ID --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "worker",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker archive --help"
+  },
+  {
+    "path": "worker restore",
+    "args": "ID",
+    "summary": "Remove a worker from the archive",
+    "example": "atelier worker restore ID --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "worker",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker restore --help"
+  },
+  {
+    "path": "worker delete",
+    "args": "ID",
+    "summary": "Close and delete a worker session",
+    "example": "atelier worker delete ID --json",
+    "effect": "delete",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "worker",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker delete --help"
+  },
+  {
+    "path": "worker defaults set",
+    "args": "[--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--lock FIELD,...]",
+    "summary": "Update the default settings for new workers",
+    "example": "atelier worker defaults set --effort high --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "[--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--lock FIELD,...]",
+    "outputs": {
+      "resource": "worker",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "worker.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worker defaults set --help"
+  },
+  {
+    "path": "permissions set",
+    "args": "[--chat ID] [--deny NAME,...] [--allow NAME,...]",
+    "summary": "Restrict permissions or delegate a subset to a child worker",
+    "example": "atelier permissions set --chat ID --deny file.write --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-settings",
+    "json": true,
+    "inputs": "[--chat ID] [--deny NAME,...] [--allow NAME,...]",
+    "outputs": {
+      "resource": "permissions",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "permissions.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier permissions set --help"
+  },
+  {
+    "path": "permissions show",
+    "args": "ID",
+    "summary": "Show granted and denied permissions for a chat or worker",
+    "example": "atelier permissions show self --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-settings",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "permissions",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "permissions.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier permissions show --help"
+  },
+  {
+    "path": "events watch",
+    "args": "[--after CURSOR] [--type TYPE] [--timeout SECONDS] [--limit N]",
+    "summary": "Wait for matching events after a cursor",
+    "example": "atelier events watch --type worker.completed --limit 1 --timeout 60 --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-activity",
+    "json": true,
+    "inputs": "[--after CURSOR] [--type TYPE] [--timeout SECONDS] [--limit N]",
+    "outputs": {
+      "resource": "events",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier events watch --help"
+  },
+  {
+    "path": "events cursor",
+    "args": "",
+    "summary": "Read the latest event cursor before subscribing",
+    "example": "atelier events cursor --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-activity",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "events",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier events cursor --help"
+  },
+  {
+    "path": "preset save",
+    "args": "(--input FILE | --data JSON)",
+    "summary": "Save a reusable role preset from JSON",
+    "example": "atelier preset save --input preset.json --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-settings",
+    "json": true,
+    "inputs": "(--input FILE | --data JSON)",
+    "outputs": {
+      "resource": "preset",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier preset save --help"
+  },
+  {
+    "path": "preset list",
+    "args": "",
+    "summary": "List built-in and saved role presets",
+    "example": "atelier preset list --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-settings",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "preset",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier preset list --help"
+  },
+  {
+    "path": "preset show",
+    "args": "ID",
+    "summary": "Show the settings in a role preset",
+    "example": "atelier preset show external-review --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-settings",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "preset",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier preset show --help"
+  },
+  {
+    "path": "preset delete",
+    "args": "ID",
+    "summary": "Delete a saved preset from this project",
+    "example": "atelier preset delete ID --json",
+    "effect": "delete",
+    "audience": "agent",
+    "guide": "atelier-settings",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "preset",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier preset delete --help"
+  },
+  {
+    "path": "settings describe",
+    "args": "KEY [--scope global | --project ID | --account ID | --chat ID | --worker ID | --device ID] [--provider PROVIDER]",
+    "summary": "Inspect a setting's value, source, allowed values and activation time",
+    "example": "atelier settings describe new-chat.model --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-settings",
+    "json": true,
+    "inputs": "KEY [--scope global | --project ID | --account ID | --chat ID | --worker ID | --device ID] [--provider PROVIDER]",
+    "outputs": {
+      "resource": "settings",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.global"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier settings describe --help"
+  },
+  {
+    "path": "settings reset",
+    "args": "KEY [--scope global | --project ID | --account ID | --chat ID | --worker ID | --device ID] [--provider PROVIDER] [--dry-run] [--revision REV]",
+    "summary": "Remove an override to restore the inherited value",
+    "example": "atelier settings reset tasks.enabled --project ID --dry-run --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-settings",
+    "json": true,
+    "inputs": "KEY [--scope global | --project ID | --account ID | --chat ID | --worker ID | --device ID] [--provider PROVIDER] [--dry-run] [--revision REV]",
+    "outputs": {
+      "resource": "settings",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.global"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier settings reset --help"
+  },
+  {
+    "path": "settings search",
+    "args": "QUERY [--scope SCOPE]",
+    "summary": "Find settings by key or description",
+    "example": "atelier settings search \"automatic approval\" --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-settings",
+    "json": true,
+    "inputs": "QUERY [--scope SCOPE]",
+    "outputs": {
+      "resource": "settings",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.global"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier settings search --help"
+  },
+  {
+    "path": "settings history",
+    "args": "KEY [--chat ID] [--status STATUS]",
+    "summary": "List changes to one setting",
+    "example": "atelier settings history new-chat.model --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-settings",
+    "json": true,
+    "inputs": "KEY [--chat ID] [--status STATUS]",
+    "outputs": {
+      "resource": "settings",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.global"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier settings history --help"
+  },
+  {
+    "path": "settings undo",
+    "args": "CHANGE_ID",
+    "summary": "Undo a recorded settings change",
+    "example": "atelier settings undo CHANGE_ID --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-settings",
+    "json": true,
+    "inputs": "CHANGE_ID",
+    "outputs": {
+      "resource": "settings",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.global"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier settings undo --help"
+  },
+  {
+    "path": "settings patch",
+    "args": "(--input FILE | --data JSON) [--scope global | --project ID | --account ID | --chat ID | --worker ID | --device ID] [--provider PROVIDER] [--dry-run] [--revision REV]",
+    "summary": "Apply a JSON object of setting keys and values",
+    "example": "atelier settings patch --input settings.json --dry-run --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-settings",
+    "json": true,
+    "inputs": "(--input FILE | --data JSON) [--scope global | --project ID | --account ID | --chat ID | --worker ID | --device ID] [--provider PROVIDER] [--dry-run] [--revision REV]",
+    "outputs": {
+      "resource": "settings",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.global"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier settings patch --help"
+  },
+  {
+    "path": "dashboard projects",
+    "args": "[--all]",
+    "summary": "List dashboard projects and optionally include archived projects",
+    "example": "atelier dashboard projects --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-activity",
+    "json": true,
+    "inputs": "[--all]",
+    "outputs": {
+      "resource": "dashboard",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier dashboard projects --help"
+  },
+  {
+    "path": "dashboard recent",
+    "args": "[--project ID] [--limit N] [--all]",
+    "summary": "Show recently active chats",
+    "example": "atelier dashboard recent --limit 10 --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-activity",
+    "json": true,
+    "inputs": "[--project ID] [--limit N] [--all]",
+    "outputs": {
+      "resource": "dashboard",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier dashboard recent --help"
+  },
+  {
+    "path": "dashboard activity",
+    "args": "[--project ID] [--limit N] [--all]",
+    "summary": "List recent chat activity by project",
+    "example": "atelier dashboard activity --limit 20 --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-activity",
+    "json": true,
+    "inputs": "[--project ID] [--limit N] [--all]",
+    "outputs": {
+      "resource": "dashboard",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier dashboard activity --help"
+  },
+  {
+    "path": "dashboard counts",
+    "args": "[--project ID] [--all]",
+    "summary": "Count chats by state",
+    "example": "atelier dashboard counts --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-activity",
+    "json": true,
+    "inputs": "[--project ID] [--all]",
+    "outputs": {
+      "resource": "dashboard",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier dashboard counts --help"
+  },
+  {
+    "path": "dashboard show",
+    "args": "[--project ID] [--limit N] [--all]",
+    "summary": "Show dashboard projects, activity and chat counts",
+    "example": "atelier dashboard show --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-activity",
+    "json": true,
+    "inputs": "[--project ID] [--limit N] [--all]",
+    "outputs": {
+      "resource": "dashboard",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier dashboard show --help"
+  },
+  {
+    "path": "inbox list",
+    "args": "[--project ID] [--limit N] [--all]",
+    "summary": "List chats that need attention",
+    "example": "atelier inbox list --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-activity",
+    "json": true,
+    "inputs": "[--project ID] [--limit N] [--all]",
+    "outputs": {
+      "resource": "inbox",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier inbox list --help"
+  },
+  {
+    "path": "inbox waiting",
+    "args": "[--project ID] [--limit N] [--all]",
+    "summary": "List chats waiting for agents or permission",
+    "example": "atelier inbox waiting --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-activity",
+    "json": true,
+    "inputs": "[--project ID] [--limit N] [--all]",
+    "outputs": {
+      "resource": "inbox",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier inbox waiting --help"
+  },
+  {
+    "path": "inbox errors",
+    "args": "[--project ID] [--limit N] [--all]",
+    "summary": "Find chats with errors or stopped work",
+    "example": "atelier inbox errors --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-activity",
+    "json": true,
+    "inputs": "[--project ID] [--limit N] [--all]",
+    "outputs": {
+      "resource": "inbox",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier inbox errors --help"
+  },
+  {
+    "path": "inbox decisions",
+    "args": "[--project ID] [--limit N] [--all]",
+    "summary": "List pending questions and approval requests",
+    "example": "atelier inbox decisions --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-activity",
+    "json": true,
+    "inputs": "[--project ID] [--limit N] [--all]",
+    "outputs": {
+      "resource": "inbox",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier inbox decisions --help"
+  },
+  {
+    "path": "notification list",
+    "args": "",
+    "summary": "List workbench notifications",
+    "example": "atelier notification list --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-devices",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "notification",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier notification list --help"
+  },
+  {
+    "path": "notification read",
+    "args": "[--chat ID] [--input FILE | --data JSON]",
+    "summary": "Mark notifications as read",
+    "example": "atelier notification read --chat self --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-devices",
+    "json": true,
+    "inputs": "[--chat ID] [--input FILE | --data JSON]",
+    "outputs": {
+      "resource": "notification",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier notification read --help"
+  },
+  {
+    "path": "notification test",
+    "args": "[--input FILE | --data JSON]",
+    "summary": "Send a test push notification",
+    "example": "atelier notification test --input notification.json --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-devices",
+    "json": true,
+    "inputs": "[--input FILE | --data JSON]",
+    "outputs": {
+      "resource": "notification",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier notification test --help"
+  },
+  {
+    "path": "notification subscribe",
+    "args": "(--input FILE | --data JSON)",
+    "summary": "Register a device's push subscription",
+    "example": "atelier notification subscribe --input subscription.json --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-devices",
+    "json": true,
+    "inputs": "(--input FILE | --data JSON)",
+    "outputs": {
+      "resource": "notification",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier notification subscribe --help"
+  },
+  {
+    "path": "notification unsubscribe",
+    "args": "(--input FILE | --data JSON)",
+    "summary": "Remove a device's push subscription",
+    "example": "atelier notification unsubscribe --input subscription.json --json",
+    "effect": "delete",
+    "audience": "agent",
+    "guide": "atelier-devices",
+    "json": true,
+    "inputs": "(--input FILE | --data JSON)",
+    "outputs": {
+      "resource": "notification",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier notification unsubscribe --help"
+  },
+  {
+    "path": "project probe",
+    "args": "PATH",
+    "summary": "Inspect a folder and detect project settings",
+    "example": "atelier project probe . --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-projects",
+    "json": true,
+    "inputs": "PATH",
+    "outputs": {
+      "resource": "project",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "project.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier project probe --help"
+  },
+  {
+    "path": "project init",
+    "args": "PATH [--name NAME] [--summary TEXT]",
+    "summary": "Initialize settings and register a project folder",
+    "example": "atelier project init PATH --name \"Example project\" --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-projects",
+    "json": true,
+    "inputs": "PATH [--name NAME] [--summary TEXT]",
+    "outputs": {
+      "resource": "project",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "project.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier project init --help"
+  },
+  {
+    "path": "project register",
+    "args": "PATH [--name NAME] [--summary TEXT]",
+    "summary": "Register an existing project with Atelier",
+    "example": "atelier project register PATH --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-projects",
+    "json": true,
+    "inputs": "PATH [--name NAME] [--summary TEXT]",
+    "outputs": {
+      "resource": "project",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "project.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier project register --help"
+  },
+  {
+    "path": "project archive",
+    "args": "ID",
+    "summary": "Archive a project",
+    "example": "atelier project archive ID --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-projects",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "project",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "project.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier project archive --help"
+  },
+  {
+    "path": "project restore",
+    "args": "ID",
+    "summary": "Restore an archived project",
+    "example": "atelier project restore ID --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-projects",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "project",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "project.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier project restore --help"
+  },
+  {
+    "path": "project remove",
+    "args": "ID",
+    "summary": "Remove a project from Atelier",
+    "example": "atelier project remove ID --json",
+    "effect": "delete",
+    "audience": "agent",
+    "guide": "atelier-projects",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "project",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "project.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier project remove --help"
+  },
+  {
+    "path": "project tags",
+    "args": "[ID] [--add TAG] [--remove TAG]",
+    "summary": "List or change the tags on a project",
+    "example": "atelier project tags ID --add research --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-projects",
+    "json": true,
+    "inputs": "[ID] [--add TAG] [--remove TAG]",
+    "outputs": {
+      "resource": "project",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "project.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier project tags --help"
+  },
+  {
+    "path": "project name-preview",
+    "args": "[ID] [--title TITLE]",
+    "summary": "Preview a chat title with the project's naming template",
+    "example": "atelier project name-preview --title \"Review changes\" --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-projects",
+    "json": true,
+    "inputs": "[ID] [--title TITLE]",
+    "outputs": {
+      "resource": "project",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "project.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier project name-preview --help"
+  },
+  {
+    "path": "worktree create",
+    "args": "--branch BRANCH [--name NAME] [--base REF] [--existing]",
+    "summary": "Create a worktree on a new or existing branch",
+    "example": "atelier worktree create --branch review --base HEAD --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-projects",
+    "json": true,
+    "inputs": "--branch BRANCH [--name NAME] [--base REF] [--existing]",
+    "outputs": {
+      "resource": "worktree",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "worktree.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worktree create --help"
+  },
+  {
+    "path": "worktree show",
+    "args": "[PATH_OR_BRANCH]",
+    "summary": "Show a worktree's location, branch and measured size",
+    "example": "atelier worktree show --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-projects",
+    "json": true,
+    "inputs": "[PATH_OR_BRANCH]",
+    "outputs": {
+      "resource": "worktree",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "worktree.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worktree show --help"
+  },
+  {
+    "path": "worktree measure",
+    "args": "[PATH_OR_BRANCH]",
+    "summary": "Measure a worktree's disk usage",
+    "example": "atelier worktree measure --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-projects",
+    "json": true,
+    "inputs": "[PATH_OR_BRANCH]",
+    "outputs": {
+      "resource": "worktree",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "worktree.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worktree measure --help"
+  },
+  {
+    "path": "worktree restore",
+    "args": "PATH --branch BRANCH",
+    "summary": "Recreate a missing worktree from its branch",
+    "example": "atelier worktree restore worktrees/review --branch review --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-projects",
+    "json": true,
+    "inputs": "PATH --branch BRANCH",
+    "outputs": {
+      "resource": "worktree",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "worktree.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier worktree restore --help"
+  },
+  {
+    "path": "search chats",
+    "args": "QUERY [--limit N] [--all]",
+    "summary": "Find matching chats and return one result per chat",
+    "example": "atelier search chats \"release review\" --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-activity",
+    "json": true,
+    "inputs": "QUERY [--limit N] [--all]",
+    "outputs": {
+      "resource": "search",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier search chats --help"
+  },
+  {
+    "path": "search files",
+    "args": "QUERY [--limit N] [--page] [--cursor CURSOR] [--sort SORT]",
+    "summary": "Find matching lines in project files",
+    "example": "atelier search files TODO --limit 20 --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-activity",
+    "json": true,
+    "inputs": "QUERY [--limit N] [--page] [--cursor CURSOR] [--sort SORT]",
+    "outputs": {
+      "resource": "search",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier search files --help"
+  },
+  {
+    "path": "search messages",
+    "args": "QUERY [--limit N] [--all]",
+    "summary": "Find matching messages across chats",
+    "example": "atelier search messages \"build failed\" --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-activity",
+    "json": true,
+    "inputs": "QUERY [--limit N] [--all]",
+    "outputs": {
+      "resource": "search",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier search messages --help"
+  },
+  {
+    "path": "search ask",
+    "args": "QUESTION [--filters TEXT]",
+    "summary": "Ask a question about files in the project",
+    "example": "atelier search ask \"Where are settings loaded?\" --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-activity",
+    "json": true,
+    "inputs": "QUESTION [--filters TEXT]",
+    "outputs": {
+      "resource": "search",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier search ask --help"
+  },
+  {
+    "path": "subagent list",
+    "args": "[--chat ID]",
+    "summary": "List active and finished subagents",
+    "example": "atelier subagent list --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "[--chat ID]",
+    "outputs": {
+      "resource": "subagent",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier subagent list --help"
+  },
+  {
+    "path": "subagent show",
+    "args": "ID [--chat ID]",
+    "summary": "Inspect a subagent's state",
+    "example": "atelier subagent show ID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID [--chat ID]",
+    "outputs": {
+      "resource": "subagent",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier subagent show --help"
+  },
+  {
+    "path": "subagent send",
+    "args": "ID --text TEXT [--chat ID]",
+    "summary": "Send instructions to a subagent",
+    "example": "atelier subagent send ID --text \"Report the results\" --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID --text TEXT [--chat ID]",
+    "outputs": {
+      "resource": "subagent",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier subagent send --help"
+  },
+  {
+    "path": "subagent park",
+    "args": "ID [--chat ID]",
+    "summary": "Move a supported subagent to the background",
+    "example": "atelier subagent park ID --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID [--chat ID]",
+    "outputs": {
+      "resource": "subagent",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier subagent park --help"
+  },
+  {
+    "path": "subagent stop",
+    "args": "ID [--chat ID]",
+    "summary": "Stop a running subagent",
+    "example": "atelier subagent stop ID --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-workers",
+    "json": true,
+    "inputs": "ID [--chat ID]",
+    "outputs": {
+      "resource": "subagent",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier subagent stop --help"
+  },
+  {
+    "path": "process list",
+    "args": "[--chat ID]",
+    "summary": "List processes and containers running for a chat",
+    "example": "atelier process list --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-terminal",
+    "json": true,
+    "inputs": "[--chat ID]",
+    "outputs": {
+      "resource": "process",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier process list --help"
+  },
+  {
+    "path": "process show",
+    "args": "PID [--chat ID]",
+    "summary": "Show details of a chat process",
+    "example": "atelier process show PID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-terminal",
+    "json": true,
+    "inputs": "PID [--chat ID]",
+    "outputs": {
+      "resource": "process",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier process show --help"
+  },
+  {
+    "path": "process stop",
+    "args": "PID --start-time TIME [--chat ID]",
+    "summary": "Stop a chat process after checking its start time",
+    "example": "atelier process stop PID --start-time TIME --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-terminal",
+    "json": true,
+    "inputs": "PID --start-time TIME [--chat ID]",
+    "outputs": {
+      "resource": "process",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier process stop --help"
+  },
+  {
+    "path": "tool-call show",
+    "args": "ID [--chat ID]",
+    "summary": "Show a tool call's input, status and output",
+    "example": "atelier tool-call show ID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID [--chat ID]",
+    "outputs": {
+      "resource": "tool-call",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool-call show --help"
+  },
+  {
+    "path": "tool-call result",
+    "args": "ID [--chat ID]",
+    "summary": "Read the stored result of a tool call",
+    "example": "atelier tool-call result ID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID [--chat ID]",
+    "outputs": {
+      "resource": "tool-call",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool-call result --help"
+  },
+  {
+    "path": "attachment list",
+    "args": "[--chat ID] [--before SEQ]",
+    "summary": "List available attachments and assets in a chat",
+    "example": "atelier attachment list --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "[--chat ID] [--before SEQ]",
+    "outputs": {
+      "resource": "attachment",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier attachment list --help"
+  },
+  {
+    "path": "attachment upload",
+    "args": "FILE",
+    "summary": "Import a workspace file as an attachment",
+    "example": "atelier attachment upload report.txt --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "FILE",
+    "outputs": {
+      "resource": "attachment",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier attachment upload --help"
+  },
+  {
+    "path": "attachment show",
+    "args": "ID [--chat ID] [--before SEQ]",
+    "summary": "Show an attachment's name, path and size",
+    "example": "atelier attachment show ID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID [--chat ID] [--before SEQ]",
+    "outputs": {
+      "resource": "attachment",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier attachment show --help"
+  },
+  {
+    "path": "attachment download",
+    "args": "ID --output FILE [--chat ID] [--before SEQ]",
+    "summary": "Save an attachment to a new workspace file",
+    "example": "atelier attachment download ID --output report.txt --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID --output FILE [--chat ID] [--before SEQ]",
+    "outputs": {
+      "resource": "attachment",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier attachment download --help"
+  },
+  {
+    "path": "attachment reuse",
+    "args": "ID [--chat ID] [--before SEQ]",
+    "summary": "Get a reference to an existing attachment",
+    "example": "atelier attachment reuse ID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "ID [--chat ID] [--before SEQ]",
+    "outputs": {
+      "resource": "attachment",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier attachment reuse --help"
+  },
+  {
+    "path": "artifact list",
+    "args": "[--chat ID] [--before SEQ]",
+    "summary": "List artifacts from a chat",
+    "example": "atelier artifact list --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-reference",
+    "json": true,
+    "inputs": "[--chat ID] [--before SEQ]",
+    "outputs": {
+      "resource": "artifact",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier artifact list --help"
+  },
+  {
+    "path": "artifact show",
+    "args": "ID [--chat ID] [--before SEQ]",
+    "summary": "Read an artifact and its metadata",
+    "example": "atelier artifact show ID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-reference",
+    "json": true,
+    "inputs": "ID [--chat ID] [--before SEQ]",
+    "outputs": {
+      "resource": "artifact",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier artifact show --help"
+  },
+  {
+    "path": "artifact download",
+    "args": "ID --output FILE [--chat ID] [--before SEQ]",
+    "summary": "Save an artifact to a new workspace file",
+    "example": "atelier artifact download ID --output report.json --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-reference",
+    "json": true,
+    "inputs": "ID --output FILE [--chat ID] [--before SEQ]",
+    "outputs": {
+      "resource": "artifact",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier artifact download --help"
+  },
+  {
+    "path": "presentation widgets",
+    "args": "[--chat ID] [--before SEQ]",
+    "summary": "List presentation widgets in a chat",
+    "example": "atelier presentation widgets --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-reference",
+    "json": true,
+    "inputs": "[--chat ID] [--before SEQ]",
+    "outputs": {
+      "resource": "presentation",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier presentation widgets --help"
+  },
+  {
+    "path": "presentation images",
+    "args": "[--chat ID] [--before SEQ]",
+    "summary": "List images presented in a chat",
+    "example": "atelier presentation images --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-reference",
+    "json": true,
+    "inputs": "[--chat ID] [--before SEQ]",
+    "outputs": {
+      "resource": "presentation",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier presentation images --help"
+  },
+  {
+    "path": "presentation comparisons",
+    "args": "[--chat ID] [--before SEQ]",
+    "summary": "List image comparisons presented in a chat",
+    "example": "atelier presentation comparisons --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-reference",
+    "json": true,
+    "inputs": "[--chat ID] [--before SEQ]",
+    "outputs": {
+      "resource": "presentation",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier presentation comparisons --help"
+  },
+  {
+    "path": "presentation videos",
+    "args": "[--chat ID] [--before SEQ]",
+    "summary": "List videos presented in a chat",
+    "example": "atelier presentation videos --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-reference",
+    "json": true,
+    "inputs": "[--chat ID] [--before SEQ]",
+    "outputs": {
+      "resource": "presentation",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier presentation videos --help"
+  },
+  {
+    "path": "presentation artifacts",
+    "args": "[--chat ID] [--before SEQ]",
+    "summary": "List artifact presentations in a chat",
+    "example": "atelier presentation artifacts --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-reference",
+    "json": true,
+    "inputs": "[--chat ID] [--before SEQ]",
+    "outputs": {
+      "resource": "presentation",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier presentation artifacts --help"
+  },
+  {
+    "path": "mention resolve",
+    "args": "NAME [--limit N]",
+    "summary": "Resolve a mention to a project file or chat",
+    "example": "atelier mention resolve @README.md --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-chats",
+    "json": true,
+    "inputs": "NAME [--limit N]",
+    "outputs": {
+      "resource": "mention",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier mention resolve --help"
+  },
+  {
+    "path": "mcp add",
+    "args": "ID --source SOURCE (--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--project ID]",
+    "summary": "Add an MCP server to an account's or a project's own configuration",
+    "example": "atelier mcp add ID --source SOURCE --input server.json --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "ID --source SOURCE (--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--project ID]",
+    "outputs": {
+      "resource": "mcp",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier mcp add --help"
+  },
+  {
+    "path": "mcp remove",
+    "args": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
+    "summary": "Remove an MCP server from an account's or a project's own configuration",
+    "example": "atelier mcp remove ID --source SOURCE --json",
+    "effect": "delete",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
+    "outputs": {
+      "resource": "mcp",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier mcp remove --help"
+  },
+  {
+    "path": "mcp enable",
+    "args": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
+    "summary": "Enable an account's own MCP server",
+    "example": "atelier mcp enable ID --source SOURCE --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
+    "outputs": {
+      "resource": "mcp",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier mcp enable --help"
+  },
+  {
+    "path": "mcp disable",
+    "args": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
+    "summary": "Disable an account's own MCP server",
+    "example": "atelier mcp disable ID --source SOURCE --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
+    "outputs": {
+      "resource": "mcp",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier mcp disable --help"
+  },
+  {
+    "path": "mcp detail",
+    "args": "--data JSON [--provider PROVIDER] [--account ID] [--project ID]",
+    "summary": "Read MCP server details from its repository metadata",
+    "example": "atelier mcp detail --data '{\"repository\":\"URL\"}' --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "--data JSON [--provider PROVIDER] [--account ID] [--project ID]",
+    "outputs": {
+      "resource": "mcp",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier mcp detail --help"
+  },
+  {
+    "path": "mcp catalogue",
+    "args": "[--provider PROVIDER] [--account ID] [--project ID]",
+    "summary": "Browse the catalogue of MCP servers",
+    "example": "atelier mcp catalogue --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "[--provider PROVIDER] [--account ID] [--project ID]",
+    "outputs": {
+      "resource": "mcp",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier mcp catalogue --help"
+  },
+  {
+    "path": "plugin install",
+    "args": "ID [--provider PROVIDER] [--account ID] [--project ID]",
+    "summary": "Install a plugin for an account or project",
+    "example": "atelier plugin install ID --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "ID [--provider PROVIDER] [--account ID] [--project ID]",
+    "outputs": {
+      "resource": "plugin",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier plugin install --help"
+  },
+  {
+    "path": "plugin uninstall",
+    "args": "ID [--provider PROVIDER] [--account ID] [--project ID]",
+    "summary": "Uninstall a plugin",
+    "example": "atelier plugin uninstall ID --json",
+    "effect": "delete",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "ID [--provider PROVIDER] [--account ID] [--project ID]",
+    "outputs": {
+      "resource": "plugin",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier plugin uninstall --help"
+  },
+  {
+    "path": "plugin configure",
+    "args": "ID --layer LAYER (--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--project ID]",
+    "summary": "Apply a JSON patch to a plugin's provider settings",
+    "example": "atelier plugin configure ID --layer LAYER --input patch.json --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "ID --layer LAYER (--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--project ID]",
+    "outputs": {
+      "resource": "plugin",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier plugin configure --help"
+  },
+  {
+    "path": "marketplace list",
+    "args": "[--provider PROVIDER] [--account ID] [--project ID]",
+    "summary": "Show plugins available through configured marketplaces",
+    "example": "atelier marketplace list --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "[--provider PROVIDER] [--account ID] [--project ID]",
+    "outputs": {
+      "resource": "marketplace",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier marketplace list --help"
+  },
+  {
+    "path": "marketplace add",
+    "args": "SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
+    "summary": "Register a plugin marketplace",
+    "example": "atelier marketplace add SOURCE --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
+    "outputs": {
+      "resource": "marketplace",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier marketplace add --help"
+  },
+  {
+    "path": "marketplace remove",
+    "args": "NAME [--provider PROVIDER] [--account ID] [--project ID]",
+    "summary": "Remove a plugin marketplace",
+    "example": "atelier marketplace remove NAME --json",
+    "effect": "delete",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME [--provider PROVIDER] [--account ID] [--project ID]",
+    "outputs": {
+      "resource": "marketplace",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier marketplace remove --help"
+  },
+  {
+    "path": "library effective",
+    "args": "[--scope global|project]",
+    "summary": "Inspect resolved guidance and library items",
+    "example": "atelier library effective --scope project --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-library",
+    "json": true,
+    "inputs": "[--scope global|project]",
+    "outputs": {
+      "resource": "library",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.global"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier library effective --help"
+  },
+  {
+    "path": "agent-file list",
+    "args": "[--provider PROVIDER] [--account ID]",
+    "summary": "List available agent files and supported file locations",
+    "example": "atelier agent-file list --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-library",
+    "json": true,
+    "inputs": "[--provider PROVIDER] [--account ID]",
+    "outputs": {
+      "resource": "agent-file",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier agent-file list --help"
+  },
+  {
+    "path": "agent-file read",
+    "args": "PATH [--provider PROVIDER] [--account ID]",
+    "summary": "Read an agent file from a supported location",
+    "example": "atelier agent-file read PATH --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-library",
+    "json": true,
+    "inputs": "PATH [--provider PROVIDER] [--account ID]",
+    "outputs": {
+      "resource": "agent-file",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier agent-file read --help"
+  },
+  {
+    "path": "agent-file write",
+    "args": "PATH (--text TEXT | --input FILE | --data JSON) [--provider PROVIDER] [--account ID]",
+    "summary": "Write an agent file at a supported location",
+    "example": "atelier agent-file write PATH --text \"Run the focused tests\" --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-library",
+    "json": true,
+    "inputs": "PATH (--text TEXT | --input FILE | --data JSON) [--provider PROVIDER] [--account ID]",
+    "outputs": {
+      "resource": "agent-file",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier agent-file write --help"
+  },
+  {
+    "path": "agent-file delete",
+    "args": "PATH [--provider PROVIDER] [--account ID]",
+    "summary": "Delete a selected agent file",
+    "example": "atelier agent-file delete PATH --json",
+    "effect": "delete",
+    "audience": "agent",
+    "guide": "atelier-library",
+    "json": true,
+    "inputs": "PATH [--provider PROVIDER] [--account ID]",
+    "outputs": {
+      "resource": "agent-file",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier agent-file delete --help"
+  },
+  {
+    "path": "tool ledger topic rename",
+    "args": "SLUG [--name NAME] [--slug NEW_SLUG] [--summary TEXT]",
+    "summary": "Change a ledger topic's name, slug or summary",
+    "example": "atelier tool ledger topic rename SLUG --name \"Project review\" --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "SLUG [--name NAME] [--slug NEW_SLUG] [--summary TEXT]",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.project"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool ledger topic rename --help"
+  },
+  {
+    "path": "tool ledger topic merge",
+    "args": "SLUG --into TARGET",
+    "summary": "Merge a ledger topic into another topic",
+    "example": "atelier tool ledger topic merge SLUG --into TARGET --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "SLUG --into TARGET",
+    "outputs": {
+      "resource": "tool",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.project"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool ledger topic merge --help"
+  },
+  {
+    "path": "tool ledger topic delete",
+    "args": "SLUG",
+    "summary": "Delete a ledger topic",
+    "example": "atelier tool ledger topic delete SLUG --json",
+    "effect": "delete",
+    "audience": "agent",
+    "guide": "atelier-ledger",
+    "json": true,
+    "inputs": "SLUG",
+    "outputs": {
+      "resource": "tool",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "settings.project"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier tool ledger topic delete --help"
+  },
+  {
+    "path": "task proposals",
+    "args": "",
+    "summary": "List this chat's pending task proposals",
+    "example": "atelier task proposals --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "task",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task proposals --help"
+  },
+  {
+    "path": "task results",
+    "args": "N",
+    "summary": "Show a task's status, result and check runs",
+    "example": "atelier task results N --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "N",
+    "outputs": {
+      "resource": "task",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task results --help"
+  },
+  {
+    "path": "task evidence",
+    "args": "N",
+    "summary": "Read a task's checks, evidence and history",
+    "example": "atelier task evidence N --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "N",
+    "outputs": {
+      "resource": "task",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task evidence --help"
+  },
+  {
+    "path": "task review",
+    "args": "N",
+    "summary": "Inspect the review state and recorded decisions for a task",
+    "example": "atelier task review N --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "N",
+    "outputs": {
+      "resource": "task",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task review --help"
+  },
+  {
+    "path": "task merge",
+    "args": "N",
+    "summary": "Inspect a task's merge status and pending permission request",
+    "example": "atelier task merge N --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "N",
+    "outputs": {
+      "resource": "task",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task merge --help"
+  },
+  {
+    "path": "task release",
+    "args": "N",
+    "summary": "Unassign a task held by this chat",
+    "example": "atelier task release N --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-task-tools",
+    "json": true,
+    "inputs": "N",
+    "outputs": {
+      "resource": "task",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "task.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier task release --help"
+  },
+  {
+    "path": "grid evidence",
+    "args": "SLUG [ROW COL]",
+    "summary": "Show evidence for a coverage grid or one cell",
+    "example": "atelier grid evidence SLUG ROW COL --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "SLUG [ROW COL]",
+    "outputs": {
+      "resource": "grid",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid evidence --help"
+  },
+  {
+    "path": "grid create-task",
+    "args": "SLUG [--rows IDS] [--cols IDS] [--only-gaps] [--propose] [--dry-run]",
+    "summary": "Create, propose or preview a task for selected grid cells",
+    "example": "atelier grid create-task SLUG --only-gaps --dry-run --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-grids",
+    "json": true,
+    "inputs": "SLUG [--rows IDS] [--cols IDS] [--only-gaps] [--propose] [--dry-run]",
+    "outputs": {
+      "resource": "grid",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier grid create-task --help"
+  },
+  {
+    "path": "workflow stages",
+    "args": "",
+    "summary": "Show the current workflow stage for each active chat",
+    "example": "atelier workflow stages --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-workflows",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "workflow",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "workflow.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier workflow stages --help"
+  },
+  {
+    "path": "workflow items",
+    "args": "WORKFLOW",
+    "summary": "Run a workflow's item query",
+    "example": "atelier workflow items WORKFLOW --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-workflows",
+    "json": true,
+    "inputs": "WORKFLOW",
+    "outputs": {
+      "resource": "workflow",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "workflow.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier workflow items --help"
+  },
+  {
+    "path": "workflow history",
+    "args": "",
+    "summary": "List workflow runs in this project",
+    "example": "atelier workflow history --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-workflows",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "workflow",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "workflow.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier workflow history --help"
+  },
+  {
+    "path": "workflow pause",
+    "args": "RUN",
+    "summary": "Stop a workflow run and save its current stage",
+    "example": "atelier workflow pause RUN --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-workflows",
+    "json": true,
+    "inputs": "RUN",
+    "outputs": {
+      "resource": "workflow",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "workflow.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier workflow pause --help"
+  },
+  {
+    "path": "workflow continue",
+    "args": "RUN",
+    "summary": "Continue a workflow run waiting for input",
+    "example": "atelier workflow continue RUN --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-workflows",
+    "json": true,
+    "inputs": "RUN",
+    "outputs": {
+      "resource": "workflow",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "workflow.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier workflow continue --help"
+  },
+  {
+    "path": "workflow retry",
+    "args": "RUN",
+    "summary": "Retry a blocked workflow stage",
+    "example": "atelier workflow retry RUN --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-workflows",
+    "json": true,
+    "inputs": "RUN",
+    "outputs": {
+      "resource": "workflow",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "workflow.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier workflow retry --help"
+  },
+  {
+    "path": "workflow triggers",
+    "args": "",
+    "summary": "List workflow triggers in this project",
+    "example": "atelier workflow triggers --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-workflows",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "workflow",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "workflow.decide"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier workflow triggers --help"
+  },
+  {
+    "path": "file list",
+    "args": "[DIRECTORY]",
+    "summary": "List files and folders in the workspace",
+    "example": "atelier file list . --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-files",
+    "json": true,
+    "inputs": "[DIRECTORY]",
+    "outputs": {
+      "resource": "file",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "file.read"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier file list --help"
+  },
+  {
+    "path": "file read",
+    "args": "PATH",
+    "summary": "Read a file's contents and revision",
+    "example": "atelier file read README.md --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-files",
+    "json": true,
+    "inputs": "PATH",
+    "outputs": {
+      "resource": "file",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "file.read"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier file read --help"
+  },
+  {
+    "path": "file write",
+    "args": "PATH (--text TEXT | --input FILE | --data JSON) [--if-sha SHA]",
+    "summary": "Create or update a workspace file with an optional revision check",
+    "example": "atelier file write notes.txt --text \"Review complete\" --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-files",
+    "json": true,
+    "inputs": "PATH (--text TEXT | --input FILE | --data JSON) [--if-sha SHA]",
+    "outputs": {
+      "resource": "file",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier file write --help"
+  },
+  {
+    "path": "file rename",
+    "args": "PATH NEW_NAME",
+    "summary": "Rename a file or folder",
+    "example": "atelier file rename notes.txt review.txt --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-files",
+    "json": true,
+    "inputs": "PATH NEW_NAME",
+    "outputs": {
+      "resource": "file",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier file rename --help"
+  },
+  {
+    "path": "file duplicate",
+    "args": "PATH DESTINATION",
+    "summary": "Copy a file to a new path",
+    "example": "atelier file duplicate notes.txt backup.txt --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-files",
+    "json": true,
+    "inputs": "PATH DESTINATION",
+    "outputs": {
+      "resource": "file",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier file duplicate --help"
+  },
+  {
+    "path": "file move",
+    "args": "PATH DESTINATION",
+    "summary": "Move a file or folder within the workspace",
+    "example": "atelier file move notes.txt docs/notes.txt --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-files",
+    "json": true,
+    "inputs": "PATH DESTINATION",
+    "outputs": {
+      "resource": "file",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier file move --help"
+  },
+  {
+    "path": "file delete",
+    "args": "PATH",
+    "summary": "Delete a workspace file or folder",
+    "example": "atelier file delete PATH --json",
+    "effect": "delete",
+    "audience": "agent",
+    "guide": "atelier-files",
+    "json": true,
+    "inputs": "PATH",
+    "outputs": {
+      "resource": "file",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier file delete --help"
+  },
+  {
+    "path": "file preview",
+    "args": "PATH",
+    "summary": "Preview a workspace file",
+    "example": "atelier file preview README.md --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-files",
+    "json": true,
+    "inputs": "PATH",
+    "outputs": {
+      "resource": "file",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "file.read"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier file preview --help"
+  },
+  {
+    "path": "file media",
+    "args": "PATH",
+    "summary": "Read a media file as base64 with its size and path",
+    "example": "atelier file media image.png --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-files",
+    "json": true,
+    "inputs": "PATH",
+    "outputs": {
+      "resource": "file",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "file.read"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier file media --help"
+  },
+  {
+    "path": "editor state",
+    "args": "--device ID",
+    "summary": "List files open on a device",
+    "example": "atelier editor state --device ID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-files",
+    "json": true,
+    "inputs": "--device ID",
+    "outputs": {
+      "resource": "editor",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier editor state --help"
+  },
+  {
+    "path": "editor open",
+    "args": "PATH --device ID [--window WINDOW]",
+    "summary": "Queue a request to open a file in the editor",
+    "example": "atelier editor open README.md --device ID --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-files",
+    "json": true,
+    "inputs": "PATH --device ID [--window WINDOW]",
+    "outputs": {
+      "resource": "editor",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier editor open --help"
+  },
+  {
+    "path": "editor close",
+    "args": "PATH --device ID [--window WINDOW]",
+    "summary": "Queue a request to close a file in the editor",
+    "example": "atelier editor close README.md --device ID --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-files",
+    "json": true,
+    "inputs": "PATH --device ID [--window WINDOW]",
+    "outputs": {
+      "resource": "editor",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier editor close --help"
+  },
+  {
+    "path": "editor diff",
+    "args": "[PATH] [--staged]",
+    "summary": "Read an editor file's Git diff",
+    "example": "atelier editor diff README.md --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-files",
+    "json": true,
+    "inputs": "[PATH] [--staged]",
+    "outputs": {
+      "resource": "editor",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier editor diff --help"
+  },
+  {
+    "path": "git status",
+    "args": "",
+    "summary": "Show the current branch and working tree status",
+    "example": "atelier git status --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-git",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "git",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier git status --help"
+  },
+  {
+    "path": "git branches",
+    "args": "",
+    "summary": "List branches and identify the current branch",
+    "example": "atelier git branches --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-git",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "git",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier git branches --help"
+  },
+  {
+    "path": "git branch",
+    "args": "BRANCH [--track]",
+    "summary": "Create and check out a Git branch",
+    "example": "atelier git branch BRANCH --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-git",
+    "json": true,
+    "inputs": "BRANCH [--track]",
+    "outputs": {
+      "resource": "git",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier git branch --help"
+  },
+  {
+    "path": "git switch",
+    "args": "BRANCH [--track]",
+    "summary": "Check out an existing branch",
+    "example": "atelier git switch BRANCH --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-git",
+    "json": true,
+    "inputs": "BRANCH [--track]",
+    "outputs": {
+      "resource": "git",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier git switch --help"
+  },
+  {
+    "path": "git diff",
+    "args": "[PATH] [--staged]",
+    "summary": "Show unstaged or staged changes",
+    "example": "atelier git diff --staged --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-git",
+    "json": true,
+    "inputs": "[PATH] [--staged]",
+    "outputs": {
+      "resource": "git",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier git diff --help"
+  },
+  {
+    "path": "git stage",
+    "args": "PATH... | --all",
+    "summary": "Add files to the Git index",
+    "example": "atelier git stage README.md --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-git",
+    "json": true,
+    "inputs": "PATH... | --all",
+    "outputs": {
+      "resource": "git",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier git stage --help"
+  },
+  {
+    "path": "git unstage",
+    "args": "PATH... | --all",
+    "summary": "Remove files from the index and keep local edits",
+    "example": "atelier git unstage README.md --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-git",
+    "json": true,
+    "inputs": "PATH... | --all",
+    "outputs": {
+      "resource": "git",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier git unstage --help"
+  },
+  {
+    "path": "git discard",
+    "args": "PATH... | --all",
+    "summary": "Discard changes to the selected files",
+    "example": "atelier git discard PATH --json",
+    "effect": "delete",
+    "audience": "agent",
+    "guide": "atelier-git",
+    "json": true,
+    "inputs": "PATH... | --all",
+    "outputs": {
+      "resource": "git",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier git discard --help"
+  },
+  {
+    "path": "git commit",
+    "args": "--message TEXT [--amend]",
+    "summary": "Commit staged changes or amend the latest commit",
+    "example": "atelier git commit --message \"Update the guide\" --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-git",
+    "json": true,
+    "inputs": "--message TEXT [--amend]",
+    "outputs": {
+      "resource": "git",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier git commit --help"
+  },
+  {
+    "path": "git message",
+    "args": "",
+    "summary": "Generate a commit message from the current changes",
+    "example": "atelier git message --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-git",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "git",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier git message --help"
+  },
+  {
+    "path": "git log",
+    "args": "[--ref REF] [--file PATH] [--author NAME] [--grep TEXT] [--since DATE] [--until DATE] [--skip N] [--limit N]",
+    "summary": "List commits filtered by file, author, message or date",
+    "example": "atelier git log --limit 10 --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-git",
+    "json": true,
+    "inputs": "[--ref REF] [--file PATH] [--author NAME] [--grep TEXT] [--since DATE] [--until DATE] [--skip N] [--limit N]",
+    "outputs": {
+      "resource": "git",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier git log --help"
+  },
+  {
+    "path": "git show",
+    "args": "SHA",
+    "summary": "Inspect a commit and its changes",
+    "example": "atelier git show HEAD --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-git",
+    "json": true,
+    "inputs": "SHA",
+    "outputs": {
+      "resource": "git",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier git show --help"
+  },
+  {
+    "path": "git remotes",
+    "args": "",
+    "summary": "List Git remote names",
+    "example": "atelier git remotes --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-git",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "git",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier git remotes --help"
+  },
+  {
+    "path": "git stash",
+    "args": "push|pop",
+    "summary": "Stash changes or apply and remove the latest stash",
+    "example": "atelier git stash push --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-git",
+    "json": true,
+    "inputs": "push|pop",
+    "outputs": {
+      "resource": "git",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier git stash --help"
+  },
+  {
+    "path": "git conflicts",
+    "args": "",
+    "summary": "List files with unresolved merge conflicts",
+    "example": "atelier git conflicts --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-git",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "git",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier git conflicts --help"
+  },
+  {
+    "path": "git resolve",
+    "args": "PATH... --side ours|theirs",
+    "summary": "Resolve conflicts by selecting one side",
+    "example": "atelier git resolve PATH --side ours --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-git",
+    "json": true,
+    "inputs": "PATH... --side ours|theirs",
+    "outputs": {
+      "resource": "git",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier git resolve --help"
+  },
+  {
+    "path": "git sync",
+    "args": "fetch|pull|push [--set-upstream]",
+    "summary": "Fetch, pull or push Git changes",
+    "example": "atelier git sync fetch --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-git",
+    "json": true,
+    "inputs": "fetch|pull|push [--set-upstream]",
+    "outputs": {
+      "resource": "git",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier git sync --help"
+  },
+  {
+    "path": "terminal list",
+    "args": "",
+    "summary": "List terminal sessions in the current project",
+    "example": "atelier terminal list --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-terminal",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "terminal",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier terminal list --help"
+  },
+  {
+    "path": "terminal open",
+    "args": "[--shell PATH] [--cwd DIRECTORY]",
+    "summary": "Start a shell in the workspace",
+    "example": "atelier terminal open --cwd . --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-terminal",
+    "json": true,
+    "inputs": "[--shell PATH] [--cwd DIRECTORY]",
+    "outputs": {
+      "resource": "terminal",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier terminal open --help"
+  },
+  {
+    "path": "terminal attach",
+    "args": "ID",
+    "summary": "Read a terminal's current output and session details",
+    "example": "atelier terminal attach ID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-terminal",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "terminal",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier terminal attach --help"
+  },
+  {
+    "path": "terminal send",
+    "args": "ID --text TEXT",
+    "summary": "Send text to a running shell",
+    "example": "atelier terminal send ID --text \"pwd\" --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-terminal",
+    "json": true,
+    "inputs": "ID --text TEXT",
+    "outputs": {
+      "resource": "terminal",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier terminal send --help"
+  },
+  {
+    "path": "terminal read",
+    "args": "ID [--wait SECONDS]",
+    "summary": "Read terminal output after an optional delay",
+    "example": "atelier terminal read ID --wait 1 --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-terminal",
+    "json": true,
+    "inputs": "ID [--wait SECONDS]",
+    "outputs": {
+      "resource": "terminal",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier terminal read --help"
+  },
+  {
+    "path": "terminal history",
+    "args": "ID [--wait SECONDS]",
+    "summary": "Read a terminal's buffered output",
+    "example": "atelier terminal history ID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-terminal",
+    "json": true,
+    "inputs": "ID [--wait SECONDS]",
+    "outputs": {
+      "resource": "terminal",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier terminal history --help"
+  },
+  {
+    "path": "terminal close",
+    "args": "ID",
+    "summary": "Close a terminal session",
+    "example": "atelier terminal close ID --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-terminal",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "terminal",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier terminal close --help"
+  },
+  {
+    "path": "usage show",
+    "args": "[--provider PROVIDER] [--account ID]",
+    "summary": "Show an account's current usage and limits",
+    "example": "atelier usage show --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "[--provider PROVIDER] [--account ID]",
+    "outputs": {
+      "resource": "usage",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier usage show --help"
+  },
+  {
+    "path": "usage windows",
+    "args": "[--provider PROVIDER] [--account ID]",
+    "summary": "Read usage windows and reset times",
+    "example": "atelier usage windows --provider PROVIDER --account ID --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "[--provider PROVIDER] [--account ID]",
+    "outputs": {
+      "resource": "usage",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier usage windows --help"
+  },
+  {
+    "path": "usage history",
+    "args": "",
+    "summary": "Read recorded spending and usage",
+    "example": "atelier usage history --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "usage",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier usage history --help"
+  },
+  {
+    "path": "usage reset",
+    "args": "RESET_ID --attempt ATTEMPT_ID [--provider PROVIDER] [--account ID]",
+    "summary": "Request an account usage reset with a unique attempt ID",
+    "example": "atelier usage reset RESET_ID --attempt ATTEMPT_ID --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "RESET_ID --attempt ATTEMPT_ID [--provider PROVIDER] [--account ID]",
+    "outputs": {
+      "resource": "usage",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier usage reset --help"
+  },
+  {
+    "path": "usage cost",
+    "args": "",
+    "summary": "Show spending across chats",
+    "example": "atelier usage cost --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "usage",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier usage cost --help"
+  },
+  {
+    "path": "usage tokens",
+    "args": "[--chat ID]",
+    "summary": "Read a chat's token usage",
+    "example": "atelier usage tokens --chat self --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "[--chat ID]",
+    "outputs": {
+      "resource": "usage",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier usage tokens --help"
+  },
+  {
+    "path": "usage context",
+    "args": "[--chat ID]",
+    "summary": "Inspect context usage for a chat",
+    "example": "atelier usage context --chat self --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "[--chat ID]",
+    "outputs": {
+      "resource": "usage",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier usage context --help"
+  },
+  {
+    "path": "usage breakdown",
+    "args": "[--provider PROVIDER] [--account ID]",
+    "summary": "Show a detailed usage breakdown when available",
+    "example": "atelier usage breakdown --provider PROVIDER --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-accounts",
+    "json": true,
+    "inputs": "[--provider PROVIDER] [--account ID]",
+    "outputs": {
+      "resource": "usage",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier usage breakdown --help"
+  },
+  {
+    "path": "storage usage",
+    "args": "",
+    "summary": "Show disk usage by category",
+    "example": "atelier storage usage --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "storage",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier storage usage --help"
+  },
+  {
+    "path": "storage largest",
+    "args": "[--limit N]",
+    "summary": "List the chats using the most disk space",
+    "example": "atelier storage largest --limit 10 --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "[--limit N]",
+    "outputs": {
+      "resource": "storage",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier storage largest --help"
+  },
+  {
+    "path": "storage rules",
+    "args": "[--input FILE | --data JSON]",
+    "summary": "Read storage cleanup rules or replace them with JSON",
+    "example": "atelier storage rules --input rules.json --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "[--input FILE | --data JSON]",
+    "outputs": {
+      "resource": "storage",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier storage rules --help"
+  },
+  {
+    "path": "storage preview",
+    "args": "[--input FILE | --data JSON]",
+    "summary": "Preview storage cleanup using saved or supplied rules",
+    "example": "atelier storage preview --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "[--input FILE | --data JSON]",
+    "outputs": {
+      "resource": "storage",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier storage preview --help"
+  },
+  {
+    "path": "storage cleanup",
+    "args": "",
+    "summary": "Run the saved storage cleanup rules",
+    "example": "atelier storage cleanup --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "storage",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier storage cleanup --help"
+  },
+  {
+    "path": "storage archives",
+    "args": "",
+    "summary": "List archived chats and their storage usage",
+    "example": "atelier storage archives --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "storage",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier storage archives --help"
+  },
+  {
+    "path": "storage restore",
+    "args": "ID",
+    "summary": "Restore an archived chat",
+    "example": "atelier storage restore ID --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "storage",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier storage restore --help"
+  },
+  {
+    "path": "storage delete",
+    "args": "ID",
+    "summary": "Delete an archived chat permanently",
+    "example": "atelier storage delete ID --json",
+    "effect": "delete",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "ID",
+    "outputs": {
+      "resource": "storage",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier storage delete --help"
+  },
+  {
+    "path": "storage unused",
+    "args": "",
+    "summary": "Delete unused storage files",
+    "example": "atelier storage unused --json",
+    "effect": "delete",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "storage",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier storage unused --help"
+  },
+  {
+    "path": "storage compact",
+    "args": "",
+    "summary": "Compact the storage database",
+    "example": "atelier storage compact --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "storage",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier storage compact --help"
+  },
+  {
+    "path": "memory usage",
+    "args": "",
+    "summary": "Show memory usage by process",
+    "example": "atelier memory usage --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "memory",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier memory usage --help"
+  },
+  {
+    "path": "memory processes",
+    "args": "",
+    "summary": "List processes contributing to memory usage",
+    "example": "atelier memory processes --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "memory",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier memory processes --help"
+  },
+  {
+    "path": "memory terminate",
+    "args": "PID --start-time TIME [--chat ID]",
+    "summary": "Stop a chat subprocess after verifying its start time",
+    "example": "atelier memory terminate PID --start-time TIME --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "PID --start-time TIME [--chat ID]",
+    "outputs": {
+      "resource": "memory",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier memory terminate --help"
+  },
+  {
+    "path": "system health",
+    "args": "",
+    "summary": "Check the workbench server's health",
+    "example": "atelier system health --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "system",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier system health --help"
+  },
+  {
+    "path": "system logs",
+    "args": "",
+    "summary": "Read recent Atelier events",
+    "example": "atelier system logs --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "system",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier system logs --help"
+  },
+  {
+    "path": "system version",
+    "args": "",
+    "summary": "Show the running Atelier version",
+    "example": "atelier system version --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "system",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier system version --help"
+  },
+  {
+    "path": "system dependencies",
+    "args": "",
+    "summary": "Inspect installed dependencies and available executables",
+    "example": "atelier system dependencies --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "system",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier system dependencies --help"
+  },
+  {
+    "path": "system paths",
+    "args": "",
+    "summary": "Show the executable, data directory and workspace paths",
+    "example": "atelier system paths --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "system",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier system paths --help"
+  },
+  {
+    "path": "system diagnose",
+    "args": "",
+    "summary": "Check server health and dependency status",
+    "example": "atelier system diagnose --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "system",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier system diagnose --help"
+  },
+  {
+    "path": "update check",
+    "args": "",
+    "summary": "Check for an Atelier update",
+    "example": "atelier update check --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "update",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier update check --help"
+  },
+  {
+    "path": "update install",
+    "args": "",
+    "summary": "Start installing the available Atelier update",
+    "example": "atelier update install --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "update",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier update install --help"
+  },
+  {
+    "path": "update skip",
+    "args": "VERSION",
+    "summary": "Skip notifications for one Atelier version",
+    "example": "atelier update skip VERSION --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "VERSION",
+    "outputs": {
+      "resource": "update",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier update skip --help"
+  },
+  {
+    "path": "update providers",
+    "args": "",
+    "summary": "Check installed provider versions and available updates",
+    "example": "atelier update providers --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "update",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier update providers --help"
+  },
+  {
+    "path": "remote configure",
+    "args": "(--input FILE | --data JSON)",
+    "summary": "Update remote access settings from JSON",
+    "example": "atelier remote configure --input remote.json --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "(--input FILE | --data JSON)",
+    "outputs": {
+      "resource": "remote",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier remote configure --help"
+  },
+  {
+    "path": "remote diagnose",
+    "args": "",
+    "summary": "Inspect the remote access configuration and connection status",
+    "example": "atelier remote diagnose --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-system",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "remote",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "system.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier remote diagnose --help"
+  },
+  {
+    "path": "sift enable",
+    "args": "",
+    "summary": "Enable Sift",
+    "example": "atelier sift enable --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "sift",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift enable --help"
+  },
+  {
+    "path": "sift disable",
+    "args": "",
+    "summary": "Disable Sift",
+    "example": "atelier sift disable --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "sift",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift disable --help"
+  },
+  {
+    "path": "sift delete",
+    "args": "",
+    "summary": "Delete stored Sift data",
+    "example": "atelier sift delete --json",
+    "effect": "delete",
+    "audience": "agent",
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "sift",
+      "effect": "delete",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift delete --help"
+  },
+  {
+    "path": "sift status",
+    "args": "",
+    "summary": "Show Sift's current status",
+    "example": "atelier sift status --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "sift",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift status --help"
+  },
+  {
+    "path": "sift retry",
+    "args": "",
+    "summary": "Retry starting Sift after a failure",
+    "example": "atelier sift retry --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "sift",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift retry --help"
+  },
+  {
+    "path": "sift search",
+    "args": "[--input FILE | --data JSON]",
+    "summary": "Run a Sift topic search",
+    "example": "atelier sift search --input search.json --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "[--input FILE | --data JSON]",
+    "outputs": {
+      "resource": "sift",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift search --help"
+  },
+  {
+    "path": "sift accounts",
+    "args": "",
+    "summary": "List accounts connected to Sift",
+    "example": "atelier sift accounts --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "sift",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift accounts --help"
+  },
+  {
+    "path": "sift creators",
+    "args": "",
+    "summary": "List tracked video creators",
+    "example": "atelier sift creators --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "sift",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift creators --help"
+  },
+  {
+    "path": "sift criteria",
+    "args": "[--input FILE | --data JSON]",
+    "summary": "Read scoring criteria or add a criterion from JSON",
+    "example": "atelier sift criteria --input criterion.json --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "[--input FILE | --data JSON]",
+    "outputs": {
+      "resource": "sift",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift criteria --help"
+  },
+  {
+    "path": "sift notifications",
+    "args": "",
+    "summary": "List Sift notifications",
+    "example": "atelier sift notifications --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "sift",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift notifications --help"
+  },
+  {
+    "path": "sift import",
+    "args": "(--input FILE | --data JSON)",
+    "summary": "Import videos into Sift",
+    "example": "atelier sift import --input videos.json --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "(--input FILE | --data JSON)",
+    "outputs": {
+      "resource": "sift",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift import --help"
+  },
+  {
+    "path": "sift progress",
+    "args": "",
+    "summary": "Inspect current Sift processing progress",
+    "example": "atelier sift progress --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "sift",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift progress --help"
+  },
+  {
+    "path": "sift queue",
+    "args": "",
+    "summary": "Show the current Sift queue status",
+    "example": "atelier sift queue --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "sift",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift queue --help"
+  },
+  {
+    "path": "sift playback",
+    "args": "VIDEO [--input FILE | --data JSON]",
+    "summary": "Read video details or update the saved playback position",
+    "example": "atelier sift playback VIDEO --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "VIDEO [--input FILE | --data JSON]",
+    "outputs": {
+      "resource": "sift",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift playback --help"
+  },
+  {
+    "path": "sift segments",
+    "args": "VIDEO",
+    "summary": "List video segments",
+    "example": "atelier sift segments VIDEO --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "VIDEO",
+    "outputs": {
+      "resource": "sift",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift segments --help"
+  },
+  {
+    "path": "sift translate",
+    "args": "VIDEO [--input FILE | --data JSON]",
+    "summary": "Request a new translation for a video",
+    "example": "atelier sift translate VIDEO --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "VIDEO [--input FILE | --data JSON]",
+    "outputs": {
+      "resource": "sift",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift translate --help"
+  },
+  {
+    "path": "sift chat",
+    "args": "VIDEO [--input FILE | --data JSON]",
+    "summary": "List video chats or start one from JSON",
+    "example": "atelier sift chat VIDEO --json",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-sift",
+    "json": true,
+    "inputs": "VIDEO [--input FILE | --data JSON]",
+    "outputs": {
+      "resource": "sift",
+      "effect": "run",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier sift chat --help"
+  },
+  {
+    "path": "device list",
+    "args": "",
+    "summary": "List devices that have synchronized with Atelier",
+    "example": "atelier device list --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-devices",
+    "json": true,
+    "inputs": "",
+    "outputs": {
+      "resource": "device",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier device list --help"
+  },
+  {
+    "path": "device show",
+    "args": "DEVICE",
+    "summary": "Inspect a device's last reported state",
+    "example": "atelier device show DEVICE --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-devices",
+    "json": true,
+    "inputs": "DEVICE",
+    "outputs": {
+      "resource": "device",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier device show --help"
+  },
+  {
+    "path": "device windows",
+    "args": "DEVICE",
+    "summary": "List browser windows and connection status",
+    "example": "atelier device windows DEVICE --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-devices",
+    "json": true,
+    "inputs": "DEVICE",
+    "outputs": {
+      "resource": "device",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier device windows --help"
+  },
+  {
+    "path": "device open",
+    "args": "DEVICE [--window ID] (--chat ID | --file PATH | --message ID [--chat-id CHAT] | --settings KEY)",
+    "summary": "Queue navigation on a device and return the request ID",
+    "example": "atelier device open DEVICE --settings appearance.theme --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-devices",
+    "json": true,
+    "inputs": "DEVICE [--window ID] (--chat ID | --file PATH | --message ID [--chat-id CHAT] | --settings KEY)",
+    "outputs": {
+      "resource": "device",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier device open --help"
+  },
+  {
+    "path": "device preferences",
+    "args": "DEVICE",
+    "summary": "Read synchronized device preferences",
+    "example": "atelier device preferences DEVICE --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-devices",
+    "json": true,
+    "inputs": "DEVICE",
+    "outputs": {
+      "resource": "device",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier device preferences --help"
+  },
+  {
+    "path": "device sync",
+    "args": "DEVICE",
+    "summary": "Inspect the latest synchronization state for a device",
+    "example": "atelier device sync DEVICE --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-devices",
+    "json": true,
+    "inputs": "DEVICE",
+    "outputs": {
+      "resource": "device",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier device sync --help"
+  },
+  {
+    "path": "device pending",
+    "args": "DEVICE",
+    "summary": "List device actions awaiting acknowledgement",
+    "example": "atelier device pending DEVICE --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-devices",
+    "json": true,
+    "inputs": "DEVICE",
+    "outputs": {
+      "resource": "device",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier device pending --help"
+  },
+  {
+    "path": "device acknowledgements",
+    "args": "DEVICE",
+    "summary": "Show which device actions were applied or failed",
+    "example": "atelier device acknowledgements DEVICE --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-devices",
+    "json": true,
+    "inputs": "DEVICE",
+    "outputs": {
+      "resource": "device",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier device acknowledgements --help"
+  },
+  {
+    "path": "device notifications",
+    "args": "DEVICE",
+    "summary": "Read a device's notification status",
+    "example": "atelier device notifications DEVICE --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-devices",
+    "json": true,
+    "inputs": "DEVICE",
+    "outputs": {
+      "resource": "device",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier device notifications --help"
+  },
+  {
+    "path": "device drafts",
+    "args": "DEVICE",
+    "summary": "Check access to private drafts on a device",
+    "example": "atelier device drafts DEVICE --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-devices",
+    "json": true,
+    "inputs": "DEVICE",
+    "outputs": {
+      "resource": "device",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "device.drafts"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier device drafts --help"
+  },
+  {
+    "path": "device controls",
+    "args": "DEVICE [--window ID]",
+    "summary": "Inspect controls and their enabled state in a browser window",
+    "example": "atelier device controls DEVICE --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-devices",
+    "json": true,
+    "inputs": "DEVICE [--window ID]",
+    "outputs": {
+      "resource": "device",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier device controls --help"
+  },
+  {
+    "path": "device screen",
+    "args": "DEVICE [--window ID]",
+    "summary": "Show the current screen, selection and open files",
+    "example": "atelier device screen DEVICE --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-devices",
+    "json": true,
+    "inputs": "DEVICE [--window ID]",
+    "outputs": {
+      "resource": "device",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "chat.manage"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier device screen --help"
   }
 ] as const;
 

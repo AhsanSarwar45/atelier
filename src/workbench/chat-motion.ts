@@ -3,6 +3,7 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 
 import { motionAllowed as canAnimate } from '@/lib/interaction-motion';
+import type { Media } from '@/lib/media-motion';
 
 import styles from './chat-motion.module.css';
 
@@ -15,7 +16,7 @@ type Effect = Arrival | 'pasted' | 'picked';
 function createMotion() {
   const pending = new Map<string, { expiry: number; effect: Effect }>();
   return {
-    thumbnail: { current: null as HTMLImageElement | null },
+    thumbnail: { current: null as Media | null },
     expect(kind: Arrival, id: string, effect: Effect = kind) {
       if (!canAnimate()) return;
       const now = performance.now();

@@ -220,8 +220,9 @@ export interface RepositoryServer {
 export interface ChatConnector {
   /** The connector, or null for a server that is not Atelier's. */
   id: string | null;
-  /** That server's id, and whether a file of the repository defines it. */
+  /** That server's id, the place that defines it, and whether that is a file of the repository. */
   server: string | null;
+  source: string | null;
   repository: boolean;
   name: string;
   /** What the chat's agent calls it. */

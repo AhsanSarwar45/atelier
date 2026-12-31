@@ -26,6 +26,7 @@ use std::{convert::Infallible, pin::Pin, sync::Arc, time::Duration};
 use tokio::sync::broadcast;
 
 mod ai_search;
+pub(crate) mod agent;
 mod connectors;
 mod grids;
 mod provider_watch;
@@ -54,6 +55,7 @@ pub type EventStream = Pin<Box<dyn Stream<Item = Result<SseEvent, Infallible>> +
 
 #[derive(Clone)]
 pub struct WorkbenchState {
+    pub(crate) shells: crate::terminal::register::Shells,
     registry: Arc<WorkbenchRegistry>,
     hold_memory: Arc<tokio::sync::Mutex<HoldMemory>>,
     usage: Readings,
@@ -154,6 +156,7 @@ impl WorkbenchState {
     pub fn new(registry: WorkbenchRegistry) -> Self {
         let (watch_polls, _) = broadcast::channel(16);
         let state = Self {
+            shells: Arc::default(),
             registry: Arc::new(registry),
             hold_memory: Arc::new(tokio::sync::Mutex::new(HoldMemory::default())),
             usage: Readings::default(),
@@ -178,6 +181,7 @@ impl WorkbenchState {
         };
         workers::watch(state.clone());
         workflow_runs::follow_turns(state.clone());
+        agent::observe(state.clone());
         watchers::start(state.clone());
         state.follow_logins();
         state.follow_balances();
@@ -908,6 +912,7 @@ pub fn router(state: WorkbenchState) -> Router {
         .route("/present", post(present))
         .route("/screen-check", post(screen_check))
         .route("/command", post(command))
+        .route("/agent", post(agent::handle).layer(axum::middleware::from_fn(crate::local_host::require_local_host)))
         .route("/attachment", post(attachment))
         .route("/tasks", get(tasks::list))
         .route("/tasks/:project/:number", get(tasks::detail))

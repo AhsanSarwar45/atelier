@@ -7,12 +7,12 @@ use serde_json::{json, Map, Value};
 
 use crate::connectors::agent;
 
-use super::app_cli::{account, command, flag, positional, provider, this_project};
+use super::app_cli::{account, command, flag, input, positional, provider, this_project};
 use super::{controls, memory::CHAT_ENV};
 
 type Params = Map<String, Value>;
 
-const VALUED: [&str; 2] = ["--provider", "--account"];
+const VALUED: [&str; 5] = ["--provider", "--account", "--project", "--input", "--data"];
 /// Plugins `atelier plugin find` prints at a time.
 const FOUND: usize = 15;
 
@@ -26,14 +26,26 @@ fn this_chat() -> Option<String> {
 
 /// What a command is about: the chat it runs in, or the account it names.
 async fn place(rest: &[String]) -> Result<Params, String> {
-    let named = VALUED.iter().any(|name| flag(rest, name).is_some());
+    let named = ["--provider", "--account", "--project"].iter().any(|name| flag(rest, name).is_some());
     if let (false, Some(chat)) = (named, this_chat()) {
         return Ok(object(json!({"sessionId": chat})));
     }
+    let mut at = account_of(rest).await?;
+    at.insert("projectId".into(), project_of(rest).await.unwrap_or(Value::Null));
+    Ok(at)
+}
+
+async fn account_of(rest: &[String]) -> Result<Params, String> {
     let cli = provider(rest).await?;
-    let account = account(rest, cli).await?;
-    let project = this_project().await.map_or(Value::Null, |(project, _)| project["id"].clone());
-    Ok(object(json!({"provider": cli.about().id, "profileId": account, "projectId": project})))
+    Ok(object(json!({"provider": cli.about().id, "profileId": account(rest, cli).await?})))
+}
+
+/// The project a command names, or the one it runs in.
+async fn project_of(rest: &[String]) -> Result<Value, String> {
+    match flag(rest, "--project") {
+        Some(id) => Ok(json!(id)),
+        None => Ok(this_project().await?.0["id"].clone()),
+    }
 }
 
 async fn ask(kind: &str, mut about: Params, name: &str, value: &str) -> Result<Value, String> {
@@ -89,19 +101,109 @@ pub(super) async fn hand_over(control: &str, params: &Params) -> Result<String, 
 
 // ── connectors and MCP servers ──────────────────────────────────────────
 
-/// `atelier connector list|show`.
+/// `atelier connector …`. Taking a connector away is a command's to do. What
+/// gives one, signs in or runs a program is the user's: those show the control.
 pub async fn connector(rest: &[String]) -> Result<i32, String> {
-    match rest.first().map(String::as_str) {
-        Some("list") => list(&rest[1..]).await,
-        // The command of a server has flags of its own.
-        Some("show") if rest.len() > 1 => {
-            let found = ask("connectors.find", place(&[]).await?, "name", &rest[1..].join(" ")).await?;
-            print!("{}", hand_over(found["control"].as_str().unwrap_or_default(), &object(found["params"].clone())).await?);
-            Ok(0)
-        }
-        Some("show") => Err("usage: atelier connector show NAME|ADDRESS|COMMAND".into()),
-        _ => Err(crate::commands::area_help("connector")),
+    let Some((action, rest)) = rest.split_first() else { return Err(crate::commands::area_help("connector")) };
+    if action == "list" {
+        return list(rest).await;
     }
+    // The command of a server has flags of its own, except for this one.
+    let said = rest.strip_suffix(&["--json".to_string()][..]).unwrap_or(rest);
+    let words = positional(said, &VALUED);
+    let usage = || crate::commands::matched(&["connector".to_string(), action.clone()]).map_or_else(|| crate::commands::area_help("connector"), crate::commands::help_for);
+    let Some(name) = words.first() else { return Err(usage()) };
+    let shown = match action.as_str() {
+        "show" => show(&said.join(" ")).await?,
+        "login" | "reconnect" | "enable" => show(&words.join(" ")).await?,
+        "add" => show(&json!({name: given(said)?}).to_string()).await?,
+        "logout" | "remove" => {
+            let what = if action == "logout" { "Signing out" } else { "Disconnecting" };
+            let found = ask("connectors.find", place(said).await?, "name", &words.join(" ")).await?;
+            let why = format!("{what} is the user's to do. It is shown in the chat.");
+            controls::handed_over(found["control"].as_str().unwrap_or_default(), &object(found["params"].clone()), &why)?
+        }
+        "tools" => {
+            let detail = ask("connectors.detail", Params::new(), "id", &connected(said, &words).await?.0).await?;
+            serde_json::to_string_pretty(&detail["tools"]).unwrap_or_default() + "\n"
+        }
+        "cancel" => {
+            let (id, title) = connected(said, &words).await?;
+            ask("connectors.sign-in.cancel", Params::new(), "id", &id).await?;
+            format!("The sign-in of {title} is cancelled.\n")
+        }
+        "configure" => configure(connected(said, &words).await?, &given(said)?).await?,
+        "disable" => disable(connected(said, &words).await?, said).await?,
+        _ => return Err(crate::commands::area_help("connector")),
+    };
+    print!("{shown}");
+    Ok(0)
+}
+
+async fn show(said: &str) -> Result<String, String> {
+    let found = ask("connectors.find", place(&[]).await?, "name", said).await?;
+    hand_over(found["control"].as_str().unwrap_or_default(), &object(found["params"].clone())).await
+}
+
+/// The JSON a command is given: `--data JSON`, else a file or standard input.
+fn given(rest: &[String]) -> Result<Value, String> {
+    match flag(rest, "--data") {
+        Some(text) => serde_json::from_str(text).map_err(|error| format!("--data is not valid JSON: {error}")),
+        None => input(rest),
+    }
+}
+
+/// The id and the title of the one connector these words mean.
+async fn connected(rest: &[String], words: &[String]) -> Result<(String, String), String> {
+    let said = words.join(" ");
+    let found = ask("connectors.find", place(rest).await?, "name", &said).await?;
+    let title = found["title"].as_str().unwrap_or(&said);
+    if found["control"] != "connector" {
+        return Err(format!("{title} is a server of the account's or the repository's own, not a connector. See `atelier mcp --help`."));
+    }
+    let listed = command(json!({"type": "connectors.list"})).await?;
+    let called = |one: &Value| match one["label"].as_str() {
+        Some(label) => format!("{} · {label}", one["name"].as_str().unwrap_or_default()),
+        None => one["name"].as_str().unwrap_or_default().to_string(),
+    };
+    let id = &found["params"]["id"];
+    let ones: Vec<&Value> = listed["connectors"].as_array().into_iter().flatten().filter(|one| one["id"] == *id || one["service"] == *id).collect();
+    match ones[..] {
+        [one] => Ok((one["id"].as_str().unwrap_or_default().to_string(), called(one))),
+        [] => Err(format!("{title} is not connected. `atelier connector show {said}` lets the user connect it.")),
+        _ => Err(format!("{said} can be {}. Name one of them.", ones.iter().map(|one| called(one)).collect::<Vec<_>>().join(", "))),
+    }
+}
+
+/// Give a connector another name, or make it read-only.
+async fn configure((id, title): (String, String), given: &Value) -> Result<String, String> {
+    let known = given.as_object().is_some_and(|set| !set.is_empty() && set.keys().all(|key| ["label", "access"].contains(&key.as_str())));
+    if !known || !(given["label"].is_null() || given["label"].is_string()) {
+        return Err(r#"Give {"label": "NAME"}, {"access": "read"} or both."#.into());
+    }
+    if !(given["access"].is_null() || given["access"] == "read") {
+        return Err(format!("Only the user can let {title} change things: `atelier connector show {title}`."));
+    }
+    if let Some(label) = given["label"].as_str() {
+        ask("connectors.rename", object(json!({"id": id})), "label", label).await?;
+    }
+    if given["access"] == "read" {
+        ask("connectors.set-access", object(json!({"id": id})), "access", "read").await?;
+    }
+    Ok(format!("{title} is changed.\n"))
+}
+
+async fn disable((id, title): (String, String), rest: &[String]) -> Result<String, String> {
+    let mut about = account_of(rest).await?;
+    about.insert("id".into(), json!(id));
+    if rest.iter().any(|word| word == "--all-projects") {
+        about.extend(object(json!({"type": "connectors.set-account", "projects": null})));
+        command(Value::Object(about)).await?;
+        return Ok(format!("{title} is off for this account.\n"));
+    }
+    about.extend(object(json!({"type": "connectors.set-project", "projectId": project_of(rest).await?, "on": false})));
+    command(Value::Object(about)).await?;
+    Ok(format!("{title} is off for this account in this project.\n"))
 }
 
 async fn list(rest: &[String]) -> Result<i32, String> {

@@ -1,6 +1,6 @@
 ---
 name: atelier-reference
-description: Detail behind the presenter. Read before writing widget, explainer or artifact JSON.
+description: Widgets, diagrams, media and proof.
 ---
 
 # Atelier reference

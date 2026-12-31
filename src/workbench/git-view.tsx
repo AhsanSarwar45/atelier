@@ -1221,7 +1221,11 @@ export function GitView({
           </Button>
           {/* What is used now and then, kept out of the way: the rail is
               narrow, and a row of buttons for these took a line of it. */}
-          {status !== null && (!clean || stashes > 0 || (hasCommits && !operation)) && (
+          {status === null ? (
+            <Button size="xs" mode="icon" variant="ghost" disabled aria-hidden className="invisible">
+              <MoreHorizontal aria-hidden />
+            </Button>
+          ) : (!clean || stashes > 0 || (hasCommits && !operation)) && (
             <DropdownMenu>
               <Tooltip label="More actions">
                 <DropdownMenuTrigger asChild>

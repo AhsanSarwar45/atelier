@@ -17,7 +17,7 @@
  */
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 
 export const PHONE_SCREEN = '(max-width: 767px)';
 export const NOT_PHONE_SCREEN = '(min-width: 768px)';
@@ -35,22 +35,17 @@ export function isPhoneScreen(): boolean {
  * handler needs. A layout that a width DECIDES has to change when the width
  * does — a rotated phone still drawing itself by the answer it had on the way
  * in is the same disagreement between the app and its own CSS that this file
- * was written to end (bw-e3dw.9). It starts false so the server and the first
- * client frame draw the same thing.
+ * was written to end (bw-e3dw.9). Hydration uses the server snapshot. A
+ * client-only pane can use the real screen size on its first render.
  */
 export function usePhoneScreen(): boolean {
-  const [phone, setPhone] = useState(false);
+  return useSyncExternalStore(watchPhoneScreen, isPhoneScreen, () => false);
+}
 
-  useEffect(() => {
-    const watched = window.matchMedia?.(PHONE_SCREEN);
-    if (!watched) return;
-    const heard = () => setPhone(watched.matches);
-    heard();
-    watched.addEventListener('change', heard);
-    return () => watched.removeEventListener('change', heard);
-  }, []);
-
-  return phone;
+function watchPhoneScreen(heard: () => void) {
+  const watched = window.matchMedia?.(PHONE_SCREEN);
+  watched?.addEventListener('change', heard);
+  return () => watched?.removeEventListener('change', heard);
 }
 
 function watchHandheldScreen(heard: () => void) {

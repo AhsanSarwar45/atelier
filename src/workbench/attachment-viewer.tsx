@@ -31,6 +31,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { request } from '@/lib/api';
 import { lookOf } from '@/workbench/attachment-look';
+import { useAttachmentMotion } from '@/workbench/attachment-motion';
 import { attachmentSrc } from '@/workbench/attachment-store';
 import { CodeEditor } from '@/workbench/code-editor';
 import { FilePreview, PREVIEWS_NEEDING_TEXT, previewKind } from '@/workbench/file-preview';
@@ -73,7 +74,7 @@ function useWords(src: string, wanted: boolean) {
  * split moves on them, a focused video seeks on them, and the text reader moves
  * its caret on them.
  */
-function Steps({ at, count, onStep }: { at: number; count: number; onStep: (to: number) => void }) {
+function Steps({ at, count, onStep }: { at: number; count: number; onStep: (to: number, pointer?: boolean) => void }) {
   useEffect(() => {
     const step = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -93,12 +94,12 @@ function Steps({ at, count, onStep }: { at: number; count: number; onStep: (to: 
   return (
     <>
       <Button variant="media" mode="icon" aria-label="Previous" data-testid="attachment-viewer-previous"
-        disabled={at === 0} onClick={() => onStep(at - 1)}
+        disabled={at === 0} onClick={(event) => onStep(at - 1, event.detail > 0)}
         className="absolute left-2 top-1/2 z-20 -translate-y-1/2 rounded-full bg-black/50 sm:left-4">
         <ChevronLeft className="size-6" />
       </Button>
       <Button variant="media" mode="icon" aria-label="Next" data-testid="attachment-viewer-next"
-        disabled={at === count - 1} onClick={() => onStep(at + 1)}
+        disabled={at === count - 1} onClick={(event) => onStep(at + 1, event.detail > 0)}
         className="absolute right-2 top-1/2 z-20 -translate-y-1/2 rounded-full bg-black/50 sm:right-4">
         <ChevronRight className="size-6" />
       </Button>
@@ -126,17 +127,26 @@ export function AttachmentViewer({ image, set, onClose, actions }: {
   // written can be replaced while it is open.
   const [at, setAt] = useState(() => (set && !('mode' in image) ? set.indexOf(image) : -1));
   const shown = set?.[at] ?? image;
+  const motion = useAttachmentMotion('mode' in shown ? '' : attachmentSrc(shown));
+  const close = () => {
+    motion.close();
+    onClose();
+  };
   const steps = set && set.length > 1 && at >= 0
-    ? <Steps at={at} count={set.length} onStep={setAt} />
+    ? <Steps at={at} count={set.length} onStep={(to, pointer) => {
+        motion.step(!!pointer);
+        setAt(to);
+      }} />
     : null;
   return (
-    <OneAttachment image={shown} onClose={onClose} actions={'mode' in shown ? undefined : actions?.(shown)}>
+    <OneAttachment motion={motion} image={shown} onClose={close} actions={'mode' in shown ? undefined : actions?.(shown)}>
       {steps}
     </OneAttachment>
   );
 }
 
-function OneAttachment({ image, onClose, actions, children }: {
+function OneAttachment({ image, onClose, actions, children, motion }: {
+  motion: ReturnType<typeof useAttachmentMotion>;
   image: LookableImage;
   onClose: () => void;
   actions?: ReactNode;
@@ -153,11 +163,12 @@ function OneAttachment({ image, onClose, actions, children }: {
 
   // A comparison, and an image, are the image viewer's own: it has the zoom,
   // the pan and the wipe, and none of that is this dialog's business.
-  if (!single || look === 'image') return <ImageViewer image={image} onClose={onClose} actions={actions}>{children}</ImageViewer>;
+  if (!single || look === 'image') return <ImageViewer onOpen={motion.open} image={image} onClose={onClose} actions={actions}>{children}</ImageViewer>;
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
+        ref={motion.videoRef}
         shape="screen"
         still
         hideClose

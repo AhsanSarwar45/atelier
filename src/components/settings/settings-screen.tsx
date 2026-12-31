@@ -21,7 +21,7 @@
  */
 'use client';
 
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, startTransition, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
@@ -61,6 +61,8 @@ export interface SettingsContents {
   find?: string | null;
   /** The address names a page that is not in the menu yet, because the menu is still being read. */
   waiting?: boolean;
+  /** The menu itself is still being read. */
+  loadingSections?: boolean;
   /** The open page fills the body instead of a reading column. */
   wide?: boolean;
   /** Links under the page's heading to the pages that affect the same thing. */
@@ -86,6 +88,7 @@ export function SettingsScreen({
   backSteps,
   wide,
   waiting = false,
+  loadingSections = false,
 }: SettingsContents & {
   title: string;
   /** How many history entries the arrow steps over; see BackLink. */
@@ -111,23 +114,30 @@ export function SettingsScreen({
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const hit = (chosen: SettingsHit) =>
     confirmLeave(() => {
-      search.setQuery('');
-      onHit(chosen);
+      // Keep the results visible until the destination is ready.
+      startTransition(() => {
+        search.setQuery('');
+        onHit(chosen);
+      });
     });
   const search = useSettingsSearch(sections, hit);
   const { searching } = search;
-  useFindSetting(body, searching ? null : find, `${shown} ${tab}`);
   const go = (id: string | null) =>
     confirmLeave(() => {
-      search.setQuery('');
-      onOpen(id);
+      startTransition(() => {
+        search.setQuery('');
+        onOpen(id);
+      });
     });
 
   // The open page's row stays in view, and a page opens at its top.
-  useEffect(() => {
+  useLayoutEffect(() => {
     nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [shown, loadingSections]);
+  useLayoutEffect(() => {
     if (body.current) body.current.scrollTop = 0;
   }, [shown]);
+  useFindSetting(body, searching ? null : find, `${shown} ${tab}`);
 
   const results = <SettingsResults search={search} onHit={hit} />;
 
@@ -172,7 +182,7 @@ export function SettingsScreen({
           aria-label={title}
           data-testid="settings-nav"
           className={cn(
-            'w-full shrink-0 overflow-y-auto border-border/40 pb-[--mini-player] md:w-56 md:border-r',
+            'w-full shrink-0 overflow-y-auto [scrollbar-gutter:stable] border-border/40 pb-[--mini-player] md:w-56 md:border-r',
             phone && page && 'hidden',
           )}
         >
@@ -181,6 +191,8 @@ export function SettingsScreen({
           </div>
           {phone && searching ? (
             <div className="px-3 pb-4">{results}</div>
+          ) : loadingSections ? (
+            <Spinner className="m-4" label="Loading settings" />
           ) : (
             <ul className="pb-3 md:px-2">
               {sections.map((s, i) => (
@@ -216,7 +228,7 @@ export function SettingsScreen({
           ref={body}
           tabIndex={-1}
           data-testid="settings-body"
-          className={cn('min-h-0 min-w-0 flex-1 overflow-y-auto pb-[--mini-player] focus:outline-none', phone && !page && 'hidden')}
+          className={cn('min-h-0 min-w-0 flex-1 overflow-y-auto md:[scrollbar-gutter:stable] pb-[--mini-player] focus:outline-none', phone && !page && 'hidden')}
         >
           {!phone && searching && <div className="mx-auto max-w-3xl p-4 sm:p-6">{results}</div>}
           {/* The one heading a page gets. A phone already names it in the

@@ -127,7 +127,7 @@ pub async fn an_update_finished() {
 /// The version `path` prints. Starting a CLI is slow, so an answer is kept
 /// until its build changes. While an update runs the program may be half
 /// replaced, so the last answer stands.
-async fn installed_version(cli: &'static dyn CliAdapter, releases: &'static dyn Releases, path: &Path, refresh: bool) -> Option<String> {
+pub(crate) async fn installed_version(cli: &'static dyn CliAdapter, releases: &'static dyn Releases, path: &Path, refresh: bool) -> Option<String> {
     let build = crate::workbench::provider_build::of(path).unwrap_or_default();
     let kept = VERSIONS.lock().ok().and_then(|kept| kept.get(cli.about().id).cloned());
     if let Some((from, version)) = kept {

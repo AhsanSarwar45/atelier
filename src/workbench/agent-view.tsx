@@ -189,6 +189,8 @@ function useTranscript({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const historyRef = useRef<HTMLDivElement>(null);
+  const rowsRef = useRef<HTMLDivElement>(null);
+  const prepend = useRef<{ row?: HTMLElement; top: number; height: number } | null>(null);
   const requestGeneration = useRef(0);
   const loadingOlderRef = useRef(false);
   const liveRef = useRef(live);
@@ -211,6 +213,7 @@ function useTranscript({
   useEffect(() => {
     const generation = requestGeneration.current + 1;
     requestGeneration.current = generation;
+    prepend.current = null;
     openingKeys.current = new Set(liveRef.current.map((item) => `${item.kind}:${item.id}`));
     loadingOlderRef.current = false;
     setHistory(liveRef.current);
@@ -291,18 +294,37 @@ function useTranscript({
     };
   }, [ended, reading, revision, sentBy, sessionId]);
 
+  // Measure the rows inserted above the existing transcript before paint.
+  // A live reply below the viewport can grow in the same render.
+  useLayoutEffect(() => {
+    if (loadingOlder) return;
+    const previous = prepend.current;
+    prepend.current = null;
+    const pane = historyRef.current;
+    if (pane && previous) {
+      pane.scrollTop += previous.row?.offsetParent === pane
+        ? previous.row.offsetTop - previous.top
+        : pane.scrollHeight - previous.height;
+    }
+    loadingOlderRef.current = false;
+  }, [history, loadingOlder]);
+
   const loadOlder = useCallback(async (): Promise<void> => {
     if (loadingOlderRef.current || !hasOlder || cursor === null) return;
     loadingOlderRef.current = true;
     const generation = requestGeneration.current;
     setLoadingOlder(true);
     setHistoryError(null);
-    const pane = historyRef.current;
-    const previousHeight = pane?.scrollHeight ?? 0;
-    const previousTop = pane?.scrollTop ?? 0;
     try {
       const page = await historyPage(sessionId, sentBy, cursor);
       if (requestGeneration.current !== generation) return;
+      const pane = historyRef.current;
+      if (pane) {
+        const row = Array.from(rowsRef.current?.children ?? []).find(
+          (node): node is HTMLElement => node instanceof HTMLElement && node.offsetParent === pane,
+        );
+        prepend.current = { row, top: row?.offsetTop ?? 0, height: pane.scrollHeight };
+      }
       const olderItems = page.items;
       setHistory((current) => {
         const known = new Set(current.map((item) => `${item.kind}:${item.id}`));
@@ -310,34 +332,17 @@ function useTranscript({
       });
       setCursor(page.cursor);
       setHasOlder(page.hasOlder && page.cursor !== cursor);
-      const restore = (): void => {
-        if (pane) pane.scrollTop = previousTop + pane.scrollHeight - previousHeight;
-      };
-      // Keep the in-flight latch through the measured prepend correction.
-      // Releasing it before this frame lets the browser's correction scroll
-      // synchronously enter `onScroll` at zero and request the next page from
-      // the same human gesture.
-      if (typeof requestAnimationFrame === 'function') {
-        await new Promise<void>((resolve) => {
-          requestAnimationFrame(() => {
-            restore();
-            resolve();
-          });
-        });
-      } else {
-        restore();
-      }
     } catch (error) {
       if (requestGeneration.current === generation) {
+        loadingOlderRef.current = false;
         setHistoryError(error instanceof Error ? error.message : String(error));
       }
     } finally {
-      loadingOlderRef.current = false;
       if (requestGeneration.current === generation) setLoadingOlder(false);
     }
   }, [cursor, hasOlder, sentBy, sessionId]);
 
-  return { said, historyRef, historyReady, historyError, hasOlder, loadingOlder, loadOlder };
+  return { said, historyRef, rowsRef, historyReady, historyError, hasOlder, loadingOlder, loadOlder };
 }
 
 export interface AgentViewProps {
@@ -366,7 +371,7 @@ export function AgentView({ row: opened, items, sessionId, controls, provider, m
   // no older pages are fetched, and no box invites the user to talk to a
   // shell (command-run.ts).
   const isShell = row.kind === 'command';
-  const { said, historyRef, historyReady, historyError, hasOlder, loadingOlder, loadOlder } = useTranscript({
+  const { said, historyRef, rowsRef, historyReady, historyError, hasOlder, loadingOlder, loadOlder } = useTranscript({
     reading: !isShell && !listing,
     items,
     sentBy: row.toolCallId ?? row.id,
@@ -541,23 +546,25 @@ export function AgentView({ row: opened, items, sessionId, controls, provider, m
         ) : (
           <div
             ref={historyRef}
-            className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 [overflow-anchor:none]"
+            className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 [overflow-anchor:none]"
             data-testid="agent-view-said"
             data-can-load-older={hasOlder}
             onScroll={(event) => {
               if (event.currentTarget.scrollTop <= 32) void loadOlder();
             }}
           >
-            {loadingOlder && <div className="text-center text-[11px] text-muted-foreground" data-testid="agent-view-older-loading">Loading older messages…</div>}
-            {historyError && <div className="text-center text-[11px] text-red-500" data-testid="agent-view-history-error">{historyError}</div>}
+            {loadingOlder && <div role="status" className="absolute inset-x-0 top-0 text-center text-[11px] text-muted-foreground" data-testid="agent-view-older-loading">Loading older messages…</div>}
+            {historyError && <div role="alert" className="absolute inset-x-0 top-0 text-center text-[11px] text-red-500" data-testid="agent-view-history-error">{historyError}</div>}
             {agent && historyReady && !historyError && said.length === 0 && (
               <p className="text-center text-xs text-muted-foreground">No messages yet</p>
             )}
             <InSubagentPane.Provider value={true}>
               <ImageMenuArea>
-                {said.map((item) => (
-                  <TranscriptRow key={item.id} item={item} sessionId={sessionId} mentions={mentions} onLook={() => {}} />
-                ))}
+                <div ref={rowsRef} className="contents">
+                  {said.map((item) => (
+                    <TranscriptRow key={item.id} item={item} sessionId={sessionId} mentions={mentions} onLook={() => {}} />
+                  ))}
+                </div>
               </ImageMenuArea>
             </InSubagentPane.Provider>
           </div>

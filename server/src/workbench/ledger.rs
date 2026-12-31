@@ -609,7 +609,7 @@ fn files_of(entry: &Value) -> Vec<String> {
 
 // --- Topics and attachments --------------------------------------------------
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct Topic {
     pub project: String,
     pub slug: String,

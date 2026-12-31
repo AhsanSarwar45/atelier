@@ -1,6 +1,6 @@
 ---
 name: atelier-workflows
-description: Read before listing, reading, editing, starting or stopping workflows, or when a workflow run's chat reports its stage.
+description: Definitions, triggers, runs and stage reports.
 ---
 
 # Atelier workflows

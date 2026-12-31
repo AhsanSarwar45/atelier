@@ -765,3 +765,46 @@
     left: 33%;
   }
 }
+
+/* Keep a busy control the same size. Replace a leading icon in its slot.
+   Text-only buttons keep the label's metrics and accessible name. */
+[data-slot="button"] > .button-spinner + svg {
+  display: none;
+}
+[data-slot="button"]:has(> .button-spinner):not(:has(> .button-spinner + svg)) {
+  -webkit-text-fill-color: transparent;
+}
+[data-slot="button"]:not(:has(> .button-spinner + svg)) > .button-spinner {
+  position: absolute;
+}
+[data-slot="button"]:not(:has(> .button-spinner + svg)) > .button-spinner ~ * {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .collapsible-grid {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 200ms ease-out;
+  }
+  .collapsible-grid:has(> [data-state="open"]) {
+    grid-template-rows: 1fr;
+  }
+  .collapsible-grid > [data-state="closed"]:not([hidden]) {
+    pointer-events: none;
+    animation: collapse-exit 200ms ease-out;
+  }
+  @keyframes collapse-exit {
+    to { opacity: 0; }
+  }
+}
+
+/* Apply the OS preference to portal content and sheet transitions too.
+   Keep the final styles, including transforms used for direct manipulation. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
