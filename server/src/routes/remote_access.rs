@@ -26,7 +26,7 @@
 //! that allowlist admits the names this machine answers to on its own
 //! network, so the phone in the next room still reaches it.
 
-use axum::{extract::State, http::StatusCode, middleware, routing::{get, post}, Json, Router};
+use axum::{extract::State, http::StatusCode, routing::{get, post}, Json, Router};
 use serde::{Deserialize, Serialize};
 
 use crate::reachable::{BIND_HOST_SETTING, PORT_SETTING};
@@ -328,7 +328,6 @@ pub fn remote_access_routes() -> Router<AppState> {
     Router::new()
         .route("/settings/remote", get(read_remote).put(write_remote))
         .route("/settings/remote/restart", post(restart))
-        .layer(middleware::from_fn(crate::local_host::require_local_host))
 }
 
 #[cfg(test)]

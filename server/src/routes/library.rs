@@ -1,7 +1,7 @@
 //! Shared library settings. Uses the same local-origin protection as other
 //! settings; imports are copies and never remove native provider files.
 use crate::workbench::{agent_memory, library, skill_folders, workflows};
-use axum::{extract::{Query, State}, http::StatusCode, middleware, routing::get, Json, Router};
+use axum::{extract::{Query, State}, http::StatusCode, routing::get, Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -236,7 +236,6 @@ pub fn routes() -> Router<crate::routes::projects::AppState> {
         .route("/settings/library/skill/delete", get(plan_delete_skill).delete(delete_skill))
         .route("/settings/library/memories", get(read_memories).put(write_memory).delete(delete_memory))
         .route("/settings/workflows", get(read_workflows).put(write_workflows))
-        .layer(middleware::from_fn(crate::local_host::require_local_host))
 }
 
 #[cfg(test)]

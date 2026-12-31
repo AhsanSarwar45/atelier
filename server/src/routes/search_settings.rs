@@ -9,7 +9,7 @@
 //! Nothing chosen is a state of its own: the search then runs on the first
 //! agent it can use, on that agent's own default model and effort.
 
-use axum::{extract::State, http::StatusCode, middleware, routing::get, Json, Router};
+use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
 use serde::{Deserialize, Serialize};
 
 use crate::provider_cli::{self, ProviderId};
@@ -122,9 +122,7 @@ fn unreadable(what: &str, why: impl std::fmt::Display) -> Refusal {
 
 /// The routes, behind the guard the settings next door wear.
 pub fn search_settings_routes() -> Router<AppState> {
-    Router::new()
-        .route("/settings/search", get(read).put(write))
-        .layer(middleware::from_fn(crate::local_host::require_local_host))
+    Router::new().route("/settings/search", get(read).put(write))
 }
 
 #[cfg(test)]

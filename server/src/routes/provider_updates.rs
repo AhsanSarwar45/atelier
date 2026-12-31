@@ -5,7 +5,6 @@
 use axum::{
     extract::{Path, Query, State},
     http::{header, StatusCode},
-    middleware,
     response::IntoResponse,
     routing::{any, get, post, put},
     Json, Router,
@@ -103,5 +102,4 @@ pub fn provider_update_routes() -> Router<AppState> {
         .route("/providers/:provider/update/skip", put(skip))
         .route("/providers/:provider/settings-schema", get(settings_schema))
         .route("/providers/:provider/:page", any(no_such_page))
-        .layer(middleware::from_fn(crate::local_host::require_local_host))
 }

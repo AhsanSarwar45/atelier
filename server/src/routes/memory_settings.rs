@@ -8,7 +8,7 @@
 //! Unset by default. While nothing is stored here, no chat is ever stopped for
 //! its size; the watcher in `workbench::memory_limit` simply does nothing.
 
-use axum::{extract::State, http::StatusCode, middleware, routing::get, Json, Router};
+use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
 use serde::{Deserialize, Serialize};
 
 use crate::routes::projects::AppState;
@@ -103,9 +103,7 @@ fn unreadable(what: &str, why: impl std::fmt::Display) -> Refusal {
 
 /// The routes, behind the guard the settings next door wear.
 pub fn memory_settings_routes() -> Router<AppState> {
-    Router::new()
-        .route("/settings/memory", get(read).put(write))
-        .layer(middleware::from_fn(crate::local_host::require_local_host))
+    Router::new().route("/settings/memory", get(read).put(write))
 }
 
 #[cfg(test)]

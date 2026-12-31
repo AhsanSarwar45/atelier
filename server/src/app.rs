@@ -17,7 +17,7 @@ use std::env;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 use tracing::{info, Level};
 use tracing_subscriber::FmtSubscriber;
 
@@ -189,6 +189,27 @@ pub fn run(work: impl Future<Output = ()>) {
         .block_on(work);
 }
 
+/// CORS policy aligned with [`crate::local_host::origin_is_local`].
+///
+/// Permits local development origins (such as Next.js dev server), LAN `.local`
+/// and private-network origins, and this machine's own tailnet name, while
+/// withholding `Access-Control-Allow-Origin` from foreign web origins.
+pub(crate) fn cors_layer() -> CorsLayer {
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::predicate(|origin, _| {
+            origin
+                .to_str()
+                .is_ok_and(crate::local_host::origin_is_local)
+        }))
+        .allow_methods(Any)
+        .allow_headers(Any)
+}
+
+/// Applies the default-on local-host and origin guard to an API router.
+pub(crate) fn guard_api(api: Router) -> Router {
+    api.layer(middleware::from_fn(crate::local_host::require_local_host))
+}
+
 /// Bring the whole product up.
 ///
 /// The server, screens, chat storage and provider protocols in one process.
@@ -309,11 +330,8 @@ pub async fn serve(screens: Screens, open_browser: bool) {
     // and runs on the one maintenance thread, started below (`maintenance`).
     let mut maintenance_jobs = vec![handover::learn_the_programs(registered)];
 
-    // Configure CORS for development
-    let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
+    // Configure CORS aligned with this machine's local-host allowlist.
+    let cors = cors_layer();
 
     // Initialize the database
     let database = Arc::new(db::Database::new().expect("Failed to initialize database"));
@@ -503,9 +521,10 @@ pub async fn serve(screens: Screens, open_browser: bool) {
     // left running survives a reload (terminal/register.rs).
     let shells = workbench_state.shells.clone();
 
-    // Build the router
-    let app = Router::new()
-        .route("/api/health", get(routes::health))
+    // Build the router: every `/api` route except `/api/health` is guarded by
+    // `local_host::require_local_host` once at the API boundary so no new route
+    // can silently ship exposed to DNS rebinding or cross-origin requests.
+    let api = Router::new()
         // What each job and thread has read and written through SQLite
         // (io_count.rs).
         .route("/api/devices/sync", axum::routing::post(routes::workbench::agent::devices::sync).with_state(workbench_state.clone()))
@@ -681,7 +700,11 @@ pub async fn serve(screens: Screens, open_browser: bool) {
             terminal::routes::router(shells),
         )
         .route("/api/version/check", get(routes::version::version_check))
-        .route("/api/update", post(routes::version::perform_update))
+        .route("/api/update", post(routes::version::perform_update));
+
+    let app = Router::new()
+        .route("/api/health", get(routes::health))
+        .merge(guard_api(api))
         .fallback(move |req| serve_static(screens, req))
         .layer(middleware::from_fn(said_not_to_keep))
         .layer(Extension(workbench_state))
@@ -823,4 +846,126 @@ async fn asked_to_stop() {
         _ = terminate => {}
     }
     info!("{} is stopping.", identity::DISPLAY);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::Method;
+    use tower::ServiceExt;
+
+    fn guarded_app() -> Router {
+        let api = Router::new()
+            .route("/api/workbench/command", post(|| async { "ok" }))
+            .route("/api/fs/write", axum::routing::put(|| async { "ok" }))
+            .route("/api/git/status", get(|| async { "ok" }))
+            .route("/api/projects", get(|| async { "ok" }))
+            .route("/api/update", post(|| async { "ok" }))
+            .route("/api/live", get(|| async { "ok" }));
+        Router::new()
+            .route("/api/health", get(routes::health))
+            .merge(guard_api(api))
+            .layer(cors_layer())
+    }
+
+    #[tokio::test]
+    async fn api_guard_blocks_foreign_hosts_and_origins_across_api_routes() {
+        let app = guarded_app();
+        for (method, uri) in [
+            (Method::POST, "/api/workbench/command"),
+            (Method::PUT, "/api/fs/write"),
+            (Method::GET, "/api/git/status"),
+            (Method::GET, "/api/projects"),
+            (Method::POST, "/api/update"),
+            (Method::GET, "/api/live"),
+        ] {
+            let rebind = Request::builder()
+                .method(method.clone())
+                .uri(uri)
+                .header(header::HOST, "rebind.evil.com:3008")
+                .body(Body::empty())
+                .unwrap();
+            let resp = app.clone().oneshot(rebind).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::FORBIDDEN, "DNS rebinding must fail on {uri}");
+
+            let cross_origin = Request::builder()
+                .method(method.clone())
+                .uri(uri)
+                .header(header::HOST, "localhost:3008")
+                .header(header::ORIGIN, "https://evil.example.com")
+                .body(Body::empty())
+                .unwrap();
+            let resp = app.clone().oneshot(cross_origin).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::FORBIDDEN, "foreign origin must fail on {uri}");
+            assert!(
+                resp.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none(),
+                "foreign origin must never receive ACAO on {uri}"
+            );
+
+            let local = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::HOST, "nobara.local:3008")
+                .header(header::ORIGIN, "http://nobara.local:3008")
+                .body(Body::empty())
+                .unwrap();
+            let resp = app.clone().oneshot(local).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::OK, "local LAN caller must pass on {uri}");
+            assert_eq!(
+                resp.headers()
+                    .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                    .and_then(|v| v.to_str().ok()),
+                Some("http://nobara.local:3008"),
+                "CORS must echo allowed local origin instead of wildcard on {uri}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn cors_preflight_allows_local_origins_and_withholds_foreign_origins() {
+        let app = guarded_app();
+
+        let local_preflight = Request::builder()
+            .method(Method::OPTIONS)
+            .uri("/api/git/status")
+            .header(header::HOST, "localhost:3008")
+            .header(header::ORIGIN, "http://localhost:3000")
+            .header(header::ACCESS_CONTROL_REQUEST_METHOD, "GET")
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.clone().oneshot(local_preflight).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            resp.headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .and_then(|v| v.to_str().ok()),
+            Some("http://localhost:3000")
+        );
+
+        let foreign_preflight = Request::builder()
+            .method(Method::OPTIONS)
+            .uri("/api/git/status")
+            .header(header::HOST, "localhost:3008")
+            .header(header::ORIGIN, "https://evil.example.com")
+            .header(header::ACCESS_CONTROL_REQUEST_METHOD, "GET")
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.clone().oneshot(foreign_preflight).await.unwrap();
+        assert!(
+            resp.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none(),
+            "foreign preflight must not receive Access-Control-Allow-Origin"
+        );
+    }
+
+    #[tokio::test]
+    async fn health_endpoint_remains_reachable() {
+        let app = guarded_app();
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri("/api/health")
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
 }

@@ -12,7 +12,7 @@
 //! it on does not wake every chat that ever ran into a limit.
 
 use chrono::{DateTime, Utc};
-use axum::{extract::State, http::StatusCode, middleware, routing::get, Json, Router};
+use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
 use serde::{Deserialize, Serialize};
 
 use crate::routes::projects::AppState;
@@ -121,9 +121,7 @@ fn unreadable(what: &str, why: impl std::fmt::Display) -> Refusal {
 
 /// The routes, behind the guard the settings next door wear.
 pub fn limit_settings_routes() -> Router<AppState> {
-    Router::new()
-        .route("/settings/limits", get(read).put(write))
-        .layer(middleware::from_fn(crate::local_host::require_local_host))
+    Router::new().route("/settings/limits", get(read).put(write))
 }
 
 #[cfg(test)]

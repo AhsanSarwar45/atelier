@@ -112,7 +112,6 @@ pub fn routes(switch: Arc<Switch>) -> Router {
         .layer(middleware::from_fn_with_state(switch, while_enabled));
     settings.nest("/sift", pages)
         .layer(middleware::from_fn(from_atelier_only))
-        .layer(middleware::from_fn(crate::local_host::require_local_host))
 }
 
 /// Refuse what another website asks: the browser says where a request is from.
