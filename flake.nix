@@ -22,7 +22,7 @@
 
           frontend = pkgs.buildNpmPackage {
             pname = "atelier-frontend";
-            version = "0.26.16";
+            version = "0.27.0";
             src = ./.;
 
             nodejs = pkgs.nodejs_22;
@@ -45,7 +45,7 @@
         {
           default = pkgs.rustPlatform.buildRustPackage {
             pname = "atelier";
-            version = "0.26.16";
+            version = "0.27.0";
             src = ./.;
 
             cargoLock.lockFile = ./server/Cargo.lock;
