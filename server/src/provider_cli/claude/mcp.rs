@@ -206,6 +206,10 @@ impl SignInCommand for Claude {
         if out { &["mcp", "logout"] } else { &["mcp", "login"] }
     }
 
+    fn approving(&self, site: &Site, id: &str) -> Vec<String> {
+        site.project().map_or_else(Vec::new, |_| vec!["--settings".into(), json!({ "enabledMcpjsonServers": [id] }).to_string()])
+    }
+
     /// Its own name, then every other entry that starts the same server, since
     /// Claude knows only the one it kept.
     fn names(&self, site: &Site, id: &str) -> Result<Vec<String>, String> {
@@ -1468,6 +1472,35 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(started.url.as_deref(), Some("https://slack.example/oauth"));
+    }
+
+    #[tokio::test]
+    async fn signing_in_to_a_repository_server_approves_it_for_that_run() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        let mut site = account_with_shared_slack(home.path());
+        // Claude Code 2.1.358 refuses one that is not approved.
+        let program = home.path().join("claude-cli");
+        fs::write(
+            &program,
+            r#"#!/bin/sh
+if [ "$*" = '--settings {"enabledMcpjsonServers":["wiki"]} mcp login wiki' ]; then echo 'Open https://wiki.example/oauth to sign in'; sleep 5
+elif [ "$*" = 'mcp login wiki' ]; then echo '"wiki" is from .mcp.json and awaiting approval.'; exit 1
+fi
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let project = home.path().join("repo");
+        fs::create_dir_all(&project).unwrap();
+        fs::write(project.join(".mcp.json"), json!({"mcpServers": {"wiki": {"type": "http", "url": "https://wiki.example/mcp"}}}).to_string()).unwrap();
+        site.scope = Scope::Project { path: project.clone() };
+        let started = mcp_servers::login_with(&program, &Claude, &site, "wiki", false).await.unwrap();
+        assert_eq!(started.url.as_deref(), Some("https://wiki.example/oauth"));
+        assert!(!project.join(".claude").exists(), "the repository's files stay as they are");
+        site.scope = Scope::Account { profile_id: None };
+        let refused = mcp_servers::login_with(&program, &Claude, &site, "wiki", false).await.unwrap_err();
+        assert!(refused.contains("awaiting approval"), "{refused}");
     }
 
     #[tokio::test]

@@ -17,14 +17,17 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { accountLabel } from '@/workbench/account-name';
 import { connectorName, type Connector, type ConnectorAccess, type ConnectorAccountChoice, type ConnectorProject, type ConnectorState } from '@/workbench/connectors';
+import { SYSTEM_PROFILE } from '@/workbench/protocol';
 import { ProviderIcon } from '@/workbench/provider-icon';
 import { providerName, useProviders } from '@/workbench/providers';
 
 /** What an account is called: a provider without accounts goes by its own name. */
 export function useAccountName(): (account: ConnectorAccountChoice) => string {
   const providers = useProviders();
-  return (account) => account.name ?? providerName(providers, account.provider);
+  return (account) =>
+    account.name === null ? providerName(providers, account.provider) : accountLabel({ name: account.name, system: account.profileId === SYSTEM_PROFILE });
 }
 
 /** An account's provider icon and name. `children` follow the name. */

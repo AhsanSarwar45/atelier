@@ -163,10 +163,10 @@ export function RepositoryServers({
   const stateOf = (s: RepositoryServer): { text: string; warns?: boolean } | null => {
     if (s.replacedBy) return { text: `Replaced by ${s.replacedBy.name}` };
     const without = readers(s).filter(lacksSignIn);
-    if (without.length === 0) return null;
-    if (without.length === readers(s).filter((a) => a.auth !== null).length) return { text: 'Not signed in', warns: s.on };
+    if (!s.on || without.length === 0) return null;
+    if (without.length === readers(s).filter((a) => a.auth !== null).length) return { text: 'Not signed in', warns: true };
     const [first] = without;
-    return { text: `Not signed in on ${without.length === 1 ? nameOf({ ...first!, provider: s.provider }) : counted(without.length, 'account')}`, warns: s.on };
+    return { text: `Not signed in on ${without.length === 1 ? nameOf({ ...first!, provider: s.provider }) : counted(without.length, 'account')}`, warns: true };
   };
 
   const toggle = (s: RepositoryServer, testId: string) => (
@@ -184,7 +184,7 @@ export function RepositoryServers({
     const state = stateOf(s);
     const without = readers(s).filter(lacksSignIn);
     // By itself on a phone, a server shows the one thing it needs.
-    const asks = without.length > 0 && !s.replacedBy;
+    const asks = s.on && without.length > 0;
     return (
       <OpenRow key={keyOf(s)} label={`Open ${s.name}`} onOpen={() => setOpened(s.ofAccount ? keyOf(s) : itemOf(s))} data-testid={`repository-server-${s.id}`}>
         {s.icon ? <ConnectorIcon icon={s.icon} /> : s.ofAccount ? <ConnectorIcon icon={null} /> : <Tile icon={GitBranch} />}
@@ -294,7 +294,7 @@ function SignIns({ server, disabled, onSignIn, onSignOut }: { server: Repository
           <li key={a.profileId} className="flex min-h-14 items-center gap-3 px-3 py-2">
             <AccountName account={account} className="flex-1 text-sm text-t-secondary" />
             {a.auth && <span className={cn('shrink-0 text-xs', lacksSignIn(a) && server.on ? 'text-warning' : 'text-t-muted')}>{AUTH[a.auth]}</span>}
-            {a.actions.includes('signIn') && (
+            {server.on && a.actions.includes('signIn') && (
               <Button variant="outline" size="sm" disabled={disabled} aria-label={`Sign in to ${server.name} on ${nameOf(account)}`} onClick={() => onSignIn(a)} data-testid={`repository-page-login-${a.profileId}`}>
                 <LogIn /> Sign in
               </Button>

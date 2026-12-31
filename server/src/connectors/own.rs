@@ -493,7 +493,11 @@ pub fn repository(saved: &Saved, world: &World, project: &Project) -> Vec<InRepo
         let (Some(mcp), provider) = (cli.mcp().yes(), cli.about().id) else { continue };
         for known in accounts_of(world, provider) {
             let account = &known.account;
-            for server in mcp_defined(mcp, world, account, &project.path) {
+            let mut defined = mcp_defined(mcp, world, account, &project.path);
+            if let Ok(site) = world.site(account, Some(&project.path)) {
+                mcp.ask_sign_ins(&site, &mut defined);
+            }
+            for server in defined {
                 let on = server.starts_in_a_chat() && record_on(saved, mcp, account, project, &server);
                 let reader = Reader::of(mcp, &known, &server);
                 if let Some(row) = rows.iter_mut().find(|row| row.provider == provider && row.source == server.source && row.id == server.id) {

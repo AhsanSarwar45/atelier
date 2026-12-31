@@ -21,6 +21,9 @@ pub trait Mcp: Send + Sync {
     /// The servers someone added there, read from files only. Whether the user
     /// is signed in to one is given where a file tells it.
     fn defined(&self, site: &Site) -> Result<Vec<Server>, String>;
+    /// Fills in the sign-ins that no file tells, by asking the provider's
+    /// program.
+    fn ask_sign_ins(&self, _: &Site, _: &mut [Server]) {}
     /// Every server the account itself brings to a chat there, read from files
     /// only: its own, those of its plugins and those of its sign-in, and not
     /// the repository's. In a project, one that is switched off for the
@@ -96,6 +99,10 @@ pub enum CodeError {
 pub trait SignInCommand: Send + Sync {
     /// The words before the server's name that sign in, or sign out.
     fn verb(&self, out: bool) -> &'static [&'static str];
+    /// Arguments before those words, for this run only, with which the command
+    /// accepts a project's server that nobody approved in a terminal. The
+    /// provider's chats in Atelier load such a server without asking.
+    fn approving(&self, site: &Site, id: &str) -> Vec<String>;
     /// The names the server may go by, in the order to try them. An error when
     /// `id` is no server's name.
     fn names(&self, site: &Site, id: &str) -> Result<Vec<String>, String>;

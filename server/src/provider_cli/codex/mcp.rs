@@ -72,8 +72,11 @@ impl Mcp for Codex {
     }
 
     fn list(&self, site: &Site) -> Result<Vec<Server>, String> {
-        // No unit test runs the real program.
-        if cfg!(test) { list_with(site, &|_| None) } else { list_with(site, &printed_statuses) }
+        list_with(site, &printed_statuses)
+    }
+
+    fn ask_sign_ins(&self, site: &Site, servers: &mut [Server]) {
+        ask_with(site, servers, &printed_statuses);
     }
 
     fn defined(&self, site: &Site) -> Result<Vec<Server>, String> {
@@ -163,6 +166,10 @@ impl SignInCommand for Codex {
         if out { &["mcp", "logout"] } else { &["mcp", "login"] }
     }
 
+    fn approving(&self, site: &Site, _: &str) -> Vec<String> {
+        trusting(site)
+    }
+
     fn names(&self, _: &Site, id: &str) -> Result<Vec<String>, String> {
         check_id(id).map(|()| vec![id.to_string()])
     }
@@ -174,6 +181,15 @@ impl SignInCommand for Codex {
     fn refused(&self, _: &Site, _: &str, said: String) -> String {
         said
     }
+}
+
+/// Codex reads `.codex/config.toml` only in a folder it trusts: the arguments
+/// that make a project one for this run.
+fn trusting(site: &Site) -> Vec<String> {
+    let Some(project) = site.project() else { return Vec::new() };
+    let trusted = toml_edit::InlineTable::from_iter([("trust_level", "trusted")]);
+    let projects = toml_edit::InlineTable::from_iter([(project.to_string_lossy().as_ref(), trusted)]);
+    vec!["-c".into(), format!("projects={}", projects.to_string().trim())]
 }
 
 fn config_file(site: &Site) -> PathBuf {
@@ -209,15 +225,9 @@ fn list_with(site: &Site, statuses: Statuses) -> Result<Vec<Server>, String> {
     if site.project().is_none() {
         servers = with_bundled(site, servers)?;
     }
-    let store = credentials(site);
-    let mut asked = None;
+    note_sign_ins(site, &mut servers);
+    ask_with(site, &mut servers, statuses);
     for server in &mut servers {
-        if server.is_remote() {
-            server.auth = Some(auth_of(&store, &server.id).unwrap_or_else(|| {
-                let printed = asked.get_or_insert_with(|| statuses(site)).as_ref().and_then(|by_id| by_id.get(&server.id));
-                if printed.is_some_and(|status| status == "o_auth") { Auth::SignedIn } else { Auth::NotSignedIn }
-            }));
-        }
         server.actions.push(Action::Switch);
         server.offer_sign_in();
         if server.source != PLUGIN {
@@ -225,6 +235,14 @@ fn list_with(site: &Site, statuses: Statuses) -> Result<Vec<Server>, String> {
         }
     }
     Ok(servers)
+}
+
+fn ask_with(site: &Site, servers: &mut [Server], statuses: Statuses) {
+    let mut asked = None;
+    for server in servers.iter_mut().filter(|server| server.is_remote() && server.auth.is_none()) {
+        let printed = asked.get_or_insert_with(|| statuses(site)).as_ref().and_then(|by_id| by_id.get(&server.id));
+        server.auth = Some(if printed.is_some_and(|status| status == "o_auth") { Auth::SignedIn } else { Auth::NotSignedIn });
+    }
 }
 
 /// An account's servers, with those of its plugins.
@@ -334,8 +352,12 @@ fn auth_of(store: &[Value], id: &str) -> Option<Auth> {
 }
 
 fn printed_statuses(site: &Site) -> Option<HashMap<String, String>> {
+    // No unit test runs the real program.
+    if cfg!(test) {
+        return None;
+    }
     let mut run = Run::new(&Codex).ok()?;
-    run.args(["mcp", "list", "--json"]);
+    run.args(trusting(site)).args(["mcp", "list", "--json"]);
     let printed: Value = serde_json::from_slice(&plain::printed(run, site, LIST_WITHIN)?).ok()?;
     let status = |server: &Value| Some((server.get("name")?.as_str()?.to_string(), server.get("auth_status")?.as_str()?.to_string()));
     Some(printed.as_array()?.iter().filter_map(status).collect())
@@ -373,6 +395,20 @@ mod tests {
 
     fn list_with(scope: &Scope, site: &Site, statuses: Statuses) -> Result<Listing, String> {
         super::list_with(&at(scope, site), statuses).map(|servers| Listing { servers, places: &[], elsewhere: Vec::new() })
+    }
+
+    #[test]
+    fn signing_in_to_a_repository_server_trusts_its_folder_for_that_run() {
+        let folder = PathBuf::from("/x");
+        let account = Account::Added(Added { id: "work".into(), name: "Work".into(), folder: folder.clone(), person: None });
+        let mut site = Site { scope: Scope::Account { profile_id: None }, home: folder.clone(), folder, account };
+        assert!(Codex.approving(&site, "wiki").is_empty());
+        let path = r#"/home/me/a.b "c" \d"#;
+        site.scope = Scope::Project { path: path.into() };
+        let args = Codex.approving(&site, "wiki");
+        assert_eq!(args[0], "-c");
+        let read: toml_edit::DocumentMut = args[1].parse().unwrap();
+        assert_eq!(read["projects"][path]["trust_level"].as_str(), Some("trusted"), "{}", args[1]);
     }
 
     fn site_in(home: &Path) -> Site {

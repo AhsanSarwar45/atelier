@@ -52,6 +52,18 @@ it('asks which account when several are not signed in', async () => {
   await waitFor(() => expect(calls('mcp.logout')).toEqual([expect.objectContaining({ scope: 'project', projectPath: '/dev/keystone', profileId: 'spare', id: 'docs' })]));
 });
 
+it('offers no sign-in to a server that is off, and still signs out of it', async () => {
+  listed = [server({ on: false, accounts: [account('work', 'signedIn'), account('home', 'notSignedIn')] })];
+  draw();
+  const row = await screen.findByTestId('repository-server-docs');
+  expect(row).not.toHaveTextContent('Not signed in');
+  expect(screen.queryByTestId('repository-login-docs')).toBeNull();
+  fireEvent.click(within(row).getByRole('button', { name: 'Open docs' }));
+  const accounts = within(await screen.findByTestId('repository-accounts'));
+  expect(accounts.queryByTestId('repository-page-login-home')).toBeNull();
+  expect(accounts.getByTestId('repository-page-logout-work')).toBeEnabled();
+});
+
 it('switches a server of the repository for every account', async () => {
   listed = [server({})];
   draw();
