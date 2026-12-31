@@ -391,7 +391,7 @@ function QueuedRow({
         // Dashed, because it is the only panel on this screen showing
         // something that has not been sent yet.
         'relative flex items-start gap-2 transition-colors hover:bg-accent/50',
-        part && 'rounded-md',
+        part && 'items-center rounded-md',
         !part && 'border-dashed',
         busyId === message.id && 'opacity-60',
       )}
