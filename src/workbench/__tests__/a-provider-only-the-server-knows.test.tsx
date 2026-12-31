@@ -190,7 +190,7 @@ describe('a provider only the server knows', () => {
     const { ProjectSettingsScreen } = await import('@/components/project-settings-screen');
     const none = () => {};
     render(
-      <ProjectSettingsScreen projectId="p1" projectName="Coffee" projectPath="/coffee" section={null} tab={null} connector={null} onConnector={none} onOpen={none} onTab={none} onHit={none} backHref="/" onUpdated={none} />,
+      <ProjectSettingsScreen projectId="p1" projectName="Coffee" projectPath="/coffee" section={null} tab={null} connector={null} onConnector={none} onOpen={none} onTab={none} onHit={none} backHref="/" onUpdated={none} onGone={none} />,
     );
     expect(await screen.findByTestId('settings-section-by-project')).toHaveTextContent('By Project');
     expect(screen.queryByTestId('settings-section-made-up')).toBeNull();

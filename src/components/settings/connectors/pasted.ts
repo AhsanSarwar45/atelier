@@ -13,7 +13,10 @@ const ADDRESS = /^https?:\/\/\S+$/i;
 export function readPasted(text: string): CustomServer[] {
   const pasted = text.trim().replace(/^\$\s+/, '');
   if (!pasted) return [];
-  if (/^[{"]/.test(pasted)) return fromJson(pasted);
+  if (pasted.startsWith('{')) return fromJson(pasted);
+  // A part of a settings file, or a command line whose program is in quotes.
+  const inFile = pasted.startsWith('"') ? fromJson(pasted) : [];
+  if (inFile.length > 0) return inFile;
   if (ADDRESS.test(pasted)) return hostOf(pasted) ? [{ name: nameOfAddress(pasted), url: pasted }] : [];
   return fromCommandLine(pasted);
 }
@@ -71,7 +74,7 @@ function fromCommandLine(line: string): CustomServer[] {
   if (!command) return [];
   const program = command.split(/[\\/]/).pop()!.replace(/\.(exe|cmd)$/i, '');
   const starts =
-    /^(~?\/|\.{1,2}\/|[A-Za-z]:\\)/.test(command) ||
+    PATH.test(command) ||
     Object.keys(env).length > 0 ||
     (LAUNCHERS.has(program) && args.length > 0) ||
     (PROGRAMS.has(program) && args.some((arg) => /^(-|run$|exec$|dlx$|tool$)|[/\\@]|\.\w+$/.test(arg)));
@@ -176,12 +179,25 @@ function fromEntry(name: string, entry: unknown): CustomServer | null {
   if (!isObject(entry)) return null;
   const url = [entry.url, entry.serverUrl, entry.httpUrl].find((u): u is string => typeof u === 'string' && ADDRESS.test(u));
   if (url) return server({ name: name || text(entry.name) || nameOfAddress(url), url, headers: words(entry.headers ?? entry.http_headers) });
-  // Some files keep the command and its arguments in one list.
-  const line = Array.isArray(entry.command) ? strings(entry.command) : typeof entry.command === 'string' && entry.command.trim() ? [entry.command.trim()] : [];
+  const line = programOf(entry);
   const [command, ...first] = line;
   if (!command) return null;
   const args = [...first, ...strings(entry.args)];
   return server({ name: name || text(entry.name) || nameOfCommand(command, args), command, args, env: words(entry.env ?? entry.environment) });
+}
+
+const PATH = /^(~?[\\/]|\.{1,2}[\\/]|[A-Za-z]:[\\/])/;
+
+/**
+ * The words of an entry's `command`. Some files keep the command and its
+ * arguments in one list, others in one text. A path is one word: a folder on
+ * the way to it can have a space in its name.
+ */
+function programOf({ command, args }: Record<string, unknown>): string[] {
+  if (Array.isArray(command)) return strings(command);
+  const program = text(command).trim();
+  if (!program) return [];
+  return args === undefined && !PATH.test(program) ? splitCommand(program) : [program];
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

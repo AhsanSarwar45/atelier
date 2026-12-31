@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { ErrorBoundary } from '@/components/error-boundary';
 import type { ControlWidget } from '@/workbench/chat-widgets';
 import { ConnectorControl } from '@/workbench/controls/connector-control';
-import { McpServerControl } from '@/workbench/controls/mcp-server-control';
+import { McpServerControl, ProjectServerControl } from '@/workbench/controls/mcp-server-control';
 import { PluginControl } from '@/workbench/controls/plugin-control';
 import type { AppControl } from '@/workbench/controls/types';
 import type { Provider } from '@/workbench/protocol';
@@ -32,6 +32,7 @@ function Body({ widget, link }: { widget: ControlWidget; link: string }) {
   const params = widget.params ?? {};
   if (widget.control === 'connector') return <ConnectorControl id={params.id} />;
   if (widget.control === 'mcp.server') return <McpServerControl provider={params.provider as Provider} id={params.id} account={params.account} />;
+  if (widget.control === 'mcp.project-server') return <ProjectServerControl provider={params.provider as Provider} project={params.project} id={params.id} account={params.account} />;
   if (widget.control === 'plugin') return <PluginControl provider={params.provider as Provider} id={params.id} account={params.account} />;
   return <SettingsPageControl href={link} />;
 }

@@ -9,7 +9,9 @@
  */
 'use client';
 
-import { createElement, useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { createElement, useCallback, useEffect, useMemo, useState } from 'react';
+
+import Link from 'next/link';
 
 import { providerDefault } from '@/components/settings/agent-picker';
 import type { Control, DefaultKind, ProviderPageDef, ProviderSchema, SettingDef } from '@/components/settings/provider-schema';
@@ -26,6 +28,7 @@ import {
 } from '@/components/settings/provider-settings-api';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { providerSettingIcon } from '@/components/settings/setting-icons';
+import { settingsHref } from '@/components/settings/settings-map';
 import { useProviderModels } from '@/components/settings/use-provider-models';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -348,26 +351,15 @@ function SettingControl({
   }
 }
 
-/** A page's own note, and the section of this app it leads to: this project's, on a project's screen. */
-function PageNote({ note, scope }: { note: NonNullable<ProviderPageDef['note']>; scope: Scope }) {
-  const link = note.link;
-  const open = (event: MouseEvent) => {
-    if (!link || scope.kind !== 'project') return;
-    event.preventDefault();
-    const destination = new URL(window.location.href);
-    destination.searchParams.set('settings', link.section);
-    if (link.tab) destination.searchParams.set('ptab', link.tab);
-    else destination.searchParams.delete('ptab');
-    window.location.assign(destination);
-  };
+/** A page's own note, and the page of this app it leads to: this project's, on a project's screen. */
+function PageNote({ note: { text, link }, projectId }: { note: NonNullable<ProviderPageDef['note']>; projectId?: string }) {
+  const place = link && { page: link.section, tab: link.tab };
   return (
     <p className="mb-4 text-sm text-t-secondary" data-testid="settings-page-note">
-      {note.text}{' '}
-      {link && (
+      {text}{' '}
+      {link && place && (
         <Button mode="link" underlined="solid" size="inherit" asChild>
-          <a href={`/settings?${new URLSearchParams({ section: link.section, ...(link.tab && { tab: link.tab }) })}`} onClick={open}>
-            {link.label}
-          </a>
+          <Link href={projectId ? settingsHref('project', place, projectId) : settingsHref('app', place)}>{link.label}</Link>
         </Button>
       )}
     </p>
@@ -384,12 +376,15 @@ export function ProviderSettingsPanel({
   provider,
   schema,
   scope,
+  projectId,
   page,
   layer,
 }: {
   provider: Provider;
   schema: ProviderSchema;
   scope: Scope;
+  /** The project of a project's scope. */
+  projectId?: string;
   /** Which of the schema's pages to draw. */
   page: string;
   /** The file a change is written to. */
@@ -459,7 +454,7 @@ export function ProviderSettingsPanel({
 
   return (
     <div data-testid={`provider-settings-${provider}-${page}`}>
-      {drawn.note && <PageNote note={drawn.note} scope={scope} />}
+      {drawn.note && <PageNote note={drawn.note} projectId={projectId} />}
       {refused && (
         <Panel tone="danger" role="alert" className="mb-4 text-sm text-danger">
           {refused}

@@ -8,12 +8,14 @@
 
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from 'react';
 
+import { useRouter } from 'next/navigation';
+
 import { useAppPage } from '@/components/settings/app-page';
-import { useProjectPage } from '@/components/settings/project-page';
+import { useProjectPage, type ProjectPageProps } from '@/components/settings/project-page';
 import { changedAddress, movedAddress } from '@/components/settings/settings-map';
 import type { SettingsContents } from '@/components/settings/settings-screen';
 import { findLabel } from '@/components/settings/settings-search';
-import { confirmClose, UnsavedChangesDialog } from '@/components/settings/unsaved-changes';
+import { UnsavedChanges, useConfirmDiscard } from '@/components/settings/unsaved-changes';
 import { Button } from '@/components/ui/button';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { useProject, type ProjectWithTags } from '@/hooks/use-project';
@@ -94,7 +96,6 @@ function Page({ project, sections, section, find, waiting, save, children }: Set
   if (!page) return <p className="text-sm text-t-tertiary">Page not found</p>;
   return (
     <>
-      <UnsavedChangesDialog />
       <Cut>
         {/* One setting has its own group's heading. */}
         {!find && <WidgetHeading title={project ? `${project} · ${page.label}` : page.label} />}
@@ -123,7 +124,8 @@ function AppPage({ at }: At) {
   return <Page {...useAppPage(here, (changes) => setHere((was) => changedAddress(was, changes)))} />;
 }
 
-function OfProject({ at, project, onUpdated }: At & { project: ProjectWithTags; onUpdated: () => void }) {
+function OfProject({ at, project, onUpdated, onGone }: At & { project: ProjectWithTags } & Pick<ProjectPageProps, 'onUpdated' | 'onGone'>) {
+  const { confirmClose } = useConfirmDiscard();
   const [here, setHere] = useState(at);
   const patch = (changes: Parameters<typeof changedAddress>[1]) => setHere((was) => changedAddress(was, changes));
   return (
@@ -144,15 +146,27 @@ function OfProject({ at, project, onUpdated }: At & { project: ProjectWithTags; 
         connector: here.get('connector'),
         onConnector: (connector) => patch({ connector }),
         onUpdated,
+        onGone,
       })}
     />
   );
 }
 
 function ProjectPage({ at }: At) {
-  const { project, error, refetch } = useProject(at.get('id'));
+  const id = at.get('id');
+  const { project, error, refetch } = useProject(id, { aside: true });
+  const router = useRouter();
+  const chat = useContext(ChatPlaceContext);
+  const [deleted, setDeleted] = useState<string | null>(null);
+  const gone: ProjectPageProps['onGone'] = (how) => {
+    if (how !== 'deleted') void refetch();
+    // The chat went with its project.
+    else if (id === chat?.projectId) router.push('/');
+    else setDeleted(project?.name ?? '');
+  };
+  if (deleted !== null) return <p className="text-sm text-t-tertiary">{deleted} was deleted</p>;
   if (error) return <ReadFailed what="Couldn’t load the project." why={error.message} onRetry={() => void refetch()} />;
-  return project ? <OfProject at={at} project={project} onUpdated={() => void refetch()} /> : loading;
+  return project ? <OfProject at={at} project={project} onUpdated={() => void refetch()} onGone={gone} /> : loading;
 }
 
 /** The settings page at `href`. */
@@ -160,5 +174,5 @@ export function SettingsPageControl({ href }: { href: string }) {
   const url = new URL(href, 'http://app');
   const ofProject = url.pathname === '/project';
   const at = movedAddress(ofProject ? 'project' : 'app', url.searchParams) ?? url.searchParams;
-  return ofProject ? <ProjectPage key={href} at={at} /> : <AppPage key={href} at={at} />;
+  return <UnsavedChanges key={href}>{ofProject ? <ProjectPage at={at} /> : <AppPage at={at} />}</UnsavedChanges>;
 }

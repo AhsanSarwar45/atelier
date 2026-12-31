@@ -81,27 +81,23 @@ impl Mcp for Codex {
         let place = self.places(site.project().is_some())[0];
         let document = load_toml(&path)?;
         let table = document.get("mcp_servers").and_then(|item| item.as_table_like());
-        Ok(table
-            .into_iter()
-            .flat_map(|table| table.iter())
-            .map(|(id, item)| {
-                let config = item_to_json(item);
-                Server {
-                    enabled: config.get("enabled") != Some(&Value::Bool(false)),
-                    headers: config.get("http_headers").and_then(Value::as_object).cloned(),
-                    ..Server::of_entry(id, place, &path, &config)
-                }
-            })
-            .collect())
+        let server = |(id, item): (&str, &toml_edit::Item)| {
+            let config = item_to_json(item);
+            Server {
+                enabled: config.get("enabled") != Some(&Value::Bool(false)),
+                headers: config.get("http_headers").and_then(Value::as_object).cloned(),
+                ..Server::of_entry(id, place, &path, &config)
+            }
+        };
+        let mut servers = table.into_iter().flat_map(|table| table.iter()).map(server).collect::<Vec<_>>();
+        note_sign_ins(site, &mut servers);
+        Ok(servers)
     }
 
     fn brought(&self, site: &Site) -> Result<Vec<Server>, String> {
         let account = site.of_account();
         let mut servers = with_bundled(&account, self.defined(&account)?)?;
-        let store = credentials(&account);
-        for server in servers.iter_mut().filter(|server| server.is_remote()) {
-            server.auth = auth_of(&store, &server.id);
-        }
+        note_sign_ins(&account, &mut servers);
         Ok(servers)
     }
 
@@ -303,6 +299,14 @@ fn switch_bundled(site: &Site, id: &str, on: bool) -> Result<(), String> {
 
 fn credentials(site: &Site) -> Vec<Value> {
     read_credentials(&site.folder.join(".credentials.json")).values().cloned().collect()
+}
+
+/// Notes what the account is signed in to, as far as a file tells it.
+fn note_sign_ins(site: &Site, servers: &mut [Server]) {
+    let store = credentials(site);
+    for server in servers.iter_mut().filter(|server| server.is_remote()) {
+        server.auth = auth_of(&store, &server.id);
+    }
 }
 
 /// What the file says about one server, or `None` when it has no entry and

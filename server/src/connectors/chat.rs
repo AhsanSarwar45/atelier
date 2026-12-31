@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 use super::definitions;
 use super::gateway;
-use super::own::{self, At, World};
+use super::own::{self, At, Out, World};
 use super::reach::{Account, Project};
 use super::store::{self, Access, Connector, Saved, State};
 use super::CHROME;
@@ -111,10 +111,10 @@ pub struct Shown {
 pub(super) struct Row {
     id: Option<String>,
     /// For a server that is not Atelier's: its id, the place that defines it,
-    /// and whether that is a file of the repository.
+    /// and whether its page is the project's and not the account's.
     server: Option<String>,
     source: Option<&'static str>,
-    repository: bool,
+    of_project: bool,
     pub(super) name: String,
     /// What this chat's agent calls it.
     pub(super) agent_name: String,
@@ -176,7 +176,7 @@ pub fn shown(saved: &Saved, world: &World, place: &Place, project_name: &str) ->
             id: Some(connector.id.clone()),
             server: None,
             source: None,
-            repository: false,
+            of_project: false,
             name: connector.title(),
             agent_name: called.clone(),
             icon: icon(connector),
@@ -192,7 +192,7 @@ pub fn shown(saved: &Saved, world: &World, place: &Place, project_name: &str) ->
             id: Some(CHROME.into()),
             server: None,
             source: None,
-            repository: false,
+            of_project: false,
             name,
             agent_name: CHROME.into(),
             icon,
@@ -207,16 +207,21 @@ pub fn shown(saved: &Saved, world: &World, place: &Place, project_name: &str) ->
     let left_out_now = now.as_ref().is_some_and(|now| now.leave_out != planned.leave_out);
     // The agent starts one of two copies.
     let servers = own.has.into_iter().filter(|server| server.duplicate_of.is_none()).map(|server| (server, None));
-    for (server, left_out) in servers.chain(own.left_out.into_iter().map(|(server, by)| (server, Some(by)))) {
+    for (server, left_out) in servers.chain(own.left_out.into_iter().map(|(server, out)| (server, Some(out)))) {
         let (name, icon) = own::catalogue(&server);
         let state = if own::needs_sign_in(&server) { State::SignedOut } else { State::Connected };
-        let reasons = left_out.map(|by| match by.and_then(|id| saved.find(&id).map(Connector::title)) {
-            Some(title) => Reason { kind: "replaced", text: format!("Replaced by {title}") },
-            None => Reason { kind: "off", text: "Off".into() },
+        let of_project = left_out == Some(Out::OffInProject) || own::is_of_project(&place.account, &server);
+        let reasons = left_out.map(|out| {
+            let off = |text: &str| Reason { kind: "off", text: text.into() };
+            match out {
+                Out::Replaced(id) => saved.find(&id).map_or_else(|| off("Off"), |by| Reason { kind: "replaced", text: format!("Replaced by {}", by.title()) }),
+                Out::Off => off("Off"),
+                Out::OffInProject => off(&format!("Off in {project_name}")),
+            }
         });
         add(Row {
             id: None,
-            repository: own::in_repository(&place.account, &server),
+            of_project,
             agent_name: server.id.clone(),
             source: Some(server.source),
             server: Some(server.id),

@@ -11,7 +11,7 @@ import { EllipsisVertical, Folder, Home, ListTodo, MessageSquare } from 'lucide-
 import { BackLink } from '@/components/back-link';
 import { ProjectSwitcher } from '@/components/project-switcher';
 import { movedAddress } from '@/components/settings/settings-map';
-import { confirmClose } from '@/components/settings/unsaved-changes';
+import { useConfirmDiscard } from '@/components/settings/unsaved-changes';
 import { Shell } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { Overlay } from '@/components/ui/overlay';
@@ -70,6 +70,7 @@ function LoadingFallback() {
 function ProjectTabs() {
   const params = useSearchParams();
   const router = useRouter();
+  const { confirmClose } = useConfirmDiscard();
   // The address decides which tab is showing and which chat is drawn in it, so
   // both survive a link, a fresh tab and the Back button
   // (docs/designs/app-shell.md §1.7).
@@ -345,6 +346,7 @@ function ProjectTabs() {
             backHref={addressWith(params, { settings: null, ptab: null, pitem: null, connector: null, find: null })}
             backSteps={() => stepsOut((url) => !url.searchParams.has('settings'), settingsPushes.current)}
             onUpdated={refetch}
+            onGone={() => router.push('/')}
           />
         </Overlay>
       )}

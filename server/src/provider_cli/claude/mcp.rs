@@ -68,10 +68,12 @@ impl Mcp for Claude {
     }
 
     fn defined(&self, site: &Site) -> Result<Vec<Server>, String> {
-        match site.project() {
-            Some(project) => project_servers(site, project),
-            None => account_servers(site),
-        }
+        let mut servers = match site.project() {
+            Some(project) => project_servers(site, project)?,
+            None => account_servers(site)?,
+        };
+        read_sign_ins(site, &mut servers);
+        Ok(servers)
     }
 
     fn brought(&self, site: &Site) -> Result<Vec<Server>, String> {
@@ -94,24 +96,12 @@ impl Mcp for Claude {
         Ok(servers)
     }
 
-    /// By what starts a server and never by its name: a connector of Atelier's
-    /// can have the same name.
+    /// By name: an address also leaves out every other entry that starts the
+    /// same server, and is on the command line with any key it has in it. A
+    /// connector of Atelier's never has the name of one of these
+    /// (`crate::connectors::chat::plan`).
     fn leave_out(&self, servers: &[Server]) -> Option<Value> {
-        let denied = |server: &Server| match (&server.url, &server.command) {
-            // claude.ai says where its connector is only to a running chat, so
-            // the whole host is meant.
-            (Some(url), _) if server.source == CONNECTOR => {
-                let origin = reqwest::Url::parse(url).ok()?.origin().ascii_serialization();
-                Some(json!({ "serverUrl": format!("{origin}/*") }))
-            }
-            (Some(url), _) => Some(json!({ "serverUrl": url })),
-            (None, Some(command)) => {
-                let words: Vec<&String> = std::iter::once(command).chain(server.args.iter().flatten()).collect();
-                Some(json!({ "serverCommand": words }))
-            }
-            (None, None) => None,
-        };
-        let denied: Vec<Value> = servers.iter().map(denied).collect::<Option<_>>()?;
+        let denied: Vec<Value> = servers.iter().map(|server| json!({ "serverName": server.id })).collect();
         Some(json!({"claudeCode": {"options": {"settings": {"deniedMcpServers": denied}}}}))
     }
 

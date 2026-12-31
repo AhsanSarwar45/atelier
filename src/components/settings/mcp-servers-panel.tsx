@@ -12,7 +12,7 @@ import { Download, LogIn, LogOut, Trash2 } from 'lucide-react';
 
 import { importServers, readImportRows } from '@/components/settings/connectors/import-sheet';
 import { ConnectorIcon, OpenRow, RowSwitch } from '@/components/settings/connectors/parts';
-import { projectsOf } from '@/components/settings/connectors/reach';
+import { useSignInAgain } from '@/components/settings/connectors/sign-in-again';
 import { useConnectors } from '@/components/settings/connectors/use-connectors';
 import { ItemDialog, useOpenItem } from '@/components/settings/item-page';
 import { AUTH, infoOfServer, McpPage } from '@/components/settings/mcp-page';
@@ -28,6 +28,7 @@ import { useMcpSignIn } from '@/workbench/mcp-sign-in';
 import type { McpPlace, McpServer, McpServerList, McpSignInStarted, Provider } from '@/workbench/protocol';
 import { ProviderCannot } from '@/workbench/provider-cannot';
 import { useProvider, useProviderName } from '@/workbench/providers';
+import { changes, onChange } from '@/workbench/synced';
 import { sendCommand } from '@/workbench/use-session';
 
 function said(e: unknown): string {
@@ -71,10 +72,8 @@ export function McpServersPanel({
   const [attempt, setAttempt] = useState(0);
   const { toast } = useToast();
   const { list } = useConnectors();
-  const account = { provider, profileId };
+  const imported = useSignInAgain(list?.services ?? []);
   const where = { provider, scope: 'account', profileId } as const;
-  /** A connector the account gets can stand in the place of one of its own servers. */
-  const shared = list?.connectors.map((c) => c.id + JSON.stringify(projectsOf(c.accounts, account))).join();
 
   useEffect(() => {
     let live = true;
@@ -99,14 +98,18 @@ export function McpServersPanel({
     return () => {
       live = false;
     };
-  }, [provider, profileId, attempt, shared]);
+  }, [provider, profileId, attempt]);
 
-  // A sign-in finishes in the browser, so the list is read again when this
-  // window gets the focus back.
+  // A sign-in finishes in the browser, and a connector that starts to work
+  // takes the place of its copy here.
   const again = useCallback(() => setAttempt((n) => n + 1), []);
   useEffect(() => {
+    const stop = onChange(changes.connectors, again);
     window.addEventListener('focus', again);
-    return () => window.removeEventListener('focus', again);
+    return () => {
+      stop();
+      window.removeEventListener('focus', again);
+    };
   }, [again]);
 
   /** Runs one change, and says when it was refused. */
@@ -141,7 +144,12 @@ export function McpServersPanel({
   const listed = only === undefined ? servers : servers.filter((s) => s.id === only);
   if (listed.length === 0) return none;
 
-  const signOutOf = (s: McpServer) => act(keyOf(s), 'sign out', () => change(sendCommand({ type: 'mcp.logout', ...where, id: s.id }), 'Signed out'));
+  const signOutOf = (s: McpServer) =>
+    act(keyOf(s), 'sign out', async () => {
+      await sendCommand({ type: 'mcp.logout', ...where, id: s.id });
+      toast({ title: 'Signed out' });
+      again();
+    });
   const signInTo = (s: McpServer) =>
     act(keyOf(s), 'sign in', async () => {
       const started: McpSignInStarted = await signIn.start(where, s);
@@ -156,9 +164,14 @@ export function McpServersPanel({
     act(keyOf(s), 'import the connector', async () => {
       const row = (await readImportRows()).find((r) => r.copies.some((copy) => copy.provider === provider && copy.profileId === profileId && keyOf(copy) === keyOf(s)));
       if (!row) throw new Error('It is not on this account any more.');
-      if (!(await importServers([row.key]))) return;
+      const before = new Set(list?.connectors.map((c) => c.id));
+      const after = await importServers([row.key]);
+      if (!after) return;
       toast({ title: `${row.name} imported` });
       again();
+      // The provider keeps its own sign-in, so Atelier needs one.
+      const made = after.connectors.find((c) => !before.has(c.id));
+      if (made?.state === 'signedOut') imported.signIn(made);
     });
 
   /** The switch of a server: Atelier's own for its chats alone, or else the provider's. */
@@ -176,18 +189,29 @@ export function McpServersPanel({
       set: (on: boolean) =>
         act(keyOf(s), 'change the server', async () => {
           await sendCommand({ type: 'connectors.own.switch', provider, profileId, source: s.source, id: s.id, on });
-          setOwn((was) => was && { ...was, [keyOf(s)]: { ...was[keyOf(s)]!, on } });
+          setOwn((was) => was && { ...was, [keyOf(s)]: { ...was[keyOf(s)]!, on, replacedBy: null } });
         }),
     };
   };
   const from = (s: McpServer) => (places.some((p) => p.source === s.source) ? `${providerName} settings` : s.from);
+
+  /** The copy the provider runs in place of this one: the first that is not off in Atelier. */
+  const copyInPlaceOf = (s: McpServer) => {
+    if (!s.duplicateOf) return undefined;
+    const isOff = (one: McpServer) => own[keyOf(one)]?.on === false;
+    const first = servers.find((one) => one.id === s.duplicateOf);
+    if (!first || !isOff(first)) return s.duplicateOf;
+    const next = servers.find((one) => one.duplicateOf === s.duplicateOf && !isOff(one));
+    return next === s ? undefined : next?.id;
+  };
 
   /** What a row says about a server, after where it comes from: the first that holds. */
   const stateOf = (s: McpServer): { kind: string; text: string; why?: string; warns?: boolean } | null => {
     const by = own[keyOf(s)]?.replacedBy;
     if (by) return { kind: 'replaced', text: `Replaced by ${by.name}`, why: `Chats use ${by.name}` };
     if (s.notLoaded) return { kind: 'not-loaded', text: 'Not loaded', why: s.notLoaded };
-    if (s.duplicateOf) return { kind: 'duplicate', text: 'Duplicate', why: `${program} runs ${s.duplicateOf} in its place` };
+    const copy = copyInPlaceOf(s);
+    if (copy) return { kind: 'duplicate', text: 'Duplicate', why: `${program} runs ${copy} in its place` };
     if (s.approval === 'pending') return { kind: 'approval', text: 'Not yet approved', warns: true };
     return s.auth ? { kind: 'auth', text: AUTH[s.auth], warns: s.auth !== 'signedIn' } : null;
   };
@@ -201,7 +225,7 @@ export function McpServersPanel({
   };
 
   const importButton = (s: McpServer, testId: string, className?: string) =>
-    own[keyOf(s)]?.importable && (
+    list && own[keyOf(s)]?.importable && (
       <Button variant="outline" size="sm" className={className} disabled={busy !== null} aria-label={`Import ${s.name}`} onClick={() => void importIt(s)} data-testid={`${testId}-${s.id}`}>
         <Download /> Import
       </Button>
@@ -245,6 +269,7 @@ export function McpServersPanel({
         )}
       </ItemDialog>
       {signIn.dialog}
+      {imported.dialog}
       <SettingsGroup title={heading} className={only === undefined ? undefined : 'mb-0'}>
         {listed.map((s) => {
           const key = keyOf(s);

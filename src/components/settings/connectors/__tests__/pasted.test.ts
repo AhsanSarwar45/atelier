@@ -64,6 +64,16 @@ describe('a pasted server', () => {
     expect(readPasted(JSON.stringify({ mcpServers: { a: { url: 'https://a.dev' }, b: { command: 'b' }, c: {} } })).map((s) => s.name)).toEqual(['a', 'b']);
   });
 
+  it.each([
+    ['"/opt/My Tools/server" --mcp', '/opt/My Tools/server', ['--mcp']],
+    ['"npx" -y exa-mcp-server', 'npx', ['-y', 'exa-mcp-server']],
+    ['{"x": {"command": "/opt/My Tools/server"}}', '/opt/My Tools/server', undefined],
+    ['{"x": {"command": "npx -y exa-mcp-server"}}', 'npx', ['-y', 'exa-mcp-server']],
+  ])('finds the program of %s', (text, command, args) => {
+    const [server] = readPasted(text);
+    expect([server?.command, server?.args]).toEqual([command, args]);
+  });
+
   it.each(['', 'slack', 'docker', 'node red', 'go to meeting', 'google drive', '{', '{"a":1}', 'https://', '[1]'])('is not “%s”', (text) => {
     expect(readPasted(text)).toEqual([]);
   });

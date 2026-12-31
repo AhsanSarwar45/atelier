@@ -21,8 +21,8 @@ pub enum What {
     /// a server that is not here yet.
     #[serde(rename = "connector")]
     Connector { id: String },
-    /// A server of an account's own.
-    #[serde(rename = "mcp.server")]
+    /// A server of an account's own, or of the project.
+    #[serde(rename = "mcp.server", alias = "mcp.project-server")]
     Server { provider: String, id: String, account: Option<String> },
     #[serde(rename = "plugin")]
     Plugin { provider: String, id: String, account: Option<String> },

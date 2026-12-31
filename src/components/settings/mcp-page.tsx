@@ -90,9 +90,11 @@ export function McpPage({
   info,
   actions,
   onPlugin,
+  children,
 }: {
   info: McpInfo;
   actions?: ReactNode;
+  children?: ReactNode;
   /** Opens the plugin this server comes with. */
   onPlugin?: (plugin: string) => void;
 }) {
@@ -151,6 +153,8 @@ export function McpPage({
       groups={info.variables && info.variables.length > 0 ? [{ label: 'Variables', parts: info.variables }] : []}
       wide={false}
       testId="mcp-page"
-    />
+    >
+      {children}
+    </ItemPage>
   );
 }

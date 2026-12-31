@@ -286,6 +286,20 @@ fn controls(providers: &Providers) -> Vec<Value> {
             ],
         }),
         json!({
+            "id": "mcp.project-server",
+            "title": "Project MCP server",
+            "summary": "Sign in to an MCP server that one project has, sign out, or enable or disable it",
+            "keywords": ["repository mcp server", "project mcp server", "mcp.json"],
+            "params": [mcp, param("project", None), param("id", None), optional_param("account")],
+            "link": "/project?id={project}&settings=connectors&pitem={provider}/{id}",
+            "example": { "provider": with_mcp, "project": "PROJECT_ID", "id": "linear", "account": "system" },
+            "actions": [
+                action("list", "List", "agent", "atelier connector list --provider PROVIDER"),
+                action("login", "Sign in", "user", "atelier mcp login ID --provider PROVIDER"),
+                action("logout", "Sign out", "confirm", "atelier mcp logout ID --provider PROVIDER"),
+            ],
+        }),
+        json!({
             "id": "plugin",
             "title": "Plugin",
             "summary": "Install a plugin, or enable or disable it",

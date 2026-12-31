@@ -47,7 +47,7 @@ export function draftOf(server: CustomServer, needs: { name: string; description
     how: remote ? 'address' : 'command',
     url: server.url ?? '',
     headers: pairs(server.headers, remote ? wanted : []),
-    command: server.command ?? '',
+    command: joinCommand(server.command ? [server.command] : []),
     args: joinCommand(server.args ?? []),
     env: pairs(server.env, remote ? [] : wanted),
   };

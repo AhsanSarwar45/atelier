@@ -47,7 +47,13 @@ impl Mcp for Antigravity {
         let path = file(site);
         let place = self.places(site.project().is_some())[0];
         let root = load_json(&path)?;
-        Ok(entries(root.get("mcpServers")).map(|(id, config)| server(id, place, &path, config)).collect())
+        let sign_ins = SignIns::of(&site.folder);
+        let noted = |(id, config): (&str, &Value)| {
+            let mut server = server(id, place, &path, config);
+            sign_ins.note(&mut server);
+            server
+        };
+        Ok(entries(root.get("mcpServers")).map(noted).collect())
     }
 
     fn brought(&self, site: &Site) -> Result<Vec<Server>, String> {

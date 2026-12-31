@@ -31,7 +31,7 @@ import { LedgerEntries, type LedgerEntry } from '@/workbench/ledger-view';
 import { useOpenItem } from './item-page';
 import { DetailHeader, Label, ListEmpty, ListGroup, ListHeader, ListRow, MoreMenu } from './library-list';
 import { SettingRow, SettingsGroup } from './section';
-import { confirmLeave, useUnsavedChanges } from './unsaved-changes';
+import { useConfirmDiscard, useUnsavedChanges } from './unsaved-changes';
 import { slugOf } from './workflows-settings';
 
 export interface LedgerTopic {
@@ -149,6 +149,7 @@ function TopicPage({ projectId, topic, topics, onChanged, onBack }: {
   onBack: () => void;
 }) {
   const router = useRouter();
+  const { confirmLeave, confirmNavigate } = useConfirmDiscard();
   const start = { name: topic?.name ?? '', slug: topic?.slug ?? '', summary: topic?.summary ?? '' };
   const [draft, setDraft] = useState(start);
   // A new topic's ID follows its name until it is typed manually.
@@ -204,8 +205,7 @@ function TopicPage({ projectId, topic, topics, onChanged, onBack }: {
   }
 
   function openChat(chat: string) {
-    const search = typeof window === 'undefined' ? '' : window.location.search;
-    confirmLeave(() => router.push(addressWith(new URLSearchParams(search), { tab: 'chat', chat, message: null, settings: null, ptab: null, pitem: null, connector: null, find: null })));
+    confirmNavigate(() => router.push(addressWith(new URLSearchParams({ id: projectId }), { tab: 'chat', chat })));
   }
 
   const mergeName = others.find((t) => t.slug === into)?.name ?? '';

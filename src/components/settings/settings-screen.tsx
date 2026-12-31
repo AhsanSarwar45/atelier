@@ -31,7 +31,7 @@ import { RelatedLinks, type RelatedLink } from '@/components/settings/related-li
 import { SettingIcon } from '@/components/settings/setting-icon';
 import type { SettingsHit, SettingsPageDef } from '@/components/settings/settings-map';
 import { SettingsResults, SettingsSearchField, useFindSetting, useSettingsSearch } from '@/components/settings/settings-search';
-import { confirmLeave, UnsavedChangesDialog } from '@/components/settings/unsaved-changes';
+import { UnsavedChangesDialog, useConfirmDiscard } from '@/components/settings/unsaved-changes';
 import { ToolButton } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -101,6 +101,7 @@ export function SettingsScreen({
   onHit: (hit: SettingsHit) => void;
 }) {
   const phone = usePhoneScreen();
+  const { confirmLeave } = useConfirmDiscard();
   // A wide screen always shows a page: the first one, when the address names none.
   const shown = waiting ? null : (section ?? (phone ? null : (sections[0]?.id ?? null)));
   const open = sections.find((s) => s.id === shown) ?? null;

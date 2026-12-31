@@ -27,11 +27,18 @@ import { connectorName, type Connector, type ConnectorAccount, type ConnectorLis
 export function ProjectConnectors({
   projectId,
   projectName,
+  folder,
+  item,
+  onItem,
   connector,
   onConnector,
 }: {
   projectId: string;
   projectName: string;
+  folder: string;
+  /** The server of the repository whose page is open. */
+  item?: string | null;
+  onItem?: (item: string | null) => void;
   /** The connector whose sheet is open. */
   connector: string | null;
   onConnector: (id: string | null) => void;
@@ -91,7 +98,7 @@ export function ProjectConnectors({
           })}
         </SettingsGroup>
       )}
-      <RepositoryServers projectId={projectId} place={projectName} />
+      <RepositoryServers projectId={projectId} place={projectName} folder={folder} item={item} onItem={onItem} />
       <ConnectorSheet id={connector} onClose={() => onConnector(null)} />
       {sheet}
       {dialog}

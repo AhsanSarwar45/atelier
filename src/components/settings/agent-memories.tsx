@@ -14,7 +14,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { request } from '@/lib/api';
 
 import { ActionBar, BackToList, DetailEmpty, DetailHeader, Document, Label, ListEmpty, ListGroup, ListHeader, ListRow, MasterDetail } from './library-list';
-import { confirmClose, useUnsavedChanges } from './unsaved-changes';
+import { useConfirmDiscard, useUnsavedChanges } from './unsaved-changes';
 
 type Scope = 'global' | 'project';
 interface Memory { id: string; description: string; type: string; body: string }
@@ -33,6 +33,7 @@ const key = (m: Stored) => `${m.scope}-${m.id}`;
 export function AgentMemories({ projectPath, onChange, onOpenChange }: { projectPath?: string; onChange?: () => void; onOpenChange?: (open: boolean) => void }) {
   const scope: Scope = projectPath ? 'project' : 'global';
   const url = `/api/settings/library/memories?${new URLSearchParams(projectPath ? { path: projectPath } : {})}`;
+  const { confirmClose } = useConfirmDiscard();
   const [listing, setListing] = useState<Listing>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');

@@ -83,3 +83,52 @@ it('a server that needs no code opens its page as before', async () => {
   await waitFor(() => expect(window.open).toHaveBeenCalledWith(PAGE, '_blank', 'noopener'));
   expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+it('a sign-out reads the servers again', async () => {
+  answers['mcp.list'] = async () => list(server(['signOut'], 'signedIn'));
+  // A provider that signs out with a command answers with no list.
+  answers['mcp.logout'] = async () => {
+    answers['mcp.list'] = async () => list(server(['signIn'], 'notSignedIn'));
+    return { started: true };
+  };
+  render(<McpServersPanel provider={'made-up'} profileId="work" item="notes" onItem={() => {}} />);
+  fireEvent.click(await screen.findByTestId('mcp-page-logout-notes'));
+  await waitFor(() => expect(screen.getByTestId('mcp-auth-notes').textContent).toBe('Not signed in'));
+  expect(calls('mcp.logout')).toEqual([{ type: 'mcp.logout', ...about }]);
+});
+
+it('an imported server that needs a sign-in asks for it', async () => {
+  const key = 'user/notes';
+  const connector = {
+    id: 'notes', service: null, name: 'Notes', label: null, address: null, agentName: 'notes', icon: null, runs: 'remote', server: 'https://notes.example.com/mcp', builtIn: false,
+    access: null, signIn: 'oauth', state: 'signedOut', problem: null, accounts: [], newAccounts: true,
+  };
+  answers['connectors.own'] = async () => ({ servers: { [key]: { on: true, switchable: true, replacedBy: null, importable: true, icon: null } } });
+  answers['connectors.import.list'] = async () => ({
+    rows: [{ key: 'k', name: 'Notes', icon: null, service: null, runs: 'remote', needsSignIn: true, copies: [{ provider: 'made-up', profileId: 'work', name: 'Work', source: 'user', id: 'notes' }] }],
+  });
+  answers['connectors.import'] = async () => ({ ...NO_CONNECTORS, connectors: [connector] });
+  answers['connectors.sign-in'] = async () => ({ id: 'notes', url: PAGE });
+  answers['connectors.sign-in.status'] = async () => ({ state: 'waiting' });
+  answers['connectors.sign-in.cancel'] = async () => ({});
+  render(<McpServersPanel provider={'made-up'} profileId="work" />);
+  fireEvent.click(await screen.findByTestId('mcp-import-notes'));
+  await waitFor(() => expect(calls('connectors.sign-in')).toEqual([expect.objectContaining({ id: 'notes' })]));
+  expect(await screen.findByRole('dialog')).toHaveTextContent('Notes');
+});
+
+it('names the copy the provider runs, but not one that is off in Atelier', async () => {
+  const plugin = (id: string) => ({ ...server([]), id, name: 'notes', source: 'plugin', duplicateOf: 'notes' });
+  answers['mcp.list'] = async () => list({ ...server([]), source: 'user' }, plugin('one:notes'), plugin('two:notes'));
+  const its = (on: boolean) => ({ on, switchable: true, replacedBy: null, importable: false, icon: null });
+  const own = (first: boolean) => async () => ({ servers: { 'user/notes': its(first), 'plugin/one:notes': its(true), 'plugin/two:notes': its(true) } });
+  answers['connectors.own'] = own(true);
+  render(<McpServersPanel provider={'made-up'} profileId="work" />);
+  expect(await screen.findByTestId('mcp-duplicate-one:notes')).toBeVisible();
+  expect(screen.getByTestId('mcp-duplicate-two:notes')).toBeVisible();
+
+  answers['connectors.own'] = own(false);
+  window.dispatchEvent(new Event('focus'));
+  await waitFor(() => expect(screen.queryByTestId('mcp-duplicate-one:notes')).toBeNull());
+  expect(screen.getByTestId('mcp-duplicate-two:notes')).toBeVisible();
+});

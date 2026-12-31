@@ -28,7 +28,7 @@ import { SharedLibrary, type Category } from '@/components/settings/shared-libra
 import { TagsSettings } from '@/components/settings/tags-settings';
 import { TaskTypesSettings } from '@/components/settings/task-types-settings';
 import { TasksSwitch } from '@/components/settings/tasks-switch';
-import { confirmClose, confirmLeave } from '@/components/settings/unsaved-changes';
+import { useConfirmDiscard } from '@/components/settings/unsaved-changes';
 import { WatcherPresetsSettings } from '@/components/settings/watcher-presets-settings';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SignedOutMark, useStanding } from '@/workbench/account-standing';
@@ -62,6 +62,7 @@ function AccountFiles({ account, onAccount }: { account: string | null; onAccoun
       (listed[provider] ?? []).filter((p) => !p.system).map((p) => ({ id: p.id, label: `${name} · ${p.name}`, provider })),
     ),
   ];
+  const { confirmClose } = useConfirmDiscard();
   const chosen = accounts.find((a) => a.id === (account ?? SYSTEM_PROFILE)) ?? accounts[0];
   return (
     <div className="flex h-full flex-col">
@@ -90,6 +91,7 @@ function AccountFiles({ account, onAccount }: { account: string | null; onAccoun
 
 /** The page `here` opens. `patch` changes some parts of that address and keeps the rest. */
 export function useAppPage(here: URLSearchParams, patch: (changes: Record<string, string | null | undefined>) => void): SettingsContents {
+  const { confirmLeave } = useConfirmDiscard();
   const { providers, read } = useProviderList();
   const schemas = useProviderSchemas(providers);
   const ofProviders = useMemo(() => providerSections(providers, schemas), [providers, schemas]);

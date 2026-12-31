@@ -61,6 +61,7 @@ const ICONS: Record<string, LucideIcon> = {
   // Connectors
   'Only on this account': CircleUser,
   'From the repository': GitBranch,
+  'Off in this project': ToggleLeft,
 
   // General
   Appearance: Palette,

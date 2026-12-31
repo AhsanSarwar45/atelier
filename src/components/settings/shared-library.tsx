@@ -27,7 +27,7 @@ import { AgentMemories } from './agent-memories';
 import { ActionBar, BackToList, DetailEmpty, DetailHeader, Document, Fact, Label, ListEmpty, ListGroup, ListHeader, ListRow, MasterDetail, MoreMenu, StateDot, type Action, type Tone } from './library-list';
 import { SettingIcon } from './setting-icon';
 import { GUIDANCE_TABS } from './settings-map';
-import { confirmClose, useUnsavedChanges } from './unsaved-changes';
+import { useConfirmDiscard, useUnsavedChanges } from './unsaved-changes';
 
 type Condition = { op: string; path?: string; text?: string; pattern?: string; pointer?: string; key?: string; value?: unknown; name?: string; conditions?: Condition[]; condition?: Condition };
 type Kind = 'instruction' | 'skill' | 'output_style';
@@ -133,6 +133,7 @@ export function SharedLibrary({ projectPath, projectInstructions, category, onCa
   const [previewing, setPreviewing] = useState(false);
   const [projects, setProjects] = useState<{ name: string; path: string }[]>([]);
   const [imports, setImports] = useState<{ name: string; path: string; category: string }[]>();
+  const { confirmClose } = useConfirmDiscard();
   // The entry each tab has open, so coming back to a tab finds it where it was.
   const [chosen, setChosen] = useState<Partial<Record<Category, string>>>({});
   // On a phone the list and the document take turns; this is the document's turn.

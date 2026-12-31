@@ -83,6 +83,54 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
     }
   },
   {
+    "id": "mcp.project-server",
+    "title": "Project MCP server",
+    "summary": "Sign in to an MCP server that one project has, sign out, or enable or disable it",
+    "actions": [
+      {
+        "id": "list",
+        "label": "List",
+        "actor": "agent",
+        "command": "atelier connector list --provider PROVIDER"
+      },
+      {
+        "id": "login",
+        "label": "Sign in",
+        "actor": "user",
+        "command": "atelier mcp login ID --provider PROVIDER"
+      },
+      {
+        "id": "logout",
+        "label": "Sign out",
+        "actor": "confirm",
+        "command": "atelier mcp logout ID --provider PROVIDER"
+      }
+    ],
+    "params": [
+      {
+        "name": "provider",
+        "can": "mcp"
+      },
+      {
+        "name": "project"
+      },
+      {
+        "name": "id"
+      },
+      {
+        "name": "account",
+        "optional": true
+      }
+    ],
+    "link": "/project?id={project}&settings=connectors&pitem={provider}/{id}",
+    "example": {
+      "provider": "{provider}",
+      "project": "PROJECT_ID",
+      "id": "linear",
+      "account": "system"
+    }
+  },
+  {
     "id": "plugin",
     "title": "Plugin",
     "summary": "Install a plugin, or enable or disable it",

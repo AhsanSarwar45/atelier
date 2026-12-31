@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 
 import * as api from "@/lib/api";
-import { getProjects, type Project, type Tag } from "@/lib/db";
+import { getProjectsWithTags, type Project, type Tag } from "@/lib/db";
 
 export interface ProjectWithTags extends Project {
   tags: Tag[];
@@ -20,9 +20,10 @@ interface UseProjectResult {
  * Hook to fetch a single project by ID from SQLite
  *
  * @param projectId - The ID of the project to fetch
+ * @param aside - It is shown beside something else, such as in a chat: an archived one is found too, and it does not count as opened
  * @returns Object containing project data, loading state, error, and refetch function
  */
-export function useProject(projectId: string | null): UseProjectResult {
+export function useProject(projectId: string | null, { aside = false }: { aside?: boolean } = {}): UseProjectResult {
   // The API returns every project. Keep that response so a route change
   // selects its own folder immediately, even while the list refreshes.
   const [projects, setProjects] = useState<ProjectWithTags[]>([]);
@@ -38,13 +39,13 @@ export function useProject(projectId: string | null): UseProjectResult {
     if (!projectId) return;
 
     try {
-      const data = await getProjects();
+      const data = await getProjectsWithTags(aside);
       if (request !== generation.current) return;
       setProjects(data);
       if (!data.some((row) => row.id === projectId)) {
         throw new Error(`Project not found: ${projectId}`);
       }
-      if (touchedProjectIdRef.current !== projectId) {
+      if (!aside && touchedProjectIdRef.current !== projectId) {
         touchedProjectIdRef.current = projectId;
         api.projects.touch(projectId).catch((err) => {
           console.warn(`Failed to touch project ${projectId}:`, err);
@@ -59,10 +60,11 @@ export function useProject(projectId: string | null): UseProjectResult {
     } finally {
       if (request === generation.current) setLoaded(projectId);
     }
-  }, [projectId]);
+  }, [projectId, aside]);
 
   useEffect(() => {
     void fetchProject();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a counter: the newest request is the one to give up
     return () => { generation.current++; };
   }, [fetchProject]);
 

@@ -35,7 +35,7 @@ import { useDescribeReference } from '@/workbench/reference-names';
 import { CleanupFields } from './cleanup-conditions';
 import { DetailHeader, MoreMenu, StateDot } from './library-list';
 import { SettingRow, SettingsGroup } from './section';
-import { confirmLeave, useUnsavedChanges } from './unsaved-changes';
+import { useConfirmDiscard, useUnsavedChanges } from './unsaved-changes';
 import { WorkflowAgentPicker } from './workflow-agent';
 import { RunDialog, RunsList, useWorkflowRuns } from './workflow-runs';
 import { NEW_WORKFLOW, slugOf, stageCount, triggerSummary, type Stage, type StageAuto, type StageKind, type Workflow } from './workflows-settings';
@@ -112,6 +112,7 @@ export function WorkflowEditor({ id, workflows, commands, projectId, projectPath
   );
   const describe = useDescribeReference(commands);
 
+  const { confirmLeave } = useConfirmDiscard();
   // The pointer drags; the keyboard moves a picked-up stage itself, one place
   // per arrow, so a fast run of keys never outpaces a measurement.
   const sensors = useSensors(useSensor(PointerSensor));

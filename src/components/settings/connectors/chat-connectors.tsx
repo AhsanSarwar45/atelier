@@ -35,8 +35,9 @@ function serverHref({ provider, profileId }: ConnectorAccount, server: string): 
   return `/settings?${to}`;
 }
 
-function repositoryHref(projectId: string): string {
-  return `/project?${new URLSearchParams({ id: projectId, settings: 'connectors' })}`;
+/** The page of a server of the project, or of one kept out of it. */
+function projectServerHref(projectId: string, provider: string, server: string): string {
+  return `/project?${new URLSearchParams({ id: projectId, settings: 'connectors', pitem: `${provider}/${server}` })}`;
 }
 
 interface ChatConnectorsProps {
@@ -92,10 +93,11 @@ function Connectors({ sessionId, projectId, shown, state, account }: ChatConnect
 
   if (!now) return unread !== null ? <ReadFailed what="Couldn’t load the connectors." why={unread} onRetry={again} /> : <Spinner label="Loading…" size="sm" />;
 
-  const hrefOf = ({ id, server, repository }: ChatConnector) => {
+  const hrefOf = ({ id, server, ofProject }: ChatConnector) => {
     if (id !== null) return connectorHref(id);
-    if (repository) return projectId === null ? undefined : repositoryHref(projectId);
-    return account && server !== null ? serverHref(account, server) : undefined;
+    if (!account || server === null) return undefined;
+    if (!ofProject) return serverHref(account, server);
+    return projectId === null ? undefined : projectServerHref(projectId, account.provider, server);
   };
   const row = (c: ChatConnector, at: number, has: boolean) => {
     const connector = list?.connectors.find((one) => one.id === c.id);

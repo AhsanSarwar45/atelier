@@ -11,8 +11,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { useRouter } from 'next/navigation';
-
 import { Archive, ArchiveRestore, FolderSearch, Save, Trash2 } from 'lucide-react';
 
 import { AgentFilesBrowser } from '@/components/agent-files-browser';
@@ -72,19 +70,20 @@ export interface ProjectPageProps {
   connector: string | null;
   onConnector: (id: string | null) => void;
   onUpdated: () => void;
-  /** Called after the project was archived, restored or deleted, so the caller can leave. */
-  onGone?: () => void;
+  /** The project was archived, restored or deleted. */
+  onGone: (how: 'archived' | 'restored' | 'deleted') => void;
 }
 
 /** What one provider has to set for this project. */
 function ProjectProvider({
   provider,
+  projectId,
   folder,
   tab,
   onTab,
   item,
   onItem,
-}: Pick<ProjectPageProps, 'tab' | 'onTab' | 'item' | 'onItem'> & { provider: Provider; folder: string }) {
+}: Pick<ProjectPageProps, 'projectId' | 'tab' | 'onTab' | 'item' | 'onItem'> & { provider: Provider; folder: string }) {
   const info = useProvider(provider);
   const name = useProviderName(provider);
   const { schema, unread, retry } = useProviderSchema(provider);
@@ -119,7 +118,7 @@ function ProjectProvider({
         {known === 'plugins' ? (
           <ExtensionsPanel provider={provider} scope={scope} item={item} onItem={onItem} />
         ) : (
-          layer && <ProviderSettingsPanel provider={provider} schema={schema} scope={scope} page={known} layer={layer} />
+          layer && <ProviderSettingsPanel provider={provider} schema={schema} scope={scope} projectId={projectId} page={known} layer={layer} />
         )}
       </PageTabs>
     </div>
@@ -143,7 +142,6 @@ export function useProjectPage({
   onUpdated,
   onGone,
 }: ProjectPageProps): SettingsContents {
-  const router = useRouter();
   const { toast } = useToast();
   const [name, setName] = useState(projectName);
   const [path, setPath] = useState(projectPath);
@@ -248,17 +246,16 @@ export function useProjectPage({
     });
 
   const leave = useCallback(
-    async (act: () => Promise<void>, done: string) => {
+    async (act: () => Promise<void>, how: Parameters<typeof onGone>[0]) => {
       try {
         await act();
-        toast({ title: done });
-        onGone?.();
-        router.push('/');
+        toast({ title: { archived: 'Archived', restored: 'Restored', deleted: 'Deleted' }[how] });
+        onGone(how);
       } catch (err) {
         toast({ title: 'Action failed', description: err instanceof Error ? err.message : String(err), variant: 'destructive' });
       }
     },
-    [router, toast, onGone],
+    [toast, onGone],
   );
 
   const patch = <K extends keyof ProjectManifest>(key: K, value: Partial<ProjectManifest[K]>) =>
@@ -359,11 +356,11 @@ export function useProjectPage({
             <SettingsGroup title="Remove">
               <SettingRow label={archivedAt ? 'Archived' : 'Archive'} description={archivedAt ? undefined : 'Hide from the project list'}>
                 {archivedAt ? (
-                  <Button variant="outline" size="sm" onClick={() => void leave(() => api.projects.unarchive(projectId), 'Restored')}>
+                  <Button variant="outline" size="sm" onClick={() => void leave(() => api.projects.unarchive(projectId), 'restored')}>
                     <ArchiveRestore /> Restore
                   </Button>
                 ) : (
-                  <Button variant="outline" size="sm" onClick={() => void leave(() => api.projects.archive(projectId), 'Archived')}>
+                  <Button variant="outline" size="sm" onClick={() => void leave(() => api.projects.archive(projectId), 'archived')}>
                     <Archive /> Archive
                   </Button>
                 )}
@@ -382,15 +379,15 @@ export function useProjectPage({
                   title="Delete this project from the list?"
                   description="Its files stay on this computer."
                   action="Delete"
-                  onConfirm={() => void leave(() => api.projects.delete(projectId), 'Removed')}
+                  onConfirm={() => void leave(() => api.projects.delete(projectId), 'deleted')}
                 />
               </SettingRow>
             </SettingsGroup>
           </>
         )}
 
-        {provider && <ProjectProvider key={provider} provider={provider} folder={folder} tab={tabInAddress} onTab={onTab} item={item} onItem={onItem} />}
-        {open === 'connectors' && <ProjectConnectors projectId={projectId} projectName={projectName} connector={connector} onConnector={onConnector} />}
+        {provider && <ProjectProvider key={provider} provider={provider} projectId={projectId} folder={folder} tab={tabInAddress} onTab={onTab} item={item} onItem={onItem} />}
+        {open === 'connectors' && <ProjectConnectors projectId={projectId} projectName={projectName} folder={folder} item={item} onItem={onItem} connector={connector} onConnector={onConnector} />}
         {open === 'library' &&
           (manifest ? (
             <SharedLibrary

@@ -4,7 +4,7 @@
  */
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Check, Download, Import, LogIn } from 'lucide-react';
 
@@ -59,6 +59,14 @@ function Rows({ list, onImported, onClose }: { list: ConnectorList; onImported: 
   const [attempt, setAttempt] = useState(0);
   const [without, setWithout] = useState<string[]>([]);
   const [importing, setImporting] = useState(false);
+  /** An answer that comes after the sheet was closed says nothing to a later opening of it. */
+  const drawn = useRef(false);
+  useEffect(() => {
+    drawn.current = true;
+    return () => {
+      drawn.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -80,7 +88,7 @@ function Rows({ list, onImported, onClose }: { list: ConnectorList; onImported: 
     setImporting(false);
     if (!after) return;
     toast({ title: keys.length === 1 ? 'Connector imported' : `${keys.length} connectors imported` });
-    onImported(after.connectors.filter((c) => !before.has(c.id) && c.state === 'signedOut').map((c) => c.id));
+    if (drawn.current) onImported(after.connectors.filter((c) => !before.has(c.id) && c.state === 'signedOut').map((c) => c.id));
   };
 
   if (error !== null) return <ReadFailed what="Couldn’t load the servers." why={error} onRetry={() => setAttempt((n) => n + 1)} />;

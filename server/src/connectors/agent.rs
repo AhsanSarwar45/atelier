@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 use super::chat::{self, Place, Row, Shown};
 use super::definitions::{self, Definition, Server};
-use super::own::{self, World};
+use super::own::{self, Out, World};
 use super::store::{self, Connector, Saved};
 use super::CHROME;
 
@@ -86,8 +86,8 @@ pub fn find(saved: &Saved, world: &World, place: &Place, said: &str) -> Result<F
         return Ok(Found::connector(CHROME, chrome));
     }
     let own = own::of_chat(saved, world, &place.account, place.at());
-    let servers = own.has.into_iter().chain(own.left_out.into_iter().map(|(server, _)| server));
-    for server in servers {
+    let has = own.has.into_iter().map(|server| (server, None));
+    for (server, out) in has.chain(own.left_out.into_iter().map(|(server, out)| (server, Some(out)))) {
         let title = own::catalogue(&server).0;
         if !is(&server.id) && !is(&server.name) && !is(&title) {
             continue;
@@ -97,12 +97,12 @@ pub fn find(saved: &Saved, world: &World, place: &Place, said: &str) -> Result<F
         if named.is_some() && own::needs_sign_in(&server) {
             continue;
         }
-        return Ok(if own::in_repository(&place.account, &server) {
-            Found { control: "project-section.connectors", params: json!({"project": place.project.id}), title }
-        } else {
-            let params = json!({"provider": place.account.provider, "id": server.id, "account": place.account.profile_id});
-            Found { control: "mcp.server", params, title }
-        });
+        let mut params = json!({"provider": place.account.provider, "id": server.id, "account": place.account.profile_id});
+        let of_project = out == Some(Out::OffInProject) || own::is_of_project(&place.account, &server);
+        if of_project {
+            params["project"] = json!(place.project.id);
+        }
+        return Ok(Found { control: if of_project { "mcp.project-server" } else { "mcp.server" }, params, title });
     }
     if let Some(service) = named.or_else(|| all.iter().find(|one| describes_service(said, one))) {
         return Ok(Found::service(service));

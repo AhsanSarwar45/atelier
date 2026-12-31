@@ -20,7 +20,8 @@ serves to the agents of every provider. The user signs in once, in Atelier.
   read and write: many do not say which of their tools only read.
 - A second sign-in with the same name gets a number ("Notion · Studio 2"). Agents
   see each as a server of its own (`notion`, `notion-studio`,
-  `notion-studio-2`).
+  `notion-studio-2`). A name the user did not type follows the sign-in: signing
+  in as somebody else renames it.
 - Removing access, and Read only, apply at once in open chats. A connector that
   was added arrives after the current turn.
 - Disconnecting deletes the tokens here and asks the service to revoke them. It
@@ -34,15 +35,24 @@ from: on an account's Connectors tab under "Only on this account" (the
 provider's settings files, claude.ai, a plugin), and on a project's page under
 "From the repository" (`.mcp.json`, `.codex/config.toml`,
 `.agents/mcp_config.json`). A repository's servers that a provider starts
-without asking are shown as on. The user can turn them off there. An account's
-own servers can be imported as connectors (**Import**), except those of a
+without asking are shown as on. The user can turn them off there, for every
+account of the provider. Each account signs in to them for itself, on the
+server's page. An account's own server that the provider's settings keep out of
+one project is on that project's page under "Off in this project", and can be
+turned on there. Otherwise an own server is switched for the whole account.
+
+An account's own servers can be imported as connectors (**Import**), except those of a
 plugin, of claude.ai and of Antigravity.
 
 ### One service, two copies
 
 If an account already has the service of its own when Atelier's connector
 reaches it, the account's copy is switched off in Atelier's chats and says
-"Replaced by Slack · Acme". The provider's files are not edited, so its
+"Replaced by Slack · Acme". That happens once the connector works: until it is
+signed in to, the chats keep the copy. A server in a project's folder is
+replaced only by a connector that reaches that project. Copies are left out one
+by one, by the name the provider has for them, so another server at the same
+address stays. The provider's files are not edited, so its
 terminals keep the copy. The user can switch the copy on again. It does not
 come back by itself, neither when Atelier's connector is removed nor in a
 project the connector is not given to: taking a service away would otherwise
@@ -81,18 +91,26 @@ Every chat gets one token when its agent starts. An agent reaches a connector at
 connector's accounts and projects on every request. A chat never holds a token
 of the service. The token ends with the agent.
 
+A start of a sign-in carries a name that the screen makes for it (`attempt`).
+Closing the screen cancels that start by its name, also before the service has
+answered. What was cancelled leaves no connector, no token and no program
+behind, and does not touch another start for the same connector. A service's
+answer is used only for the server it is about: metadata that names another
+server as the protected resource is not used.
+
 A signed-out connector answers a tool call with an error result that says so. It
 never answers 401, because an agent would then start a sign-in of its own.
 
 `tools/list` is answered from a saved copy, so a chat starts at the same speed
-with a slow service. The copy is refreshed in the background.
+with a slow service. The copy is refreshed in the background, for a program on
+this computer at most once a day unless a chat has it running.
 
 An MCP server that runs on this computer goes the same way. Atelier starts it
 for a chat on its first tool call and ends it with the chat's agent.
 
 A provider's adapter says three things: how its agent is told of the servers
-Atelier serves (`connectors`), which servers an account brings to a chat
-(`Mcp::brought`), and how some of them are left out of one chat
+Atelier serves (`connectors`), which servers an account or a project
+brings to a chat (`Mcp::brought`), and how some of them are left out of one chat
 (`Mcp::leave_out`).
 
 A window learns of a change from the app's change feed: `connectors`, and

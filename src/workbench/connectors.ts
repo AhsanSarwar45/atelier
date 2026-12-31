@@ -4,7 +4,7 @@
  * `connectors.*` commands take and answer; `server/src/connectors/commands.rs`
  * is the other side.
  */
-import type { Provider } from '@/workbench/protocol';
+import type { McpServer, Provider } from '@/workbench/protocol';
 
 /** The projects an account gets a connector in, by project id. `allBut` takes in projects added later; `only` does not. */
 export type ConnectorProjects = { allBut: string[] } | { only: string[] };
@@ -199,6 +199,14 @@ export interface OwnServer {
   icon: string | null;
 }
 
+/** An account that reads a server's definition in a project, and its own sign-in there. */
+export interface RepositoryServerAccount {
+  profileId: string;
+  name: string | null;
+  auth: NonNullable<McpServer['auth']> | null;
+  actions: ('signIn' | 'signOut')[];
+}
+
 /** A server a file of the repository defines, for the provider that reads the file. */
 export interface RepositoryServer {
   provider: Provider;
@@ -206,24 +214,34 @@ export interface RepositoryServer {
   id: string;
   name: string;
   icon: string | null;
-  /** The file, relative to the project: ".mcp.json". */
+  /**
+   * It is not the repository's: an account brings it to its other projects,
+   * and the provider's settings keep it out of this one. One row an account.
+   */
+  ofAccount: boolean;
+  /** The file, relative to the project: ".mcp.json". For one of an account, where it has it from. */
   file: string;
   runs: 'remote' | 'computer';
+  transport: McpServer['transport'];
   url: string | null;
   command: string | null;
   args: string[];
   on: boolean;
   switchable: boolean;
+  /** The connector used in its place. */
+  replacedBy: { id: string; name: string } | null;
+  /** The accounts that read it here. */
+  accounts: RepositoryServerAccount[];
 }
 
 /** A server in a chat, or one that is not. */
 export interface ChatConnector {
   /** The connector, or null for a server that is not Atelier's. */
   id: string | null;
-  /** That server's id, the place that defines it, and whether that is a file of the repository. */
+  /** That server's id, the place that defines it, and whether the project's page has it. */
   server: string | null;
   source: string | null;
-  repository: boolean;
+  ofProject: boolean;
   name: string;
   /** What the chat's agent calls it. */
   agentName: string;
@@ -250,6 +268,8 @@ interface SignInFields {
   clientSecret?: string;
   key?: string;
   origin: string;
+  /** A name of its own for this try, so that it can be cancelled before it is answered. */
+  attempt?: string;
 }
 
 export type ConnectorCommand =
@@ -276,6 +296,8 @@ export type ConnectorCommand =
   | { type: 'connectors.sign-in.status'; id: string }
   /** → { ok: true }. For a browser on another device: the address the sign-in ended on. */
   | { type: 'connectors.sign-in.paste'; id: string; address: string }
+  /** By the name it was started with, or as the start answered it. */
+  | { type: 'connectors.sign-in.cancel'; attempt: string }
   | { type: 'connectors.sign-in.cancel'; id: string }
   /** The rest of the changes → ConnectorList */
   | { type: 'connectors.sign-out'; id: string }

@@ -1,9 +1,12 @@
 'use client';
 
 import { projectsOf } from '@/components/settings/connectors/reach';
+import { RepositoryServers } from '@/components/settings/connectors/repository-servers';
 import { useConnectors } from '@/components/settings/connectors/use-connectors';
 import { McpServersPanel } from '@/components/settings/mcp-servers-panel';
+import { ReadFailed } from '@/components/ui/read-failed';
 import { Spinner } from '@/components/ui/spinner';
+import { useProject } from '@/hooks/use-project';
 import { ConnectorRows } from '@/workbench/controls/connector-control';
 import { SYSTEM_PROFILE, type Provider } from '@/workbench/protocol';
 
@@ -21,4 +24,12 @@ export function McpServerControl({ provider, id, account }: { provider: Provider
   // A connector this account does not have leaves its name to a server of the account's own.
   const here = named && (named.id === id || projectsOf(named.accounts, { provider, profileId }) !== null);
   return here ? connector : <McpServersPanel provider={provider} profileId={profileId} only={id} none={connector || <p className="text-sm text-t-tertiary">Not found</p>} />;
+}
+
+/** A server of a project's own files, or one of the account that is off there. */
+export function ProjectServerControl({ provider, project: projectId, id, account }: { provider: Provider; project: string; id: string; account?: string }) {
+  const { project, error, refetch } = useProject(projectId);
+  if (error) return <ReadFailed what="Couldn’t load the project." why={error.message} onRetry={() => void refetch()} />;
+  if (!project) return <Spinner label="Loading…" size="sm" />;
+  return <RepositoryServers projectId={project.id} place={project.name} folder={project.localPath || project.path} only={{ provider, id, profileId: account }} />;
 }

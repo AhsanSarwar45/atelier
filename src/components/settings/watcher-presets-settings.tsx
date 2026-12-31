@@ -29,7 +29,7 @@ import { request } from '@/lib/api';
 import { useOpenItem } from './item-page';
 import { DetailHeader, Label, ListEmpty, ListGroup, ListHeader, ListRow, MoreMenu, StateDot, type Tone } from './library-list';
 import { SettingRow, SettingsGroup } from './section';
-import { confirmLeave, useUnsavedChanges } from './unsaved-changes';
+import { useConfirmDiscard, useUnsavedChanges } from './unsaved-changes';
 import {
   runsSummary,
   settingsDraftOf,
@@ -257,6 +257,7 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
   onDuplicate: (preset: WatcherPreset) => void;
   onBack: () => void;
 }) {
+  const { confirmLeave } = useConfirmDiscard();
   const start = useMemo(() => {
     if (!copyOf) return draftOf(preset);
     return { ...draftOf(copyOf), name: `${copyOf.name} copy` };
