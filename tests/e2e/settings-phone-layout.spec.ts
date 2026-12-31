@@ -7,8 +7,8 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 /**
  * Settings screens on a phone: a switch, a checkbox or a button stays beside
- * its setting's words, while a select or a text box still gets the full
- * width under them; a placeholder fits its field; a path field shows the end
+ * its setting's words, while a select or a text box starts under the label and
+ * is as wide as the words' column; a placeholder fits its field; a path field shows the end
  * of the path, which names the program; and a group's description is not
  * squeezed beside the group's buttons.
  *
@@ -20,15 +20,20 @@ const results = 'tests/results/settings-phone-layout';
 test.beforeAll(() => mkdirSync(results, { recursive: true }));
 test.beforeEach(async ({ page }) => page.setViewportSize({ width: 390, height: 844 }));
 
-/** The control sits on the right of its row, on the words' first lines rather than under them. */
+/**
+ * Where a control is in its row: under the words or beside them, how far from
+ * the row's right edge, and how it fills the column of the words, which begins
+ * after the setting's icon.
+ */
 async function besideWords(control: Locator) {
   return control.evaluate((el) => {
     let row: Element | null = el;
     while (row && !(row.parentElement?.classList.contains('divide-y'))) row = row.parentElement;
-    const words = row!.firstElementChild!.getBoundingClientRect();
+    const column = row!.lastElementChild!;
+    const words = column.firstElementChild!.getBoundingClientRect();
     const box = el.getBoundingClientRect();
     const frame = row!.getBoundingClientRect();
-    return { under: box.top >= words.bottom - 1, right: frame.right - box.right };
+    return { under: box.top >= words.bottom - 1, right: frame.right - box.right, indent: box.left - words.left, share: box.width / column.getBoundingClientRect().width };
   });
 }
 
@@ -68,12 +73,8 @@ test('a select and a text box still take the full width under their words', asyn
       await open(page, `/project?id=${id}&settings=${section}`, field);
       const at = await besideWords(field);
       expect(at.under).toBe(true);
-      const share = await field.evaluate((el) => {
-        let row: Element | null = el;
-        while (row && !(row.parentElement?.classList.contains('divide-y'))) row = row.parentElement;
-        return el.getBoundingClientRect().width / (row!.getBoundingClientRect().width - 24);
-      });
-      expect(share).toBeGreaterThan(0.95);
+      expect(at.share).toBeGreaterThan(0.95);
+      expect(Math.abs(at.indent), `${section}: the control starts under its label`).toBeLessThanOrEqual(1);
     }
     // The folder is a long path; the field shows its end.
     const folder = page.locator('input.font-mono').first();

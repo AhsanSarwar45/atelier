@@ -73,6 +73,19 @@ async function tapOverVideo(page: Page, name: 'Minimize' | 'Videos'): Promise<vo
   }).toPass({ timeout: 10_000 });
 }
 
+/** Whether the controls of the mini player show. */
+const controls = (page: Page) => mini(page).getByTestId('mini-player-controls');
+const shownNow = (page: Page) => controls(page).getAttribute('data-shown');
+
+/** Presses a control of the mini player, after a tap on the image has shown it. */
+async function tapMini(page: Page, name: 'Pause' | 'Play' | 'Expand' | 'Close'): Promise<void> {
+  await expect(async () => {
+    if ((await shownNow(page)) !== 'yes') await page.touchscreen.tap(...(Object.values(await onImage(page)) as [number, number]));
+    await expect(controls(page)).toHaveAttribute('data-shown', 'yes', { timeout: 300 });
+    await button(mini(page), name).tap({ timeout: 500 });
+  }).toPass({ timeout: 10_000 });
+}
+
 /** One finger from a point. A step takes a frame and `wait` milliseconds. `held` runs before it is lifted. */
 async function pull(page: Page, from: { x: number; y: number }, by: number | { x: number; y: number }, { steps = 12, wait = 0, held }: { steps?: number; wait?: number; held?: () => Promise<void> } = {}): Promise<void> {
   const way = typeof by === 'number' ? { x: 0, y: by } : by;
@@ -92,6 +105,37 @@ const onImage = async (page: Page, across = 0.5, along = 0.5) => {
   const { x, y, width, height } = await image(page);
   return { x: x + width * across, y: y + height * along };
 };
+
+/// given: a video that plays as the mini player
+/// when: it is left alone, tapped where Pause is, left alone, tapped, paused, and tapped beside the controls
+/// then: only the video shows until it is tapped, and that tap does nothing else; the controls and the Expand icon go away by themselves, but stay while it is paused; the last tap opens the page of the video
+test('the mini player shows its controls when it is tapped', async ({ page, request }) => {
+  await sift(request, { tapping001: { level: 80, duration: 120 }, tapping002: { level: 70 } });
+  await page.goto('/sift');
+  await card(page, 'Video tapping001').getByRole('link').first().tap();
+  await playing(page);
+  await tapOverVideo(page, 'Minimize');
+  await isMini(page);
+  const opacity = () => controls(page).evaluate((part) => Number(getComputedStyle(part).opacity));
+  await expect.poll(opacity, { message: 'only the video shows' }).toBe(0);
+  await page.screenshot({ path: SHOT('phone-mini-player-at-rest') });
+
+  await page.touchscreen.tap(...(Object.values(await onImage(page, 0.1, 0.18)) as [number, number]));
+  await expect.poll(opacity).toBe(1);
+  expect(await paused(page), 'the first tap only shows the controls').toBe(false);
+  await expect(page).toHaveURL(/\/sift$/);
+  await expect(mini(page).getByTestId('mini-player-expand-icon')).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: SHOT('phone-mini-player-controls') });
+  await expect.poll(opacity, { message: 'they go away by themselves' }).toBe(0);
+
+  await tapMini(page, 'Pause');
+  expect(await paused(page)).toBe(true);
+  await page.waitForTimeout(3500);
+  expect(await opacity(), 'they stay while it is paused').toBe(1);
+  await page.touchscreen.tap(...(Object.values(await onImage(page, 0.8, 0.8)) as [number, number]));
+  await expect(page).toHaveURL(/\/sift\/video/);
+  await isOpen(page);
+});
 
 /// given: a list of videos on a phone
 /// when: a video is opened, brought down with the button, the section is changed, it is paused and played there, and it is brought up again and closed
@@ -121,13 +165,13 @@ test('a video becomes a mini player', async ({ page, request }) => {
   await page.getByRole('tab', { name: 'Library' }).tap();
   await expect(page).toHaveURL(/view=library/);
   await playing(page);
-  await button(mini(page), 'Pause').tap();
+  await tapMini(page, 'Pause');
   expect(await paused(page)).toBe(true);
-  await button(mini(page), 'Play').tap();
+  await tapMini(page, 'Play');
   await playing(page);
 
   const before = await time(page);
-  await button(mini(page), 'Expand').tap();
+  await tapMini(page, 'Expand');
   await expect(page).toHaveURL(/\/sift\/video\?id=/);
   await isOpen(page);
   await expect(page).toHaveTitle(/^Bread and work/);
@@ -138,7 +182,7 @@ test('a video becomes a mini player', async ({ page, request }) => {
   await tapOverVideo(page, 'Minimize');
   await expect(page, 'the section that was open last').toHaveURL(/view=library/);
   await isMini(page);
-  await button(mini(page), 'Close').tap();
+  await tapMini(page, 'Close');
   await expect(player(page)).toHaveCount(0);
   await expect(page.locator('video')).toHaveCount(0);
 });
@@ -172,7 +216,7 @@ test('a finger brings the video down', async ({ page, request }) => {
   await expect(page).toHaveURL(/\/sift$/);
   await isMini(page);
 
-  await page.touchscreen.tap(...(Object.values(await onImage(page)) as [number, number]));
+  await tapMini(page, 'Expand');
   await expect(page).toHaveURL(/\/sift\/video/);
   await isOpen(page);
 
@@ -222,7 +266,7 @@ test('a finger moves the mini player to another corner, and two change its size'
   await endsAbove(page, 844 - SECTIONS - MARGIN - HEIGHT * 1.5);
   await playing(page);
 
-  await button(mini(page), 'Expand').tap();
+  await tapMini(page, 'Expand');
   await isOpen(page);
   await tapOverVideo(page, 'Minimize');
   await isMini(page, { right: false }, WIDTH * 1.5);
@@ -244,7 +288,7 @@ test('a video becomes a mini player on its side and from full screen', async ({ 
   await page.screenshot({ path: SHOT('phone-side-mini-player') });
 
   const fill = async () => {
-    await button(mini(page), 'Expand').tap();
+    await tapMini(page, 'Expand');
     await isOpen(page, 844);
     await button(player(page), 'Full screen').tap();
     await expect.poll(async () => (await image(page)).height).toBe(390);
@@ -297,7 +341,7 @@ test('Back brings a video down, and another one takes its place', async ({ page,
   await expect(other, 'the list is where it was left').toBeInViewport();
   await expect(page.locator('video')).toHaveCount(1);
 
-  await button(mini(page), 'Expand').tap();
+  await tapMini(page, 'Expand');
   await isOpen(page);
   await page.goBack();
   await isMini(page);
@@ -316,7 +360,7 @@ test('a video that was opened by its address', async ({ page, request }) => {
   await isMini(page);
   await expect(shown(page).first()).toBeVisible();
   expect(await same(page)).toBe('yes');
-  await button(mini(page), 'Expand').tap();
+  await tapMini(page, 'Expand');
   await isOpen(page);
   await expect(page.getByRole('tab', { name: 'Score' })).toHaveAttribute('aria-selected', 'true');
 
@@ -383,7 +427,7 @@ test('a video plays on while the user goes to a chat', async ({ page, request })
 
   for (const back of [() => page.goBack(), () => tapOverVideo(page, 'Minimize')]) {
     const before = await time(page);
-    await button(mini(page), 'Expand').tap();
+    await tapMini(page, 'Expand');
     await isOpen(page);
     await expect(messageBox(page)).toBeHidden();
     await expect(page).toHaveURL(chat);
@@ -407,7 +451,7 @@ test('a video plays on while the user goes to a chat', async ({ page, request })
 test('the page of a video over a chat', async ({ page, request }) => {
   test.setTimeout(60_000);
   const chat = await downInChat(page, request, 'staying00');
-  await button(mini(page), 'Expand').tap();
+  await tapMini(page, 'Expand');
   await isOpen(page);
   await page.getByRole('tab', { name: 'Score' }).tap();
   await expect(page.getByRole('tab', { name: 'Score' })).toHaveAttribute('aria-selected', 'true');
@@ -436,7 +480,7 @@ test('the page of a video over a chat', async ({ page, request }) => {
   await page.goBack();
   await expect(page).toHaveURL(chat);
   await isInChat(page, replies(page));
-  await button(mini(page), 'Close').tap();
+  await tapMini(page, 'Close');
   await expect(page.locator('video')).toHaveCount(0);
   await expect.poll(async () => { const [message, box] = [(await replies(page).boundingBox())!, (await messageBox(page).boundingBox())!]; return box.y - message.y - message.height; }, { message: 'no room is left free' }).toBeLessThan(70);
 });
@@ -447,7 +491,7 @@ test('the page of a video over a chat', async ({ page, request }) => {
 test('the buttons on the image, and the way to the videos', async ({ page, request }) => {
   test.setTimeout(60_000);
   const chat = await downInChat(page, request, 'choosing0');
-  await button(mini(page), 'Expand').tap();
+  await tapMini(page, 'Expand');
   await isOpen(page);
   const [minimise, videos] = [button(player(page), 'Minimize'), button(player(page), 'Videos')];
   await expect.poll(() => shows(videos), 'they go away by themselves').toBe(0);
@@ -474,7 +518,7 @@ test('the buttons on the image, and the way to the videos', async ({ page, reque
   expect(await same(page), 'the video was never loaded again').toBe('yes');
   await page.screenshot({ path: SHOT('phone-videos-from-chat') });
 
-  await button(mini(page), 'Expand').tap();
+  await tapMini(page, 'Expand');
   await isOpen(page);
   await expect(player(page).getByLabel('Videos', { exact: true })).toHaveCount(0);
   await tapOverVideo(page, 'Minimize');
@@ -546,7 +590,7 @@ test('the video floats over other apps', async ({ page, request }) => {
   await isInChat(page, replies(page));
   await expect(page).toHaveURL(chat);
 
-  await button(mini(page), 'Expand').tap();
+  await tapMini(page, 'Expand');
   await isOpen(page);
   await expect.poll(near, { message: 'the app knows where the open video is' }).toBe(true);
   await float();
@@ -567,7 +611,7 @@ test('the video floats over other apps', async ({ page, request }) => {
   await isInChat(page, replies(page));
 
   expect(await same(page), 'the video was never loaded again').toBe('yes');
-  await button(mini(page), 'Close').tap();
+  await tapMini(page, 'Close');
   await expect.poll(async () => (await told(page))?.playing).toBe(false);
 });
 
@@ -601,7 +645,7 @@ test('each icon of the app opens its side where it was left', async ({ page, req
     await inChat();
   }
 
-  await button(mini(page), 'Expand').tap();
+  await tapMini(page, 'Expand');
   await isOpen(page);
   await press(page, 'atelier');
   await inChat();
@@ -621,7 +665,7 @@ test('each icon of the app opens its side where it was left', async ({ page, req
   await playing(page);
   expect(await same(page), 'the video was never loaded again').toBe('yes');
 
-  await button(mini(page), 'Close').tap();
+  await tapMini(page, 'Close');
   await press(page, 'sift');
   await expect(page).toHaveURL(/\/sift$/);
   await expect(shown(page).first()).toBeVisible();

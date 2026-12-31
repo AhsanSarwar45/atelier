@@ -15,6 +15,7 @@ import type { Spoken } from '@/sift/captions';
 import { thumbnail } from '@/sift/card';
 import { ClaimNote } from '@/sift/player/claim-note';
 import { Controls, type MenuName } from '@/sift/player/controls';
+import { IDLE } from '@/sift/player/idle';
 import { MiniPlayer } from '@/sift/player/mini';
 import { lightOf, usePlayer, type Player, type Segment } from '@/sift/player/player';
 import { useMediaSession } from '@/sift/player/session';
@@ -25,8 +26,6 @@ import { Surface } from '@/sift/player/surface';
 
 /** Below this width the controls share one menu. */
 const NARROW = 640;
-/** What lies on the image goes away after this long without a movement: on a phone, and in full screen. */
-const IDLE = 2600;
 const NO_CLAIMS: Claim[] = [];
 const NO_SHORTCUTS: ReturnType<typeof shortcutsOf> = [];
 

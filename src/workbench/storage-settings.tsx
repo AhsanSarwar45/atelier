@@ -268,7 +268,7 @@ function ChatAges({ usage }: { usage: StorageUsage }) {
             <th className="px-4 py-2 font-medium">Last used</th>
             <th className="px-2 py-2 text-right font-medium">Chats</th>
             <th className="px-2 py-2 text-right font-medium">Size</th>
-            <th className="px-2 py-2 text-right font-medium">Images and files</th>
+            <th className="px-2 py-2 text-right font-medium max-sm:pr-4">Images and files</th>
             <th className="hidden w-1/4 px-4 py-2 sm:table-cell" aria-hidden />
           </tr>
         </thead>
@@ -278,7 +278,7 @@ function ChatAges({ usage }: { usage: StorageUsage }) {
               <td className="px-4 py-2 text-t-secondary">{AGE_LABELS[age.id]}</td>
               <td className="px-2 py-2 text-right tabular-nums">{age.chats.toLocaleString()}</td>
               <td className="px-2 py-2 text-right tabular-nums">{age.chats ? bytesWords(age.bytes) : '—'}</td>
-              <td className="px-2 py-2 text-right tabular-nums">{age.media ? bytesWords(age.media) : '—'}</td>
+              <td className="px-2 py-2 text-right tabular-nums max-sm:pr-4">{age.media ? bytesWords(age.media) : '—'}</td>
               <td className="hidden px-4 py-2 sm:table-cell">
                 <div className="flex h-1.5 overflow-hidden rounded-full bg-muted">
                   <div style={{ width: `${(age.bytes / largest) * 100}%`, background: PART_COLORS.chats }} />

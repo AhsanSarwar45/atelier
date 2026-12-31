@@ -102,7 +102,7 @@ export function ListRow({ testId, title, subtitle, tone, stateLabel, showState, 
           <span className="truncate text-sm font-medium">{title}</span>
           <span className={cn('ml-auto shrink-0 text-[0.6875rem] text-t-muted', !showState && 'sr-only')}>{stateLabel}</span>
         </span>
-        {subtitle && <span className="mt-0.5 block truncate pl-6 text-xs text-t-muted">{subtitle}</span>}
+        {subtitle && <span className="mt-0.5 line-clamp-2 break-words pl-6 text-xs text-t-muted sm:line-clamp-1">{subtitle}</span>}
       </Row>
       {trailing && <div className="relative z-10 shrink-0">{trailing}</div>}
     </li>

@@ -683,17 +683,21 @@ function PlanFields({ type, plan, entries, cwd }: {
 
 /* ------------------------------------------------------------------ results */
 
+/** A value of a target. On a phone, where the table has no header row, its label is above it. */
+const VALUE = 'whitespace-normal px-2 py-1.5 max-sm:before:block max-sm:before:text-xs max-sm:before:font-normal max-sm:before:text-muted-foreground max-sm:before:content-[attr(data-label)]';
+
 function OptimizationResultTable({ plan, result }: { plan: Loose; result: Loose }) {
   const targets = list(plan.targets) as unknown as OptimizationTarget[];
   const outcomes = byId(list(result.targets));
   return (
     <div className="space-y-2">
       <Field label="Method">{str(result.method)}</Field>
-      <Table data-testid="optimization-table">
-        <TableHeader>
+      {/* On a phone each target is a block: its name, and the three values under it. */}
+      <Table data-testid="optimization-table" className="max-sm:block max-sm:w-full">
+        <TableHeader className="max-sm:hidden">
           <TableRow>{['Target', 'Before', 'After', 'Goal', ''].map((h, i) => <TableHead key={i} className="px-2 py-1.5">{h}</TableHead>)}</TableRow>
         </TableHeader>
-        <TableBody>
+        <TableBody className="max-sm:block">
           {targets.map((t) => {
             const o = outcomes.get(t.id) as unknown as OptimizationOutcome | undefined;
             const after = num(o?.after);
@@ -702,15 +706,15 @@ function OptimizationResultTable({ plan, result }: { plan: Loose; result: Loose 
             const runs = o ? str(o.runs) : '';
             return [
               <TableRow key={t.id} data-testid="optimization-row" data-met={met === null ? 'pending' : met ? 'yes' : 'no'}
-                className={cn(note && 'border-b-0', met === false && 'bg-[var(--color-warning-soft)]')}>
-                <TableCell className="max-w-64 whitespace-normal px-2 py-1.5 font-medium text-foreground">
+                className={cn('max-sm:grid max-sm:grid-cols-3', note && 'border-b-0', met === false && 'bg-[var(--color-warning-soft)]')}>
+                <TableCell className="max-w-64 whitespace-normal px-2 py-1.5 font-medium text-foreground max-sm:col-span-2">
                   <span className="break-words">{t.name}</span>
                   {runs && <span className="block font-normal text-muted-foreground">{`${runs} ${runs === '1' ? 'run' : 'runs'}`}</span>}
                 </TableCell>
-                <TableCell className="px-2 py-1.5 tabular-nums">{o ? `${str(o.before)} ${t.unit}` : '—'}</TableCell>
-                <TableCell className="px-2 py-1.5 font-semibold tabular-nums text-foreground">{after !== null ? `${after} ${t.unit}` : '—'}</TableCell>
-                <TableCell className="px-2 py-1.5 tabular-nums">{`${t.target} ${t.unit}`}</TableCell>
-                <TableCell className="px-2 py-1.5">
+                <TableCell data-label="Before" className={cn(VALUE, 'tabular-nums')}>{o ? `${str(o.before)} ${t.unit}` : '—'}</TableCell>
+                <TableCell data-label="After" className={cn(VALUE, 'font-semibold tabular-nums text-foreground')}>{after !== null ? `${after} ${t.unit}` : '—'}</TableCell>
+                <TableCell data-label="Goal" className={cn(VALUE, 'tabular-nums')}>{`${t.target} ${t.unit}`}</TableCell>
+                <TableCell className="px-2 py-1.5 max-sm:col-start-3 max-sm:row-start-1">
                   {met !== null && (
                     <Badge variant={met ? 'success' : 'warning'} appearance="light" size="sm">
                       {met ? <Check aria-hidden /> : <AlertTriangle aria-hidden />}<span>{met ? 'Met' : 'Missed'}</span>
@@ -719,8 +723,8 @@ function OptimizationResultTable({ plan, result }: { plan: Loose; result: Loose 
                 </TableCell>
               </TableRow>,
               note ? (
-                <TableRow key={`${t.id}:note`} className={cn(met === false && 'bg-[var(--color-warning-soft)]')}>
-                  <TableCell colSpan={5} className={cn('max-w-0 whitespace-normal px-2 pb-1.5 pt-0 text-xs', met ? 'text-muted-foreground' : 'text-[var(--color-warning-accent)]')}>{note}</TableCell>
+                <TableRow key={`${t.id}:note`} className={cn('max-sm:block', met === false && 'bg-[var(--color-warning-soft)]')}>
+                  <TableCell colSpan={5} className={cn('max-w-0 max-sm:block max-sm:max-w-none whitespace-normal px-2 pb-1.5 pt-0 text-xs', met ? 'text-muted-foreground' : 'text-[var(--color-warning-accent)]')}>{note}</TableCell>
                 </TableRow>
               ) : null,
             ];
@@ -1292,7 +1296,7 @@ export function CompactPlan({ task }: { task: Task }) {
               className="flex min-w-0 flex-wrap items-center gap-x-2 rounded-sm text-sm sm:flex-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <Icon aria-label={item.declined !== undefined ? 'Declined' : item.state === 'met' ? 'Met' : item.state === 'missed' ? 'Missed' : 'Open'} className={cn('size-3.5 shrink-0',
                 item.state === 'open' ? 'text-muted-foreground' : item.state === 'met' ? 'text-[var(--color-success-accent)]' : 'text-[var(--color-warning-accent)]')} />
-              <span className={cn('min-w-0 truncate', item.state === 'open' && 'text-muted-foreground')}>{item.text}</span>
+              <span className={cn('min-w-0 flex-1 basis-0 truncate', item.state === 'open' && 'text-muted-foreground')}>{item.text}</span>
               {item.declined !== undefined && (
                 <span data-testid="task-plan-item-declined" className="min-w-0 basis-full break-words pl-[22px] text-xs text-muted-foreground sm:basis-auto sm:shrink sm:truncate sm:pl-0">{`Declined: ${item.declined}`}</span>
               )}

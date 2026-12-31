@@ -3,6 +3,7 @@
 
 import { useEffect, useId, useState, type ReactNode } from 'react';
 
+import { SettingIcon } from '@/components/settings/setting-icon';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
@@ -98,17 +99,28 @@ export function NumberField({ label, caption, value, min, max, unit, whole, onCh
 }
 
 /** One setting whose controls belong together under its name. */
-export function Named({ name, description, children, className }: { name: string; description?: ReactNode; children: ReactNode; className?: string }) {
+export function Named({ name, icon, description, children, className }: {
+  name: string;
+  /** Without one, the name's own icon is drawn (setting-icons.ts). */
+  icon?: ReactNode;
+  description?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
   const id = useId();
   return (
-    <div role="group" aria-labelledby={id} className={cn('flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-3', className)}>
-      <div className="min-w-0 flex-1 basis-40">
-        <div id={id} className="text-sm font-medium text-t-secondary">
-          {name}
+    <div role="group" aria-labelledby={id} className={cn('flex items-baseline gap-3 px-3 py-3', className)}>
+      <SettingIcon name={name} icon={icon} className="relative top-[3px]" />
+      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1 basis-40">
+          <div id={id} className="text-sm font-medium text-t-secondary">
+            {name}
+          </div>
+          {description && <div className="mt-0.5 text-xs text-t-muted">{description}</div>}
         </div>
-        {description && <div className="mt-0.5 text-xs text-t-muted">{description}</div>}
+        {/* One group, so that a state is never in another line than its button. */}
+        <div className="flex items-center gap-3">{children}</div>
       </div>
-      {children}
     </div>
   );
 }

@@ -69,7 +69,7 @@ function AccountFiles({ account, onAccount }: { account: string | null; onAccoun
       <div className="flex items-center gap-3 px-4 py-2">
         <span className="text-xs font-medium text-t-tertiary">Account</span>
         <Select value={chosen.id} onValueChange={(id) => confirmClose(() => onAccount(id === SYSTEM_PROFILE ? null : id))}>
-          <SelectTrigger className="w-64" aria-label="Account" data-testid="files-account">
+          <SelectTrigger className="min-w-0 flex-1 sm:w-64 sm:flex-none" aria-label="Account" data-testid="files-account">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

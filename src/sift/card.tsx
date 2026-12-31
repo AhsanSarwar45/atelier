@@ -5,7 +5,7 @@ import { memo, type ReactNode } from 'react';
 
 import Link from 'next/link';
 
-import { Bookmark, CircleCheckBig, Eye, Languages, ThumbsDown, ThumbsUp, type LucideIcon } from 'lucide-react';
+import { Bookmark, CircleCheckBig, Eye, Globe, Languages, ThumbsDown, ThumbsUp, type LucideIcon } from 'lucide-react';
 import { Toolbar } from 'radix-ui';
 
 import { Badge } from '@/components/ui/badge';
@@ -16,6 +16,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import type { Card } from '@/sift/api';
+import { Detail, DetailList } from '@/sift/detail-list';
+import { ICON } from '@/sift/icons';
 import { markCard, type Marks } from '@/sift/marks';
 import { pointedAt, pointedAway, prepare } from '@/sift/prepare';
 import { ScoreChanges, ScoreRing } from '@/sift/score';
@@ -51,38 +53,48 @@ export const LINK = 'rounded-sm focus-visible:outline-2 focus-visible:outline-of
 
 export function CreatorLink({ card, className }: { card: Pick<Card, 'creator' | 'channel'>; className?: string }) {
   if (!card.channel) return null;
-  if (!card.creator) return <span className={cn('truncate', className)}>{card.channel}</span>;
   return (
-    <span className={cn('-m-1 min-w-0 truncate p-1', className)}>
-      <Link href={creatorHref(card.creator)} prefetch={false} className={cn(LINK, 'hover:text-t-primary hover:underline')}>
-        {card.channel}
-      </Link>
+    <span className={cn('flex min-w-0 items-center gap-1.5', className)}>
+      <ICON.creator aria-hidden="true" className="size-3.5 shrink-0 opacity-70" />
+      {card.creator ? (
+        <span className="-m-1 min-w-0 truncate p-1">
+          <Link href={creatorHref(card.creator)} prefetch={false} className={cn(LINK, 'hover:text-t-primary hover:underline')}>
+            {card.channel}
+          </Link>
+        </span>
+      ) : (
+        <span className="truncate">{card.channel}</span>
+      )}
     </span>
   );
 }
 
-/** The age and the views of a video, and whether it was translated. */
+/** Where a video is from, its age and its views, and whether it was translated: details for a `DetailList`. */
 export function Facts({ card }: { card: Card }) {
   return (
     <>
-      <span className="shrink-0">{SITE[card.site]}</span>
+      <Detail icon={Globe}>{SITE[card.site]}</Detail>
       {card.published && (
-        <Tooltip label={day(card.published)}>
-          <time dateTime={card.published} className="shrink-0">
-            {age(card.published)}
-          </time>
-        </Tooltip>
+        <Detail icon={ICON.date}>
+          <Tooltip label={day(card.published)}>
+            <time dateTime={card.published}>{age(card.published)}</time>
+          </Tooltip>
+        </Detail>
       )}
       {card.views !== null && (
-        <span className="flex shrink-0 items-center gap-1" aria-label={views(card.views)}>
-          <Eye className="size-3" aria-hidden="true" />
-          {views(card.views).split(' ')[0]}
-        </span>
+        <Detail icon={Eye}>
+          <span>
+            {views(card.views).split(' ')[0]}
+            <span className="sr-only"> views</span>
+          </span>
+        </Detail>
       )}
       {card.subtitleStatus === 'done' && (
-        <Tooltip label="Translated to English">
-          <Languages className="size-3.5 shrink-0" role="img" aria-label="Translated to English" />
-        </Tooltip>
+        <li className="flex">
+          <Tooltip label="Translated to English">
+            <Languages className="size-3.5 shrink-0 opacity-70" role="img" aria-label="Translated to English" />
+          </Tooltip>
+        </li>
       )}
     </>
   );
@@ -242,9 +254,9 @@ export const VideoCard = memo(function VideoCard({ card, large = false, eager = 
             </p>
           )}
           <div className="mt-auto flex flex-col gap-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-t-tertiary [&>*]:relative [&>*]:z-10">
+            <DetailList label="Video details" className="gap-x-2.5 text-xs text-t-tertiary [&>*]:relative [&>*]:z-10">
               <Facts card={card} />
-            </div>
+            </DetailList>
             <div className="flex min-h-8 items-center gap-2">
               <ScoreChanges card={card} />
               <CardActions card={card} />

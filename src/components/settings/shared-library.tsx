@@ -407,12 +407,15 @@ export function SharedLibrary({ projectPath, projectInstructions, category, onCa
       {/* A phone has no room for six tabs or the page heading the top bar
           already shows, so there it is one picker naming the open list. While
           an item is open the item gets the whole screen. */}
-      <div className={cn('flex items-center gap-2 sm:hidden', focused && 'hidden')}>
+      <div className={cn('flex flex-col gap-1 sm:hidden', focused && 'hidden')}>
+        <span className="text-xs font-medium text-t-tertiary">Page</span>
+        <div className="flex items-center gap-2">
         <Select value={category} onValueChange={id => choose(id as Category)}>
           <SelectTrigger className="min-w-0 flex-1" aria-label="Category"><SelectValue /></SelectTrigger>
           <SelectContent>{(Object.keys(names) as Category[]).map(id => <SelectItem key={id} value={id}><span className="flex items-center gap-2"><SettingIcon name={names[id]} />{names[id]}</span></SelectItem>)}</SelectContent>
         </Select>
         <MoreMenu><DropdownMenuItem onSelect={() => setPreviewing(true)}><Eye className="size-4" />View prompt</DropdownMenuItem>{!memoryView && !filesView && !projectRules && <DropdownMenuItem onSelect={() => void importNative()}><FileDown className="size-4" />Import</DropdownMenuItem>}</MoreMenu>
+        </div>
       </div>
       {/* The screen heads the page, so the tabs and the page's tools share one row. */}
       <div className={cn('flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2 max-sm:hidden', focused && 'max-lg:hidden')}>
