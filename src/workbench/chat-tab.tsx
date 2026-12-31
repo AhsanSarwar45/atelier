@@ -57,6 +57,7 @@ import { animateAction, motionAllowed, prepareExit } from '@/lib/interaction-mot
 import { isPhoneScreen, usePhoneScreen } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
 import { useWindowEdge } from '@/lib/window-edges';
+import { accountLabel } from '@/workbench/account-name';
 import { SignedOutMark, useStanding } from '@/workbench/account-standing';
 import { ChoiceSubmenu, PickedMark, accountOptions, glued, modelAndEffortOptions, useOffered } from '@/workbench/agent-choice';
 import { AgentView } from '@/workbench/agent-view';
@@ -2345,9 +2346,10 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   const sessionAccounts = accounts[sessionProvider] ?? NO_ACCOUNTS;
   const sessionStanding = useStanding(sessionProvider, sessionAccounts.length > 1);
   const sessionProfile = view.profile ?? 'system';
-  const sessionProfileLabel =
-    sessionAccounts.find((profile) => profile.id === sessionProfile)?.name ??
-    (view.profile || 'System');
+  const sessionProfileLabel = (() => {
+    const found = sessionAccounts.find((profile) => profile.id === sessionProfile);
+    return found ? accountLabel(found) : view.profile || 'System';
+  })();
   // What a "Sign in to continue" line in this transcript signs in: the
   // account this chat runs on, named as the Accounts screen names it.
   const signing = useSignIn();
@@ -3073,7 +3075,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
                       testid={`new-chat-profile-${profile.id}`}
                       star={{
                         on: (newChatDefaults.profiles[newProvider] ?? 'system') === profile.id,
-                        what: profile.name,
+                        what: accountLabel(profile),
                         testid: `new-chat-profile-default-${profile.id}`,
                         onChoose: () =>
                           setNewChatProfile(
@@ -3084,7 +3086,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
                           ),
                       }}
                     >
-                      <span className="truncate">{profile.name}</span>
+                      <span className="truncate">{accountLabel(profile)}</span>
                       <SignedOutMark standing={newStanding?.[profile.id]} />
                     </ChoiceWithStar>
                   ))}
@@ -3439,7 +3441,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
                 asleep={asleep}
                 options={sessionAccounts.map((profile) => ({
                   value: profile.id,
-                  label: profile.name,
+                  label: accountLabel(profile),
                   hint: profile.system ? 'The account configured on this computer' : undefined,
                   after: <SignedOutMark standing={sessionStanding?.[profile.id]} />,
                   unavailable: busy && profile.id !== sessionProfile
@@ -3706,7 +3708,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
                   asleep={asleep}
                   options={sessionAccounts.map((profile) => ({
                     value: profile.id,
-                    label: profile.name,
+                    label: accountLabel(profile),
                     hint: profile.system ? 'The account configured on this computer' : undefined,
                     after: <SignedOutMark standing={sessionStanding?.[profile.id]} />,
                     unavailable: busy && profile.id !== sessionProfile

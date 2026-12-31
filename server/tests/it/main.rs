@@ -117,6 +117,7 @@ mod provider_names;
 mod provider_model_lists;
 mod provider_updates;
 mod project_settings_location;
+mod system_profile_name;
 mod transcript_timestamps;
 mod working_never_idle;
 
