@@ -104,6 +104,7 @@ test('six messages from two chats wait as one card and go as one message', async
   await page.screenshot({ path: `${SHOTS}/1-one-card-for-six-messages.png` });
   await group.getByRole('button', { name: 'Show the 6 messages' }).click();
   await expect(group.getByTestId('queued-message-part')).toHaveCount(6);
+  await group.evaluate((node) => Promise.all(node.getAnimations({ subtree: true }).map((animation) => animation.finished)));
   await page.screenshot({ path: `${SHOTS}/2-the-card-unfolded.png` });
   // Each message in the group opens in full.
   await group.getByTestId('queued-message-part').first().getByRole('button', { name: 'Show full message' }).click();
