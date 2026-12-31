@@ -217,10 +217,12 @@ async fn limits(account: &Account) -> Result<PlanUsage, Miss> {
 /// How long the end of a turn waits for the time a limit resets.
 const SOON: Duration = Duration::from_secs(10);
 
-/// The failure with the time its limit resets, which the agent does not say.
+/// The failure with the limit that was reached and the exact time it resets.
+/// The agent says neither, or only about how long to wait. Usage has no figures
+/// for the models of other companies.
 pub async fn with_the_reset(account: &Account, told: Option<Failure>) -> Option<Failure> {
     let mut failure = told?;
-    if failure.kind != Kind::Limit || failure.resets.is_some() {
+    if failure.kind != Kind::Limit || failure.text.to_lowercase().contains("third-party") {
         return Some(failure);
     }
     if let Ok(Ok(left)) = tokio::time::timeout(SOON, limits(account)).await {

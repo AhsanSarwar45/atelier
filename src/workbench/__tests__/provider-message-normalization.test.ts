@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { foldAll } from '@/workbench/fold';
 import type { WbpEvent } from '@/workbench/protocol';
@@ -43,17 +43,31 @@ describe('provider message normalization', () => {
   it('says when the limit lifts, whether or not the provider named an instant', () => {
     const prose: ProviderMessageSignal = {
       id: 'usage:session', kind: 'usage_limit', phase: 'active', severity: 'blocking', scope: 'session',
-      retryAt: null, resets: 'resets 9pm (Asia/Karachi)',
+      window: 'session', retryAt: null, resets: 'resets 9pm (Asia/Karachi)',
       detail: "You've hit your session limit · resets 9pm (Asia/Karachi)",
     };
-    expect(providerMessageReads(prose)).toBe("You've hit your session limit · resets 9pm (Asia/Karachi)");
+    expect(providerMessageReads(prose)).toBe('Session limit · resets 9pm (Asia/Karachi)');
 
     // An instant is still preferred, and still drawn in the user's own zone.
     expect(providerMessageReads({ ...prose, retryAt: '2036-09-03T16:25:00+05:00' }, 'Asia/Karachi'))
-      .toBe("You've hit your session limit · resets 4:25 PM (Asia/Karachi)");
+      .toBe('Session limit · resets Sep 3, 4:25 PM');
 
     // A condition that named no time says only what it is.
-    expect(providerMessageReads({ ...prose, resets: null })).toBe("You've hit your session limit");
+    expect(providerMessageReads({ ...prose, resets: null })).toBe('Session limit reached');
+  });
+
+  it('gives the day of a reset that is not today', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-31T13:00:00+05:00') });
+    try {
+      const reads = (retryAt: string) => providerMessageReads({
+        id: 'usage:session', kind: 'usage_limit', phase: 'active', severity: 'blocking', scope: 'session', retryAt,
+      }, 'Asia/Karachi');
+      expect(reads('2026-12-31T10:29:24Z')).toBe('Usage limit · resets 3:29 PM');
+      // Still 31 December in UTC, already the next day where the user is.
+      expect(reads('2026-12-31T20:00:00Z')).toBe('Usage limit · resets Jan 1, 1:00 AM');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('names the limit that was hit, when the provider said which', () => {
@@ -61,7 +75,7 @@ describe('provider message normalization', () => {
       id: 'usage:weekly', kind: 'usage_limit', phase: 'active', severity: 'blocking', scope: 'session',
       window: 'weekly', resets: 'resets Aug 23, 1pm (Asia/Karachi)',
     };
-    expect(providerMessageReads(weekly)).toBe("You've hit your weekly limit · resets Aug 23, 1pm (Asia/Karachi)");
+    expect(providerMessageReads(weekly)).toBe('Weekly limit · resets Aug 23, 1pm (Asia/Karachi)');
   });
 
   /**
@@ -76,7 +90,7 @@ describe('provider message normalization', () => {
   it('draws one condition once, however the provider said it', () => {
     const signal: ProviderMessageSignal = {
       id: 'usage:session', kind: 'usage_limit', phase: 'active', severity: 'blocking', scope: 'session',
-      retryAt: null, resets: 'resets 9pm (Asia/Karachi)',
+      window: 'session', retryAt: null, resets: 'resets 9pm (Asia/Karachi)',
     };
     const said = "You've hit your session limit · resets 9pm (Asia/Karachi)";
     const spoken: WbpEvent[] = [
@@ -96,6 +110,6 @@ describe('provider message normalization', () => {
     const both = drawnRows(foldAll([...spoken, event(signal, 4)]).items);
     expect(both.map((row) => row.row === 'machine' && row.kind)).toEqual(['provider/usage_limit']);
     expect(both[0]!.row === 'machine' && both[0]!.lines[0]!.text)
-      .toBe("You've hit your session limit · resets 9pm (Asia/Karachi)");
+      .toBe('Session limit · resets 9pm (Asia/Karachi)');
   });
 });

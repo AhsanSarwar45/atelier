@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::provider_cli::lines::{self, Audience, Family, Line};
-use crate::provider_cli::failure::Kind;
+use crate::provider_cli::failure::{Kind, SAME_RESET};
 use crate::provider_cli::reader::{AgentUsage, Ended, LeftRunning, Reader, Report, Run, Said, Standing, TokenTally, Turn, Working};
 use crate::provider_cli::tasks;
 use crate::provider_cli::tools::{self, Call};
@@ -187,6 +187,8 @@ pub struct AcpNormalizer {
     turn_plan: Option<(String, String)>,
     agent_reports: HashMap<String, (String, String)>,
     active_signals: HashMap<String, String>,
+    /// The window of the last limit that named one, and when it resets.
+    named_limit: Option<(String, DateTime<Utc>)>,
     suppress_local_user: bool,
     menu: Value,
     shared_commands: Vec<Value>,
@@ -256,6 +258,7 @@ impl Default for AcpNormalizer {
             turn_plan: None,
             agent_reports: HashMap::new(),
             active_signals: HashMap::new(),
+            named_limit: None,
             suppress_local_user: false,
             shared_commands: vec![],
             shared_library: Value::Null,
@@ -894,6 +897,22 @@ impl AcpNormalizer {
             error["message"].as_str().unwrap_or_default(),
             error.get("data"),
         )
+    }
+
+    /// A limit met again is often told with less: only the answer to a prompt is
+    /// looked into (`CliAdapter::after_turn`), and a chat's background work
+    /// wakes it into the same limit. It keeps the window it was first told with.
+    fn same_limit(&mut self, signal: &mut Value) {
+        let Some(at) = signal["retryAt"].as_str().and_then(|at| at.parse::<DateTime<Utc>>().ok()) else { return };
+        if signal["kind"] != "usage_limit" {
+            return;
+        }
+        if let Some(window) = signal["window"].as_str() {
+            self.named_limit = Some((window.to_string(), at));
+        } else if let Some((window, first)) = self.named_limit.as_ref().filter(|(_, first)| (at - *first).abs() <= SAME_RESET) {
+            signal["window"] = json!(window);
+            signal["retryAt"] = json!(first.to_rfc3339());
+        }
     }
 
     fn record_signal(&mut self, signal: &Value) {
@@ -2829,7 +2848,8 @@ impl AcpNormalizer {
             if let Some((id, _)) = said.filter(|(_, text)| failure.is_said_by(text)) {
                 events.push(self.envelope(session_id, provider, raw, json!({"type":"message.retracted","messageId":id})));
             }
-            let signal = failure.signal();
+            let mut signal = failure.signal();
+            self.same_limit(&mut signal);
             self.record_signal(&signal);
             events.push(self.envelope(
                 session_id,
@@ -3211,6 +3231,24 @@ mod tests {
             n.update("local", provider, &rests);
             assert!(!facts(&n).turn_open, "{provider}");
         }
+    }
+
+    #[test]
+    fn a_limit_met_again_keeps_the_window_it_was_first_told_with() {
+        let mut n = AcpNormalizer::default();
+        let mut told = |window: Option<&str>, at: &str| {
+            let mut signal = json!({"kind":"usage_limit","retryAt":at});
+            if let Some(window) = window {
+                signal["window"] = json!(window);
+            }
+            n.same_limit(&mut signal);
+            (signal["window"].clone(), signal["retryAt"].clone())
+        };
+        let first = (json!("session"), json!("2026-12-31T10:29:24+00:00"));
+        assert_eq!(told(None, "2026-12-31T10:29:24+00:00").0, Value::Null, "nothing named it yet");
+        assert_eq!(told(Some("session"), "2026-12-31T10:29:24+00:00"), first);
+        assert_eq!(told(None, "2026-12-31T10:29:27+00:00"), first, "the same reset");
+        assert_eq!(told(None, "2027-01-03T10:00:00+00:00").0, Value::Null, "another limit");
     }
 
     /// A chat blocked by its usage limit is still woken by its own background work, and

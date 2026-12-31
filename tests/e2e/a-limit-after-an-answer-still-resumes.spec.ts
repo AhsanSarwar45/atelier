@@ -24,11 +24,12 @@ import { expect, test } from '@playwright/test';
 
 type Project = { id: string; path: string };
 
-const ROOT = join(__dirname, '..', '.workbench-run-limit-after-answer');
 const SHOTS = join(process.cwd(), 'tests', 'results');
 
-test('a limit hit after the chat has spoken still plans its resume', async ({ page, request }) => {
+// Each agent words its limit its own way, and the chat says it one way.
+for (const provider of ['claude', 'codex']) test(`a limit hit after a ${provider} chat has spoken still plans its resume`, async ({ page, request }) => {
   test.setTimeout(240_000);
+  const ROOT = join(__dirname, '..', `.workbench-run-limit-after-answer-${provider}`);
   test.skip(
     !process.env.BEADS_E2E_ACP_ADAPTERS?.includes('tests/fixtures/acp-adapters') ||
       process.env.BEADS_E2E_ACP_LIMIT_AFTER_ANSWER !== '1',
@@ -50,7 +51,7 @@ test('a limit hit after the chat has spoken still plans its resume', async ({ pa
     expect(on.ok(), await on.text()).toBe(true);
 
     const made = await request.post('/api/projects', {
-      data: { name: 'limit after answer fixture', path: ROOT, isTest: true },
+      data: { name: `limit after answer fixture ${provider}`, path: ROOT, isTest: true },
     });
     expect(made.status(), await made.text()).toBe(201);
     project = (await made.json()) as Project;
@@ -60,7 +61,7 @@ test('a limit hit after the chat has spoken still plans its resume', async ({ pa
         type: 'session.start',
         projectId: project.id,
         projectPath: project.path,
-        provider: 'claude',
+        provider,
         permissionMode: 'bypassPermissions',
       },
     });
@@ -84,16 +85,26 @@ test('a limit hit after the chat has spoken still plans its resume', async ({ pa
     // The limit stands...
     const limit = page.locator('[data-testid="note-row"][data-note-kind="provider/usage_limit"]');
     await expect(limit.first()).toBeVisible({ timeout: 60_000 });
-    await expect(limit.first()).toContainText('(Asia/Karachi)');
+    await expect(limit.first().getByTestId('note-toggle')).toHaveText(/^Session limit · resets ([A-Z][a-z]{2} \d+, )?\d+:\d\d [AP]M\s*stopped/);
 
     // ...and the watcher, which reads standing limits every fifteen seconds,
     // says when it will send the chat on.
     await expect(page.getByText(/^Auto-resume at /)).toBeVisible({ timeout: 60_000 });
 
     mkdirSync(SHOTS, { recursive: true });
-    await page.screenshot({ path: join(SHOTS, 'bw-b8t8n-limit-after-answer-resumes.png') });
+    await page.screenshot({ path: join(SHOTS, `bw-b8t8n-limit-after-answer-resumes-${provider}.png`) });
+
+    // On a phone it takes one line. The side panel would cover the chat there.
+    await page.getByTestId('chat-right-rail-toggle').click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const words = limit.first().getByText(/ resets /);
+    await expect(words).toBeInViewport();
+    expect((await words.boundingBox())!.height, 'one line').toBeLessThan(24);
+    // The side panels slide away.
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: join(SHOTS, `bw-b8t8n-limit-after-answer-resumes-${provider}-phone.png`) });
   } finally {
-    await request.put('/api/settings/limits', { data: { autoResume: false } });
+    // Auto-resume stays on: the other provider's chat shares the setting.
     if (project) await request.delete(`/api/projects/${project.id}`);
     rmSync(ROOT, { recursive: true, force: true });
   }

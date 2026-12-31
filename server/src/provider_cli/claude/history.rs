@@ -1591,10 +1591,11 @@ fn transcript_events(rows: &[Value], parent: Option<&str>) -> Vec<Value> {
                 // path reads the ACP error for the same reason.
                 if parent.is_none() && row["isApiErrorMessage"] == true {
                     if let Some(failure) = super::failure::read(&text) {
+                        let said = row["timestamp"].as_str().and_then(|at| at.parse().ok());
                         // The row is the failure in words and nothing else, so
                         // it is shown once, as the failure.
                         events.push(json!({"type":"message.retracted","messageId":id}));
-                        events.push(json!({"type":"provider.message","signal":failure.signal()}));
+                        events.push(json!({"type":"provider.message","signal":failure.signal_said(said)}));
                     }
                 }
                 for widget in crate::workbench::media::widget_specs(&text) {

@@ -662,7 +662,7 @@ export const SystemMessageLine = memo(
           data-open={open}
         >
           <Panel inset="none" className={cn('px-2.5 py-1 font-mono text-xs md:py-1.5', look.row)}>
-            <StampedLine at={latest.at}>
+            <StampedLine at={latest.at} className="max-md:ml-auto">
               {(time) => (
                 <Tooltip label={row.kind} wrapperClassName="w-full">
                   <Row
@@ -681,7 +681,10 @@ export const SystemMessageLine = memo(
                     {opens && (
                       <ChevronRight className={cn('h-3 w-3 shrink-0 transition-transform', open && 'rotate-90')} />
                     )}
-                    <span className="truncate">{saidBy(row)}</span>
+                    {/* A condition says when it ends, so that is never cut off. */}
+                    <span className={row.kind.startsWith('provider/') ? 'min-w-0 whitespace-normal break-words text-left' : 'truncate'}>
+                      {saidBy(row)}
+                    </span>
                     {row.lines.length > 1 && (
                       <Badge
                         size="xs"
@@ -693,8 +696,9 @@ export const SystemMessageLine = memo(
                       </Badge>
                     )}
                     {/* Where a command says OK or FAILED, this says which of the six it
-                        is — so the colour is never the only thing carrying it. */}
-                    <span className="ml-auto shrink-0 uppercase tracking-wide">{row.family}</span>
+                        is — so the colour is never the only thing carrying it. A phone
+                        gives its room to the words, and the icon says it there. */}
+                    <span className="sr-only md:not-sr-only md:ml-auto md:shrink-0 md:uppercase md:tracking-wide">{row.family}</span>
                     {time}
                   </Row>
                 </Tooltip>

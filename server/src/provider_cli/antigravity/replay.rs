@@ -426,7 +426,10 @@ impl Replay {
         let told = self.normalizer.turn_failure(ABOUT.id, &ended);
         let failed = turn.failed.map(|error| failure::read(&error).unwrap_or_else(|| Failure::new(FailureKind::Other, error)));
         self.normalizer.on_record(self.reports());
-        let events = self.normalizer.finish_turn_with("", ABOUT.id, &ended, failed.or(told));
+        let events = self.normalizer.finish_turn_with("", ABOUT.id, &ended, failed.or(told).map(|failure| match at.parse() {
+            Ok(at) => failure.said_at(at),
+            Err(_) => failure,
+        }));
         let before = self.events.len();
         self.keep(events, at);
         let proposed = self.events[before..].iter().rev().find(|(_, event)| event["type"] == "plan.proposed");

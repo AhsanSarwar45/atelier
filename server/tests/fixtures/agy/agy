@@ -744,6 +744,17 @@ class Server:
         self.say(session, '⚠ You have exhausted your quota on this model.')
         return {'stopReason': 'end_turn'}
 
+    def scene_quota(self, session, held, turn, text):
+        """Works until the quota is used up, so the turn has usage. Its background work then wakes it, and it is refused again."""
+        refused = '⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 1h33m{}s.'
+        def later():
+            time.sleep(3)
+            self.say(session, refused.format(50))
+        self.command(session, 'npm run dev', printed='listening', ask=False)
+        self.say(session, 'The server is running.')
+        self.say(session, refused.format(53))
+        threading.Thread(target=later, daemon=True).start()
+
     def scene_signedout(self, session, held, turn, text):
         self.say(session, '⚠ agent executor error: request failed: Error 401, Message: Request had invalid credentials, Status: UNAUTHENTICATED')
         return {'stopReason': 'end_turn'}

@@ -4,7 +4,10 @@ use crate::provider_cli::failure::{flat, in_words, opens_with, Failure, Kind};
 
 /// The words Codex writes before the time a limit resets: "… or try again at
 /// Sep 3rd, 2036 9:25 PM."
-const RESETS: &[&str] = &["try again at", "resets"];
+const RESETS: &[&str] = &["try again at", "try again in", "resets"];
+
+/// How Codex begins the sentence that its account has nothing left.
+const USED_UP: &[&str] = &["you've hit your", "you hit your spend cap", "your workspace is out of credits", "quota exceeded."];
 
 pub fn read(text: &str) -> Option<Failure> {
     // "no rollout found for thread id …": the thread's record is gone.
@@ -16,7 +19,7 @@ pub fn read(text: &str) -> Option<Failure> {
 
 /// An answer that is only Codex's sentence about a limit.
 pub fn refused(answer: &str) -> Option<Failure> {
-    read(&opens_with(answer, "you've hit your")?).filter(|failure| failure.kind == Kind::Limit)
+    read(&opens_with(answer, USED_UP)?).filter(Failure::is_used_up)
 }
 
 #[cfg(test)]
@@ -32,6 +35,19 @@ mod tests {
             assert_eq!((signal["kind"].as_str(), signal["resets"].as_str()), (Some("usage_limit"), Some("try again at Sep 3rd, 2036 9:25 PM")));
             assert_eq!(failure.resets.unwrap().time(), "Sep 3rd, 2036 9:25 PM");
         }
+    }
+
+    /// The sentences of Codex CLI 0.180.0.
+    #[test]
+    fn an_account_with_nothing_left_is_told_apart_from_an_answer() {
+        for (said, kind) in [
+            ("You hit your spend cap set by the owner of your workspace. Ask an owner to increase your spend cap to continue.", Kind::Limit),
+            ("Quota exceeded. Check your plan and billing details.", Kind::Limit),
+            ("Your workspace is out of credits. Add credits to continue.", Kind::Balance),
+        ] {
+            assert_eq!(refused(said).map(|failure| failure.kind), Some(kind), "{said}");
+        }
+        assert_eq!(refused("The error \"Quota exceeded.\" comes from the API."), None);
     }
 
     #[test]

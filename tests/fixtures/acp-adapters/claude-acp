@@ -672,6 +672,16 @@ function resetsLater() {
   return `${part('hour')}:${part('minute')}${part('dayPeriod').toLowerCase()}`;
 }
 
+/** The same reset in Codex's words: `Oct 5th, 2026 10:28 AM`, in this machine's zone. */
+function codexLimit() {
+  const at = new Date(Date.now() + 3 * 3600_000);
+  const day = at.getDate();
+  const nth = day % 10 === 1 && day !== 11 ? 'st' : day % 10 === 2 && day !== 12 ? 'nd' : day % 10 === 3 && day !== 13 ? 'rd' : 'th';
+  const month = at.toLocaleDateString('en-US', { month: 'short' });
+  const clock = `${at.getHours() % 12 || 12}:${String(at.getMinutes()).padStart(2, '0')} ${at.getHours() < 12 ? 'AM' : 'PM'}`;
+  return `You've hit your session limit. Visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at ${month} ${day}${nth}, ${at.getFullYear()} ${clock}.`;
+}
+
 async function limitAfterAnswer(id, params) {
   const sessionId = params?.sessionId;
   const send = (update) => say({ method: 'session/update', params: { sessionId, update } });
@@ -688,7 +698,9 @@ async function limitAfterAnswer(id, params) {
   send({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed' });
   send({
     sessionUpdate: 'agent_message_chunk', messageId: `limit-${id}-${process.pid}`,
-    content: { type: 'text', text: `You've hit your session limit · resets ${resetsLater()} (Asia/Karachi)` },
+    content: { type: 'text', text: process.env.ATELIER_FIXTURE_AGENT === 'codex'
+      ? codexLimit()
+      : `You've hit your session limit · resets ${resetsLater()} (Asia/Karachi)` },
   });
   endTurn(id, sessionId, 'end_turn');
 }
