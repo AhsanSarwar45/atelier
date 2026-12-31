@@ -187,7 +187,7 @@ function Spending({ driving }: { driving: Driving }) {
             <Names title="Agent types" rows={driving.agents} />
             <Names title="Skills" rows={driving.skills} />
             <Names title="Plugins" rows={driving.plugins} />
-            <Names title="MCP servers" rows={driving.servers} />
+            <Names title="Connectors" rows={driving.servers} />
           </div>
         </div>
       )}

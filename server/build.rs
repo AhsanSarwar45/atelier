@@ -21,8 +21,9 @@ use flate2::{write::GzEncoder, Compression};
 
 fn main() {
     for carried in [
-        "../machinery",       // the working rules
-        "../reporting/tools", // the tools that build a report
+        "../machinery",               // the working rules
+        "../reporting/tools",         // the tools that build a report
+        "src/connectors/definitions", // the services that connectors sign in to
     ] {
         println!("cargo:rerun-if-changed={carried}");
     }

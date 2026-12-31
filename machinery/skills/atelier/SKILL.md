@@ -10,7 +10,9 @@ description: Agent rules for Atelier.
 - Commands and flags — `atelier GROUP --help`, `atelier GROUP COMMAND --help`
 
 Read the relevant skill. Run authorized actions yourself. Verify changes.
-For personal sign-in or confirmation, show `atelier app show CONTROL K=V`.
+When the user asks for a setting, or must sign in or confirm, run
+`atelier app show CONTROL K=V`: the chat draws it live. Never send a settings
+link or a terminal command instead.
 
 ## Guidance and memory
 

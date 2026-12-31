@@ -10,7 +10,6 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
-import { useRouter } from 'next/navigation';
 
 import { Bell, CheckCheck } from 'lucide-react';
 
@@ -21,6 +20,7 @@ import { panelVariants } from '@/components/ui/panel';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Row } from '@/components/ui/row';
 import { Tooltip } from '@/components/ui/tooltip';
+import { useRouter } from '@/hooks/use-router';
 import { cn } from '@/lib/utils';
 import { useLiveSessions } from '@/workbench/live';
 import { readNotificationPreferences, showDeviceNotification, useNotificationPreferences } from '@/workbench/notification-preferences';

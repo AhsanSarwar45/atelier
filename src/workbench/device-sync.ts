@@ -2,9 +2,9 @@
 
 import { useEffect } from 'react';
 
-import { useRouter } from 'next/navigation';
 
 import { appPages, GROUP_PLACE, projectPages, searchSettings, settingsHref } from '@/components/settings/settings-map';
+import { useRouter } from '@/hooks/use-router';
 import { addressWith, whereFrom } from '@/lib/address';
 import { projects, request } from '@/lib/api';
 import { changePreference, devicePreferences, openFiles } from '@/workbench/device-preferences';

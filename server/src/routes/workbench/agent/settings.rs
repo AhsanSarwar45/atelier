@@ -758,8 +758,9 @@ async fn access(state: &WorkbenchState, t: &Target, key: &str, change: Option<&V
             }
             "provider.files"=>action(state,json!({"type":"agent-files.list","provider":t.provider,"profileId":t.account})).await?,
             "connectors.servers"|"plugins.installed"=>{
-                let (servers,plugins,_)=super::accounts::extensions(state,&t.provider,&t.account).await;
-                if key=="connectors.servers"{json!(servers)}else{json!(plugins)}
+                let project=(t.scope=="project").then_some(t.id.as_str());
+                let (connectors,plugins,_)=super::accounts::extensions(state,&t.provider,&t.account,project).await;
+                if key=="connectors.servers"{json!(connectors)}else{json!(plugins)}
             }
             "update.providers"=>json!(crate::provider_cli::all().iter().map(|cli|json!({"provider":cli.about().id,"updates":cli.releases().yes().is_some()})).collect::<Vec<_>>()),
             "android.install"|"android.version"|"android.connection"|"notifications.push"|"notifications.test"|"notifications.types"=>{

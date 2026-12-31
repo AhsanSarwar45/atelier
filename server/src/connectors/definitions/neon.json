@@ -1,0 +1,12 @@
+{
+  "id": "neon",
+  "name": "Neon",
+  "description": "Postgres projects, branches and queries",
+  "words": ["database", "postgres", "sql"],
+  "server": {"url": "https://mcp.neon.tech/mcp"},
+  "signIn": [
+    {"kind": "oauth"},
+    {"kind": "key", "label": "API key", "page": "https://console.neon.tech/app/settings/api-keys"}
+  ],
+  "own": {"names": ["neon"], "packages": ["@neondatabase/mcp-server-neon", "mcp/neon"]}
+}

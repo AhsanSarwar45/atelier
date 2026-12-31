@@ -1,0 +1,9 @@
+{
+  "id": "gitlab",
+  "name": "GitLab",
+  "description": "Projects, issues, merge requests and pipelines",
+  "words": ["git", "code", "issues", "merge requests"],
+  "server": {"url": "https://gitlab.com/api/v4/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["gitlab"], "packages": ["@modelcontextprotocol/server-gitlab"]}
+}

@@ -10,7 +10,6 @@ import { CirclePause } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Progress } from '@/components/ui/progress';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
 import { hrefOf } from '@/sift/address';
@@ -18,6 +17,7 @@ import type { SiftStatus, Site } from '@/sift/api';
 import { SETTINGS } from '@/sift/bar';
 import { LINK, videoHref } from '@/sift/card';
 import { useStatus, useTopics } from '@/sift/live';
+import { ProgressRing } from '@/sift/ring';
 import { count, downloadName, moment, pauseReason, SITE } from '@/sift/words';
 
 function doing(status: SiftStatus, searching: boolean): { text: string; busy: boolean } | null {
@@ -66,9 +66,11 @@ function Details({ status, text }: { status: SiftStatus; text: string }) {
   return (
     <>
       <div className="flex flex-col gap-1.5">
-        <h2 className="font-semibold text-t-primary">{text}</h2>
+        <div className="flex items-center gap-3">
+          {install.state === 'downloading' && <ProgressRing value={install.percent} label={downloadName(install.item)} />}
+          <h2 className="font-semibold text-t-primary">{text}</h2>
+        </div>
         {pause && <p className="text-t-secondary">{pause}</p>}
-        {install.state === 'downloading' && <Progress value={install.percent ?? 0} indeterminate={install.percent === undefined} size="xs" aria-label={downloadName(install.item)} />}
         {scoring.map((video) => (
           <Link key={video.id} href={videoHref(video.id)} prefetch={false} data-reach="row" className={cn(LINK, 'line-clamp-2 text-t-secondary')}>
             {video.title ?? video.id}

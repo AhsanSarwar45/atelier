@@ -27,9 +27,9 @@ fn ids(what: &str) -> Vec<&'static str> {
     able(what).map(|cli| cli.about().id).collect()
 }
 
-/// The ids `provider` takes for MCP servers.
-pub fn with_mcp() -> Vec<&'static str> {
-    ids("mcp")
+/// The ids `provider` takes for connectors: every provider's agents get them.
+pub fn with_connectors() -> Vec<&'static str> {
+    provider_cli::all().iter().map(|cli| cli.about().id).collect()
 }
 
 /// The ids `provider` takes for plugins.
@@ -49,7 +49,7 @@ type Place = (&'static str, &'static str, &'static str, &'static [&'static str],
 /// Every place in the settings but the providers' pages ([`Providers`]). Each
 /// page of settings-map.ts has at least one.
 const SECTIONS: &[Place] = &[
-    ("appearance", "Appearance", "theme and text size", &["theme", "dark mode", "light mode", "font", "text size", "colors", "appearance"], "general"),
+    ("appearance", "Appearance", "theme and text size", &["theme", "dark mode", "light mode", "font", "text size", "colors", "appearance"], "general&find=Theme"),
     ("terminal", "Terminal", "terminal shell", &["terminal", "shell"], "general&find=Terminal"),
     ("tags", "Project tags", "project tags", &["tags", "tag", "labels"], "general&find=Project%20tags"),
     ("notifications", "Notifications", "notifications and devices", &["notification", "notifications", "alerts", "push", "device", "sound"], "notifications"),
@@ -58,6 +58,7 @@ const SECTIONS: &[Place] = &[
     ("default-agents", "Default agents", "the agents of new chats, workers, chat search and commit messages", &["default agent", "default agents", "new chats", "workers", "default model"], "default-agents"),
     ("search", "Chat search", "the agent that answers AI chat search", &["search", "ai search", "chat search"], "default-agents&find=Chat%20search"),
     ("git", "Commit messages", "the agent that writes commit messages", &["git", "commit message", "commit messages"], "default-agents&find=Commit%20messages"),
+    ("connectors", "Connectors", "the services and MCP servers the agents of every account can use", &["connector", "connectors", "connect", "integration", "integrations", "slack", "notion", "github", "google", "gmail", "add an mcp server", "import mcp servers"], "connectors"),
     ("library", "Agent guidance", "instructions, skills, commands and output styles", &["instructions", "skills", "commands", "output style", "guidance", "library", "agent memory"], "library"),
     (AGENT_FILES, "Agent files", "each account's agent files", &["agent files", "files"], "library&tab=files"),
     ("task-types", "Tasks", "enabling tasks, and task types", &["tasks", "task types", "use tasks"], "task-types"),
@@ -68,13 +69,14 @@ const SECTIONS: &[Place] = &[
     ("memory", "Memory limit", "memory limit", &["memory", "memory limit", "ram"], "storage&tab=memory"),
     ("remote", "Remote access", "access from other devices", &["remote", "remote access", "tailscale", "network", "phone"], "access&tab=remote"),
     ("root-access", "Root access", "the passkeys that approve root access for a chat", &["root", "root access", "sudo", "passkey", "passkeys", "admin"], "access&tab=root"),
-    ("about", "Updates", "version and updates", &["about", "version", "update", "updates", "upgrade"], "updates"),
+    ("about", "Updates", "version and updates", &["about", "version", "update", "updates", "upgrade"], "updates&find=Latest%20release"),
     ("dependencies", "Provider CLIs", "provider CLIs and other tools", &["dependencies", "tools", "install", "provider cli", "cli path"], "updates&find=Provider%20CLIs"),
 ];
 
 const PROJECT_SECTIONS: &[Place] = &[
     ("project", "Project", "the project's name and folder", &["project name", "project folder", "rename project"], "project"),
     ("chat-names", "Chat names", "chat naming template", &["chat names", "chat name template"], "project&find=Chat%20names"),
+    ("connectors", "Project connectors", "the connectors agents can use in the project", &["project connectors", "project mcp servers"], "connectors"),
     ("library", "Project agent guidance", "the project's instructions, skills and commands", &["project instructions", "project skills"], "library"),
     (AGENT_FILES, "Project agent files", "the project's agent files", &["project agent files"], "library&ptab=files"),
     ("task-types", "Project tasks", "enabling tasks in the project, and task types", &["project task types"], "task-types"),
@@ -126,10 +128,11 @@ fn with_providers(fixed: &[Place], own: &[Section]) -> Vec<Section> {
 
 /// What a provider's page changes: settings, or the parts of them that have a
 /// place of their own on it.
-fn on_the_page(cli: &dyn CliAdapter) -> Vec<&'static str> {
+fn on_the_page(cli: &dyn CliAdapter, of_project: bool) -> Vec<&'static str> {
     let parts: Vec<&str> = [
         (cli.defaults().yes().is_some(), "defaults"),
-        (cli.mcp().yes().is_some(), "MCP servers"),
+        // Those of a project are on one page for every provider.
+        (!of_project, "connectors"),
         (cli.plugins().yes().is_some(), "plugins"),
     ]
     .into_iter()
@@ -147,9 +150,9 @@ fn page(cli: &dyn CliAdapter) -> Section {
     let about = cli.about();
     let mut words: Vec<String> = [about.id, about.name, about.cli_name].iter().chain(about.aliases).map(|word| word.to_lowercase()).collect();
     words.dedup();
-    words.extend(on_the_page(cli).iter().map(|what| what.to_lowercase()));
+    words.extend(on_the_page(cli, false).iter().map(|what| what.to_string()));
     words.extend(["hooks", "permissions"].map(str::to_string));
-    page_named(about.id, about.name, &joined(&on_the_page(cli)), words)
+    page_named(about.id, about.name, &joined(&on_the_page(cli, false)), words)
 }
 
 fn page_named(id: &'static str, page: &str, parts: &str, words: Vec<String>) -> Section {
@@ -160,8 +163,8 @@ fn page_named(id: &'static str, page: &str, parts: &str, words: Vec<String>) -> 
 fn project_page(cli: &dyn CliAdapter) -> Section {
     let about = cli.about();
     let mut words = vec![format!("project {}", about.name.to_lowercase())];
-    words.extend(on_the_page(cli).iter().map(|what| format!("project {}", what.to_lowercase())));
-    project_page_named(about.id, about.name, &joined(&on_the_page(cli)), words)
+    words.extend(on_the_page(cli, true).iter().map(|what| format!("project {what}")));
+    project_page_named(about.id, about.name, &joined(&on_the_page(cli, true)), words)
 }
 
 fn project_page_named(id: &'static str, page: &str, parts: &str, words: Vec<String>) -> Section {
@@ -255,15 +258,43 @@ fn controls(providers: &Providers) -> Vec<Value> {
     account_words.extend(able("accounts").map(|cli| format!("sign in to {}", cli.about().name.to_lowercase())));
     let mut all = vec![
         json!({
+            "id": "connector",
+            "title": "Connector",
+            "summary": "Connect a service or an MCP server, sign in to it again, sign out, or turn it on for this account and project",
+            "keywords": ["connector", "connect", "sign in to connector", "sign out of connector", "sign-in expired", "reconnect"],
+            "params": [param("id", None)],
+            "link": "/settings?section=connectors&connector={id}",
+            "example": { "id": "chrome" },
+            "actions": [
+                action("list", "List", "agent", "atelier connector list"),
+                action("login", "Connect or sign in", "user", "atelier connector show NAME"),
+                action("logout", "Sign out", "confirm", "atelier mcp logout ID"),
+            ],
+        }),
+        json!({
             "id": "mcp.server",
             "title": "MCP server",
-            "summary": "Sign in to an MCP server, sign out, or see whether it is signed in",
-            "keywords": ["mcp", "mcp server", "sign in", "sign out", "login", "log in", "oauth", "connector", "authenticate", "auth", "not signed in"],
+            "summary": "Sign in to an MCP server that only one account has, sign out, or see whether it is signed in",
+            "keywords": ["mcp", "mcp server", "sign in", "sign out", "login", "log in", "oauth", "authenticate", "auth", "not signed in"],
             "params": [mcp, param("id", None), optional_param("account")],
-            "link": "/settings?section={provider}&account={account}&tab=mcp&item={id}",
+            "link": "/settings?section={provider}&account={account}&tab=connectors&item={id}",
             "example": { "provider": with_mcp, "id": "linear", "account": "system" },
             "actions": [
-                action("list", "List", "agent", "atelier mcp list --provider PROVIDER"),
+                action("list", "List", "agent", "atelier connector list --provider PROVIDER"),
+                action("login", "Sign in", "user", "atelier mcp login ID --provider PROVIDER"),
+                action("logout", "Sign out", "confirm", "atelier mcp logout ID --provider PROVIDER"),
+            ],
+        }),
+        json!({
+            "id": "mcp.project-server",
+            "title": "Project MCP server",
+            "summary": "Sign in to an MCP server that one project has, sign out, or enable or disable it",
+            "keywords": ["repository mcp server", "project mcp server", "mcp.json"],
+            "params": [mcp, param("project", None), param("id", None), optional_param("account")],
+            "link": "/project?id={project}&settings=connectors&pitem={provider}/{id}+{account}",
+            "example": { "provider": with_mcp, "project": "PROJECT_ID", "id": "linear", "account": "system" },
+            "actions": [
+                action("list", "List", "agent", "atelier connector list --provider PROVIDER"),
                 action("login", "Sign in", "user", "atelier mcp login ID --provider PROVIDER"),
                 action("logout", "Sign out", "confirm", "atelier mcp logout ID --provider PROVIDER"),
             ],
@@ -271,13 +302,15 @@ fn controls(providers: &Providers) -> Vec<Value> {
         json!({
             "id": "plugin",
             "title": "Plugin",
-            "summary": "Enable or disable a plugin",
-            "keywords": ["plugin", "plugins", "enable", "disable", "extension"],
+            "summary": "Install a plugin, or enable or disable it",
+            "keywords": ["plugin", "plugins", "install plugin", "enable", "disable", "extension"],
             "params": [plugins, param("id", None), optional_param("account")],
             "link": "/settings?section={provider}&account={account}&tab=plugins&item={id}",
             "example": { "provider": with_plugins, "id": "skilltap@market", "account": "system" },
             "actions": [
                 action("list", "List", "agent", "atelier plugin list --provider PROVIDER"),
+                action("find", "Search", "agent", "atelier plugin find WORDS --provider PROVIDER"),
+                action("install", "Install", "user", "atelier plugin show ID --provider PROVIDER"),
                 action("enable", "Enable", "agent", "atelier plugin enable ID --provider PROVIDER"),
                 action("disable", "Disable", "agent", "atelier plugin disable ID --provider PROVIDER"),
             ],
@@ -431,6 +464,11 @@ pub fn link(id: &str, params: &Map<String, Value>) -> Option<String> {
         link = link.replace(&format!("{{{name}}}"), &encoded);
     }
     // An optional param left out leaves its query part out, not a placeholder.
+    // After a `+` it is only the end of one. A filled-in value has neither sign.
+    while let Some(at) = link.find("+{") {
+        let end = link[at..].find('}').map_or(link.len(), |close| at + close + 1);
+        link.replace_range(at..end, "");
+    }
     Some(match link.split_once('?') {
         Some((path, query)) => {
             let kept: Vec<&str> = query.split('&').filter(|part| !part.contains('{')).collect();
@@ -465,7 +503,7 @@ mod tests {
         assert_eq!(shown["params"]["account"], "tapforce");
         assert_eq!(
             link("mcp.server", &given).unwrap(),
-            "/settings?section=claude&account=tapforce&tab=mcp&item=plugin%3Askilltap%3Askilltap"
+            "/settings?section=claude&account=tapforce&tab=connectors&item=plugin%3Askilltap%3Askilltap"
         );
     }
 
@@ -473,7 +511,9 @@ mod tests {
     fn a_control_without_its_account_still_draws_and_links_to_the_default_one() {
         let given = params(&[("provider", "claude"), ("id", "linear")]);
         assert!(widget("mcp.server", &given).is_ok());
-        assert_eq!(link("mcp.server", &given).unwrap(), "/settings?section=claude&tab=mcp&item=linear");
+        assert_eq!(link("mcp.server", &given).unwrap(), "/settings?section=claude&tab=connectors&item=linear");
+        let given = params(&[("provider", "claude"), ("project", "p1"), ("id", "linear")]);
+        assert_eq!(link("mcp.project-server", &given).unwrap(), "/project?id=p1&settings=connectors&pitem=claude/linear");
         // A required param is still required.
         assert!(widget("mcp.server", &params(&[("provider", "claude")])).is_err());
     }

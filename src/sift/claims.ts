@@ -33,11 +33,11 @@ export function standingOf({ check, support }: Pick<Claim, 'check' | 'support'>)
 /** The claims as they are made, and after them the ones without a time. */
 export const inOrder = (claims: Claim[]): Claim[] => [...claims].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity) || 0);
 
-/** How many claims stand how well, the confirmed ones first. */
-export function countClaims(claims: Claim[]): (Standing & { many: number })[] {
+/** How many claims stand how well, the confirmed ones first. `brief` makes one count of all that are not checked. */
+export function countClaims(claims: Claim[], brief = false): (Standing & { many: number })[] {
   const found = new Map<string, Standing & { many: number }>();
   claims.forEach((claim) => {
-    const standing = standingOf(claim);
+    const standing = standingOf(brief && !claim.check ? { check: null, support: '' } : claim);
     const id = standing.key === 'unchecked' ? standing.label : standing.key;
     found.set(id, { ...standing, many: (found.get(id)?.many ?? 0) + 1 });
   });

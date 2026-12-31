@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { Input } from '@/components/ui/input';
 import { ReadFailed } from '@/components/ui/read-failed';
+import { useFieldIds } from '@/hooks/use-field-ids';
 import { memorySettings, saveMemorySettings, type MemorySettings as Settings } from '@/lib/api';
 
 /** What the field shows for a limit, so a reload redraws what was typed. */
@@ -22,6 +23,7 @@ function typed(settings: Settings | null): string {
 }
 
 export function MemorySettings() {
+  const fieldId = useFieldIds();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -84,12 +86,12 @@ export function MemorySettings() {
       <SettingRow
         label="Chat memory limit"
         description="Chats that exceed this limit are restarted. Leave empty for no limit."
-        htmlFor="memory-limit"
+        htmlFor={fieldId('limit')}
       >
         <div className="flex items-center gap-2">
           <Input
             ref={field}
-            id="memory-limit"
+            id={fieldId('limit')}
             data-testid="memory-limit"
             type="number"
             min={0.5}

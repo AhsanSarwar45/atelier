@@ -1,0 +1,9 @@
+{
+  "id": "replicate",
+  "name": "Replicate",
+  "description": "Find and run models",
+  "words": ["ai", "models"],
+  "server": {"url": "https://mcp.replicate.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["replicate"], "packages": ["replicate-mcp"]}
+}

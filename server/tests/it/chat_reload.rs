@@ -1,6 +1,7 @@
 //! Run the real chat and settings routes. The provider reads its configuration
 //! when it attaches and reports the loaded context through window_now.
 use atelier::routes::workbench::{router, WorkbenchState};
+use atelier::connectors::{chat, gateway};
 use atelier::workbench::{
     actor::ChatDb,
     library, session_policy,
@@ -15,7 +16,11 @@ use std::{fs, future::Future, path::PathBuf, sync::Arc, time::Duration};
 use tower::ServiceExt;
 
 struct Provider(PathBuf);
-struct Connection(Value);
+struct Connection {
+    context: Value,
+    /// The chat's place at the gateway, for as long as its agent runs.
+    _opened: gateway::Opened,
+}
 
 impl SessionFactory for Provider {
     fn launch<'a>(&'a self, db: ChatDb, command: &'a Command) -> LaunchFuture<'a> {
@@ -26,7 +31,10 @@ impl SessionFactory for Provider {
                 .unwrap_or_else(|| self.0.clone());
             let read = |name| fs::read(account.join(name)).ok()
                 .and_then(|b| serde_json::from_slice::<Value>(&b).ok()).unwrap_or_default();
+            let place = chat::Place::of(&session);
+            let plan = chat::start(&place);
             let context = json!({
+                "chrome": plan.chrome,
                 "connection": uuid::Uuid::new_v4().to_string(),
                 "thread": session.external_id,
                 "guidance": session_policy::build(std::path::Path::new(&session.cwd))?,
@@ -35,10 +43,14 @@ impl SessionFactory for Provider {
                 "signedIn": read(".credentials.json")["mcpOAuth"]["notes"]["accessToken"].is_string(),
                 "prompts": [],
             });
+            // Long enough to write to one of several chats while they start.
+            if id.starts_with("slow") {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
             Ok(LaunchedSession {
                 session_id: id,
                 reply: json!(session),
-                driver: Some(Box::new(Connection(context))),
+                driver: Some(Box::new(Connection { context, _opened: gateway::start(place, plan)? })),
             })
         })
     }
@@ -47,12 +59,12 @@ impl SessionFactory for Provider {
 impl ProviderDriver for Connection {
     fn provider(&self) -> &'static str { "claude" }
     fn window_now<'a>(&'a mut self) -> DriverFuture<'a> {
-        Box::pin(async { Ok(self.0.clone()) })
+        Box::pin(async { Ok(self.context.clone()) })
     }
     fn command<'a>(&'a mut self, command: &'a Command) -> DriverFuture<'a> {
         match command.kind {
-            CommandKind::PromptSend => self.0["prompts"].as_array_mut().unwrap().push(json!(command.fields)),
-            CommandKind::SessionStop | CommandKind::SessionStopMain | CommandKind::SessionInterrupt => self.0["interrupted"] = json!(true),
+            CommandKind::PromptSend => self.context["prompts"].as_array_mut().unwrap().push(json!(command.fields)),
+            CommandKind::SessionStop | CommandKind::SessionStopMain | CommandKind::SessionInterrupt => self.context["interrupted"] = json!(true),
             _ => {}
         }
         Box::pin(async { Ok(json!({"ok":true})) })
@@ -139,6 +151,15 @@ impl Fixture {
         self.request("POST", "/command", body).await
     }
 
+    async fn send(&self, id: &str, text: &str) {
+        self.command(json!({"type":"prompt.send", "sessionId":id, "text":text})).await;
+    }
+
+    /// Take the built-in Chrome connector away from the account of the chats.
+    async fn without_chrome(&self) {
+        self.command(json!({"type":"connectors.set-account", "id":"chrome", "provider":"claude", "profileId":"system", "projects":null})).await;
+    }
+
     async fn open(&self, id: &str, profile: Option<&str>) {
         let now = chrono::Utc::now().to_rfc3339();
         let session: Session = serde_json::from_value(json!({
@@ -191,6 +212,85 @@ fn reload_keeps_the_conversation() {
         f.command(json!({"type":"session.reload", "sessionId":"one"})).await;
         let current = f.wait_for(|c| c["connection"] != original["connection"]).await;
         assert_eq!(current["prompts"], json!([]), "an idle chat must stay idle");
+    });
+}
+
+#[test]
+fn a_message_reaches_the_agent_with_the_connectors_the_chat_gets_now() {
+    isolated(|f| async move {
+        let chats = ["slow-1", "slow-2", "slow-3", "slow-4", "slow-5", "slow-6"];
+        for chat in chats {
+            f.open(chat, None).await;
+        }
+        atelier::routes::workbench::watch_connectors(f.state.clone());
+        tokio::task::yield_now().await;
+        f.without_chrome().await;
+        for chat in chats {
+            f.send(chat, "Hello").await;
+        }
+        for chat in chats {
+            let context = f.context(chat).await;
+            assert_eq!((&context["chrome"], context["prompts"].as_array().map(Vec::len)), (&json!(false), Some(1)), "{chat}");
+        }
+    });
+}
+
+#[test]
+fn a_chat_stopped_before_it_reconnected_gets_its_connectors_with_the_next_message() {
+    isolated(|f| async move {
+        atelier::routes::workbench::watch_connectors(f.state.clone());
+        tokio::task::yield_now().await;
+        f.state("running_tool").await;
+        f.without_chrome().await;
+        // The change is followed, a reconnect waits for this turn to end, and
+        // Stop cancels it.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        f.command(json!({"type":"session.stop", "sessionId":"one"})).await;
+        f.state("stopped").await;
+        assert_eq!(f.context("one").await["chrome"], true, "the chat was still on its old connectors");
+        f.send("one", "Go on.").await;
+        let context = f.context("one").await;
+        assert_eq!((&context["chrome"], &context["prompts"][0]["text"]), (&json!(false), &json!("Go on.")));
+    });
+}
+
+#[test]
+fn a_chat_whose_turn_failed_follows_a_change_of_its_connectors() {
+    isolated(|f| async move {
+        atelier::routes::workbench::watch_connectors(f.state.clone());
+        tokio::task::yield_now().await;
+        f.state("errored").await;
+        f.without_chrome().await;
+        let context = f.wait_for(|c| c["chrome"] == false).await;
+        assert_eq!(context["prompts"], json!([]), "nothing was sent to it");
+    });
+}
+
+#[test]
+fn messages_sent_during_a_reconnect_are_read_in_order() {
+    isolated(|f| async move {
+        f.open("slow", None).await;
+        f.without_chrome().await;
+        let second = async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            f.send("slow", "Second").await;
+        };
+        tokio::join!(f.send("slow", "First"), second);
+        let context = f.context("slow").await;
+        let read: Vec<_> = context["prompts"].as_array().unwrap().iter().map(|prompt| prompt["text"].clone()).collect();
+        assert_eq!((&context["chrome"], read), (&json!(false), vec![json!("First"), json!("Second")]));
+    });
+}
+
+#[test]
+fn a_queued_message_is_read_with_the_connectors_the_chat_gets_now() {
+    isolated(|f| async move {
+        f.state("running_tool").await;
+        f.command(json!({"type":"prompt.queue", "sessionId":"one", "text":"Then review it."})).await;
+        f.without_chrome().await;
+        f.state("idle").await;
+        let context = f.wait_for(|c| c["prompts"][0].is_object()).await;
+        assert_eq!((&context["chrome"], &context["prompts"][0]["text"]), (&json!(false), &json!("Then review it.")));
     });
 }
 

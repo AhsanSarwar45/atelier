@@ -1,0 +1,9 @@
+{
+  "id": "deepwiki",
+  "name": "DeepWiki",
+  "description": "Ask about any public GitHub repository",
+  "words": ["docs", "code"],
+  "server": {"url": "https://mcp.deepwiki.com/mcp"},
+  "signIn": [{"kind": "none"}],
+  "own": {"names": ["deepwiki"]}
+}

@@ -7,13 +7,13 @@
 //! shown exactly as one made on a screen.
 
 use crate::provider_cli::{self, CliAdapter, ProviderId};
-use crate::workbench::cli::server_url;
+use crate::workbench::cli::{server_url, unreachable};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 /// What the app responded, or why it refused.
 async fn answered(request: reqwest::RequestBuilder) -> Result<Value, String> {
-    let response = request.send().await.map_err(|error| format!("Could not reach Atelier: {error}"))?;
+    let response = request.send().await.map_err(unreachable)?;
     let status = response.status();
     let body = response.text().await.map_err(|error| format!("Invalid response from Atelier: {error}"))?;
     let value = serde_json::from_str::<Value>(&body).unwrap_or(Value::String(body.clone()));
@@ -32,7 +32,7 @@ pub(crate) async fn send(method: reqwest::Method, path: &str, query: &[(&str, St
     answered(reqwest::Client::new().request(method, server_url(path)).query(query).json(body)).await
 }
 
-async fn command(body: Value) -> Result<Value, String> {
+pub(super) async fn command(body: Value) -> Result<Value, String> {
     send(reqwest::Method::POST, "/api/workbench/command", &[], &body).await
 }
 
@@ -94,7 +94,7 @@ async fn projects() -> Result<Vec<Value>, String> {
 }
 
 /// The registered project this command runs in.
-async fn this_project() -> Result<(Value, PathBuf), String> {
+pub(super) async fn this_project() -> Result<(Value, PathBuf), String> {
     let root = project_root()?;
     let found = projects().await?.into_iter().find(|project| {
         project["path"].as_str().is_some_and(|path| same_folder(path, &root))
@@ -828,7 +828,7 @@ pub async fn settings(rest: &[String]) -> Result<i32, String> {
 
 /// The provider a command is about: `--provider NAME`, else the one of the chat
 /// it runs in, else the one new chats start with.
-async fn provider(rest: &[String]) -> Result<&'static dyn CliAdapter, String> {
+pub(super) async fn provider(rest: &[String]) -> Result<&'static dyn CliAdapter, String> {
     if let Some(cli) = flag(rest, "--provider").and_then(provider_cli::called) {
         return Ok(cli);
     }
@@ -847,7 +847,7 @@ async fn provider(rest: &[String]) -> Result<&'static dyn CliAdapter, String> {
 /// chat it runs in, else the added account the provider's folder is that of
 /// (`…/profiles/PROVIDER/ID`), else the system one. A chat on a named account
 /// must not read or change the system account's servers and plugins.
-async fn account(rest: &[String], cli: &dyn CliAdapter) -> Result<String, String> {
+pub(super) async fn account(rest: &[String], cli: &dyn CliAdapter) -> Result<String, String> {
     if let Some(id) = flag(rest, "--account") {
         return Ok(id.to_string());
     }
@@ -884,6 +884,51 @@ fn params(words: &[String]) -> Result<serde_json::Map<String, Value>, String> {
                 .ok_or_else(|| format!("{word} is not NAME=VALUE"))
         })
         .collect()
+}
+
+/// The params a control has: those the command fills in itself.
+const PLACED: [&str; 3] = ["provider", "account", "project"];
+
+fn declared(control: &Value) -> impl Iterator<Item = &Value> {
+    control["params"].as_array().into_iter().flatten()
+}
+
+/// The command that shows a control.
+fn showing(control: &Value) -> String {
+    let id = control["id"].as_str().unwrap_or_default();
+    if let Some(command) = super::connector_cli::showing(id) {
+        return command.into();
+    }
+    let mut command = format!("atelier app show {id}");
+    for param in declared(control).filter(|param| !PLACED.iter().any(|name| param["name"] == *name)) {
+        let name = param["name"].as_str().unwrap_or_default();
+        let values: Vec<&str> = param["values"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let value = if values.is_empty() { name.to_uppercase() } else { values.join("|") };
+        command.push_str(&format!(" {name}={value}"));
+    }
+    command
+}
+
+/// `given` with the provider, the account and the project the command runs in,
+/// where the control takes one that is not named.
+async fn placed(id: &str, mut given: serde_json::Map<String, Value>) -> Result<serde_json::Map<String, Value>, String> {
+    let control = crate::workbench::controls::control(id).unwrap_or_default();
+    let lacks = |given: &serde_json::Map<String, Value>, name: &str| !given.contains_key(name) && declared(&control).any(|param| param["name"] == name);
+    if lacks(&given, "provider") {
+        if let Ok(cli) = provider(&[]).await {
+            given.insert("provider".into(), json!(cli.about().id));
+        }
+    }
+    if let (true, Some(provider)) = (lacks(&given, "account"), given.get("provider").and_then(Value::as_str)) {
+        let account = account(&[], provider_cli::find(&ProviderId::stored(provider))?).await?;
+        given.insert("account".into(), json!(account));
+    }
+    if lacks(&given, "project") {
+        if let Ok((project, _)) = this_project().await {
+            given.insert("project".into(), project["id"].clone());
+        }
+    }
+    Ok(given)
 }
 
 /// `atelier app controls|find|show`.
@@ -926,8 +971,8 @@ pub async fn app(rest: &[String]) -> Result<i32, String> {
             }
             for one in &found {
                 println!("{}  {}", one["id"].as_str().unwrap_or_default(), one["summary"].as_str().unwrap_or_default());
-                println!("    page: {}", one["link"].as_str().unwrap_or_default());
-                for action in one["actions"].as_array().into_iter().flatten() {
+                println!("    Show: {}", showing(one));
+                for action in one["actions"].as_array().into_iter().flatten().filter(|action| action["id"] != "open") {
                     let who = match action["actor"].as_str() {
                         Some("agent") => "you may run",
                         Some("confirm") => "the user confirms",
@@ -936,115 +981,17 @@ pub async fn app(rest: &[String]) -> Result<i32, String> {
                     println!("    {}: {} ({who})", action["label"].as_str().unwrap_or_default(), action["command"].as_str().unwrap_or_default());
                 }
             }
-            println!("Hand the user a control with `atelier app show CONTROL NAME=VALUE`.");
+            println!("Show draws it live in the chat, and the user can use it there. Never send them a link to it instead.");
             Ok(0)
         }
         Some("show") => {
             let id = words.get(1).ok_or("usage: atelier app show CONTROL [NAME=VALUE ...]")?;
-            let mut params = params(&words[2..])?;
-            // A control about one account is about the chat's own unless named.
-            let takes_account = controls::control(id)
-                .is_some_and(|one| one["params"].as_array().into_iter().flatten().any(|p| p["name"] == "account"));
-            if let (true, None, Some(provider)) = (takes_account, params.get("account"), params.get("provider").and_then(Value::as_str)) {
-                let account = account(&[], provider_cli::find(&ProviderId::stored(provider))?).await?;
-                params.insert("account".into(), json!(account));
-            }
-            print!("{}", controls::handed_over(id, &params, "Shown in the chat.")?);
+            let params = placed(id, params(&words[2..])?).await?;
+            print!("{}", super::connector_cli::show_control(id, &params).await?);
             Ok(0)
         }
         _ => Err(crate::commands::area_help("app")),
     }
-}
-
-/// `atelier mcp list|login|logout`. Signing in and out are the user's:
-/// both hand them the server's control rather than act.
-pub async fn mcp(rest: &[String]) -> Result<i32, String> {
-    let words = positional(rest, &["--provider", "--account"]);
-    match (words.first().map(String::as_str), words.get(1)) {
-        (Some("list"), _) => {
-            let (provider, account) = mcp_account(rest).await?;
-            let listed = command(json!({ "type": "mcp.list", "provider": provider, "scope": "account", "profileId": account })).await?;
-            if rest.iter().any(|word| word == "--json") {
-                println!("{}", serde_json::to_string_pretty(&listed["servers"]).unwrap_or_default());
-                return Ok(0);
-            }
-            for server in listed["servers"].as_array().into_iter().flatten() {
-                let auth = match server["auth"].as_str() {
-                    Some("signedIn") => "signed in",
-                    Some("notSignedIn") => "not signed in",
-                    Some("expired") => "sign-in expired",
-                    _ => "",
-                };
-                println!("{:<32}{:<8}{auth}", server["id"].as_str().unwrap_or_default(), server["transport"].as_str().unwrap_or_default());
-            }
-            Ok(0)
-        }
-        (Some(action @ ("login" | "logout")), Some(id)) => {
-            let (provider, account) = mcp_account(rest).await?;
-            let mut params = serde_json::Map::new();
-            params.insert("provider".into(), json!(provider));
-            params.insert("id".into(), json!(id));
-            params.insert("account".into(), json!(account));
-            let why = if action == "login" {
-                format!("Sign-in to {id} requires the user: the sign-in is shown in the chat.")
-            } else {
-                format!("Signing out of {id} needs the user's OK: the sign-out is shown in the chat.")
-            };
-            print!("{}", crate::workbench::controls::handed_over("mcp.server", &params, &why)?);
-            Ok(0)
-        }
-        (Some(action @ ("login" | "logout")), None) => Err(format!("usage: atelier mcp {action} ID [--provider PROVIDER]")),
-        _ => Err(crate::commands::area_help("mcp")),
-    }
-}
-
-/// The provider and account an `atelier mcp` command is about, refused for a
-/// provider without MCP servers.
-async fn mcp_account(rest: &[String]) -> Result<(&'static str, String), String> {
-    let cli = provider(rest).await?;
-    cli.mcp().or_refuse()?;
-    Ok((cli.about().id, account(rest, cli).await?))
-}
-
-/// `atelier plugin list|enable|disable`.
-pub async fn plugin(rest: &[String]) -> Result<i32, String> {
-    let words = positional(rest, &["--provider", "--account"]);
-    match (words.first().map(String::as_str), words.get(1)) {
-        (Some("list"), _) => {
-            let (provider, account) = plugin_account(rest).await?;
-            let listed = command(json!({ "type": "extensions.list", "provider": provider, "scope": "account", "profileId": account })).await?;
-            let plugins: Vec<Value> = listed["kinds"].as_array().into_iter().flatten()
-                .filter(|kind| kind["kind"] == "plugins")
-                .flat_map(|kind| kind["items"].as_array().cloned().unwrap_or_default())
-                .collect();
-            if rest.iter().any(|word| word == "--json") {
-                println!("{}", serde_json::to_string_pretty(&plugins).unwrap_or_default());
-                return Ok(0);
-            }
-            for one in &plugins {
-                let on = if one["enabled"] == false { "off" } else { "on" };
-                println!("{:<40}{on}", one["id"].as_str().unwrap_or_default());
-            }
-            Ok(0)
-        }
-        (Some(action @ ("enable" | "disable")), Some(id)) => {
-            let (provider, account) = plugin_account(rest).await?;
-            let enabled = action == "enable";
-            command(json!({ "type": "plugin.set-enabled", "provider": provider, "scope": "account", "profileId": account, "id": id, "enabled": enabled })).await?;
-            println!("{id} is {}", if enabled { "on" } else { "off" });
-            Ok(0)
-        }
-        (Some(action @ ("enable" | "disable")), None) => Err(format!("usage: atelier plugin {action} ID [--provider PROVIDER]")),
-        _ => Err(crate::commands::area_help("plugin")),
-    }
-}
-
-/// The provider and account an `atelier plugin` command is about, refused for
-/// a provider without plugins.
-async fn plugin_account(rest: &[String]) -> Result<(&'static str, String), String> {
-    let cli = provider(rest).await?;
-    cli.plugins().or_refuse()?;
-    Ok((cli.about().id, account(rest, cli).await?))
 }
 
 #[cfg(test)]

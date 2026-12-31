@@ -66,7 +66,7 @@ export function CommitMessageSettings() {
   return (
     <SettingsGroup title="Commit messages" description="The agent that writes a commit message in the Git panel." data-testid="commit-message-settings">
       <AgentPicker
-        id="commit-message"
+        testId="commit-message"
         name="Commit message"
         value={settings}
         providers={options}

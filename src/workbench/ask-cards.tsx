@@ -77,7 +77,7 @@ function Settled({ confirmation, answered, title, toolName, at }: { confirmation
   if (!isLong(title)) {
     return (
       <div className="flex items-baseline justify-between gap-2">
-        <div className="min-w-0">{answer}{' · '}{title}</div>
+        <div className="min-w-0 [overflow-wrap:anywhere]">{answer}{' · '}{title}</div>
         <ItemStamp at={at} />
       </div>
     );

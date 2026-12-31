@@ -32,7 +32,7 @@ use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, Setting
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::managed::Managed;
-use crate::provider_cli::mcp::Mcp;
+use crate::provider_cli::mcp::{Mcp, Served, ServedServer};
 use crate::provider_cli::models::{AsOffered, Models};
 use crate::provider_cli::one_shot::OneShot;
 use crate::provider_cli::project_code::ProjectCode;
@@ -129,6 +129,16 @@ fn session_meta(text: &str, account: &Path) -> Value {
         "claudeCode":{"options":{"settings":chat_settings(account)}},
         "systemPrompt":{"type":"preset", "preset":"claude_code", "append":text}
     })
+}
+
+/// The SDK hands a server's headers to Claude on its command line, which every
+/// program of the user's can read. A command that prints them is told instead.
+fn served(servers: &[ServedServer]) -> Value {
+    let entry = |server: &ServedServer| {
+        let print = format!("cat '{}'", server.token_file.to_string_lossy().replace('\'', r"'\''"));
+        (server.name.clone(), json!({"type": "http", "url": server.url, "headersHelper": print}))
+    };
+    json!({"claudeCode": {"options": {"mcpServers": servers.iter().map(entry).collect::<serde_json::Map<_, _>>()}}})
 }
 
 impl CliAdapter for Claude {
@@ -231,6 +241,10 @@ impl CliAdapter for Claude {
 
     fn settings(&self) -> Support<dyn Settings> {
         Support::Yes(&Claude)
+    }
+
+    fn connectors(&self) -> Served {
+        Served::Meta(served)
     }
 
     fn mcp(&self) -> Support<dyn Mcp> {

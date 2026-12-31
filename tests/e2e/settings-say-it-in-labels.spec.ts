@@ -46,6 +46,8 @@ async function saysItShort(page: import('@playwright/test').Page, testid: string
   if (!head.spokenOnly) {
     expect(head.description.length, `${testid} description: ${head.description}`).toBeLessThanOrEqual(48);
   }
+  // The sheet itself, not its fade.
+  await page.getByTestId(testid).evaluate((el) => Promise.allSettled(el.getAnimations({ subtree: true }).map((a) => a.finished)));
   await page.screenshot({ path: join(results, shot) });
 }
 
@@ -55,16 +57,14 @@ test('every settings sheet opens with a label, not a paragraph', async ({ page, 
   expect(made.ok(), await made.text()).toBeTruthy();
 
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto('/settings?section=claude&tab=mcp&account=system');
+  await page.goto('/settings?section=claude&tab=connectors&account=system');
 
-  await page.getByTestId('mcp-add').click();
-  await expect(page.getByTestId('mcp-add-form')).toBeVisible();
-  await saysItShort(page, 'mcp-add-form', 'mcp-add.png');
-  await page.keyboard.press('Escape');
-
-  await page.getByTestId('mcp-browse').click();
-  await expect(page.getByTestId('mcp-catalogue-list')).toBeVisible();
-  await saysItShort(page, 'mcp-catalogue', 'mcp-catalogue.png');
+  await page.getByTestId('connector-add-button').click();
+  await expect(page.getByTestId('connector-services')).toBeVisible();
+  await saysItShort(page, 'connector-add', 'connector-add.png');
+  await page.getByTestId('connector-custom').click();
+  await expect(page.getByTestId('connector-custom-form')).toBeVisible();
+  await saysItShort(page, 'connector-add', 'connector-custom.png');
   await page.keyboard.press('Escape');
 
   await page.getByTestId('copy-to-accounts-claude').click();
@@ -101,8 +101,8 @@ test('on a phone the pages are one picker, not a row of tabs', async ({ page }) 
 
   // Choosing from it opens the page, the same as pressing a tab would.
   await picker.click();
-  await page.getByTestId('provider-page-mcp').click();
-  await expect(page.getByTestId('mcp-add')).toBeVisible();
-  await expect(picker).toContainText('MCP servers');
-  await page.screenshot({ path: join(results, 'phone-mcp.png') });
+  await page.getByTestId('provider-page-connectors').click();
+  await expect(page.getByTestId('connector-add-button')).toBeVisible();
+  await expect(picker).toContainText('Connectors');
+  await page.screenshot({ path: join(results, 'phone-connectors.png') });
 });

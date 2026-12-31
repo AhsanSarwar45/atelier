@@ -60,7 +60,7 @@ pub trait Source: Send + Sync + 'static {
 
 /// The protocol revisions the endpoint speaks; a client asking for another is
 /// answered with the newest.
-const VERSIONS: &[&str] = &["2025-03-26", "2025-06-18", "2025-11-25"];
+pub const VERSIONS: &[&str] = &["2025-03-26", "2025-06-18", "2025-11-25"];
 
 struct Running {
     steps: Steps,

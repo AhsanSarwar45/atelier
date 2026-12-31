@@ -17,7 +17,7 @@ import { Search, Store } from 'lucide-react';
 import { CatalogueList } from '@/components/settings/catalogue-list';
 import { KindIcon } from '@/components/settings/kind-icon';
 import { PluginPage } from '@/components/settings/plugin-page';
-import type { Scope } from '@/components/settings/provider-settings-api';
+import { wireScope, type Scope } from '@/components/settings/provider-settings-api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -26,13 +26,8 @@ import { ReadFailed } from '@/components/ui/read-failed';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
-import type { Provider, ExtensionKindList, OfferedPlugin, PluginCatalogue as Catalogue, SettingsScope } from '@/workbench/protocol';
+import type { Provider, ExtensionKindList, OfferedPlugin, PluginCatalogue as Catalogue } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
-
-/** The same wiring the panels do; spelled here so the two do not import each other. */
-function wireScope(scope: Scope): SettingsScope {
-  return scope.kind === 'account' ? { scope: 'account', profileId: scope.profileId } : { scope: 'project', projectPath: scope.projectPath };
-}
 
 function said(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -41,6 +36,11 @@ function said(e: unknown): string {
 /** `code-review` is a directory name; the user is shown a shelf. */
 export function shelfName(id: string): string {
   return id.charAt(0).toUpperCase() + id.slice(1).replace(/-/g, ' ');
+}
+
+/** Installs one, and its marketplace first when the account does not have that. `ok` is false when the provider refused, for the reason in `output`. */
+export function installOffered(provider: Provider, scope: Scope, { id, origin, known }: OfferedPlugin) {
+  return sendCommand<{ kinds: ExtensionKindList[]; ok?: boolean; output?: string }>({ type: 'plugin.install-from-catalogue', provider, ...wireScope(scope), id, origin, known });
 }
 
 /** Everything the row is searched by, not only its name. */
@@ -146,14 +146,7 @@ export function PluginCatalogue({ provider, scope, onInstalled }: { provider: Pr
     async (entry: OfferedPlugin) => {
       setBusy(entry.id);
       try {
-        const answer = await sendCommand<{ kinds: ExtensionKindList[]; ok?: boolean; output?: string }>({
-          type: 'plugin.install-from-catalogue',
-          provider,
-          ...wireScope(scope),
-          id: entry.id,
-          origin: entry.origin,
-          known: entry.known,
-        });
+        const answer = await installOffered(provider, scope, entry);
         onInstalled(answer.kinds);
         if (answer.ok === false) {
           toast({ title: "Couldn't install", description: answer.output, variant: 'destructive' });

@@ -29,7 +29,7 @@ use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis,
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::managed::Managed;
-use crate::provider_cli::mcp::Mcp;
+use crate::provider_cli::mcp::{Mcp, Served};
 use crate::provider_cli::models::Models;
 use crate::provider_cli::one_shot::OneShot;
 use crate::provider_cli::project_code::ProjectCode;
@@ -147,6 +147,10 @@ impl CliAdapter for DeepSeek {
 
     fn settings(&self) -> Support<dyn Settings> {
         Support::Yes(&DeepSeek)
+    }
+
+    fn connectors(&self) -> Served {
+        Served::Request
     }
 
     fn mcp(&self) -> Support<dyn Mcp> {

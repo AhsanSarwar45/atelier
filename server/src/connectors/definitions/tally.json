@@ -1,0 +1,9 @@
+{
+  "id": "tally",
+  "name": "Tally",
+  "description": "Create forms and read submissions",
+  "words": ["forms", "surveys"],
+  "server": {"url": "https://api.tally.so/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["tally"]}
+}

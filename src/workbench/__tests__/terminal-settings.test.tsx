@@ -40,12 +40,23 @@ describe('choosing which shell the terminal opens', () => {
 
     expect(field).toHaveValue('');
     expect(field).toHaveAttribute('placeholder', 'System default (/bin/bash)');
-    expect(field).toHaveAttribute('list', 'terminal-shells');
+    expect(field).toHaveAttribute('list', screen.getByTestId('terminal-shells').id);
 
     const offered = Array.from(
       screen.getByTestId('terminal-shells').querySelectorAll('option'),
     ).map((option) => option.getAttribute('value'));
     expect(offered).toEqual(listed);
+  });
+
+  it('keeps its own fields apart from the same page further up a chat', async () => {
+    read.mockResolvedValue({ shell: null, default: '/bin/bash', available: listed });
+
+    const { container } = render(<><article><TerminalSettings /></article><article><TerminalSettings /></article></>);
+    const fields = await screen.findAllByLabelText('Shell');
+
+    expect(fields.map((field) => field.closest('article'))).toEqual(Array.from(container.children));
+    const ids = Array.from(container.querySelectorAll('[id]'), (one) => one.id);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it('sends the path that was typed', async () => {

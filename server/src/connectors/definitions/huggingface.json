@@ -1,0 +1,12 @@
+{
+  "id": "huggingface",
+  "name": "Hugging Face",
+  "description": "Models, datasets, Spaces and papers",
+  "words": ["ai", "models", "datasets"],
+  "server": {"url": "https://huggingface.co/mcp"},
+  "signIn": [
+    {"kind": "oauth"},
+    {"kind": "key", "label": "Access token", "page": "https://huggingface.co/settings/tokens"}
+  ],
+  "own": {"names": ["huggingface", "hf-mcp-server"]}
+}

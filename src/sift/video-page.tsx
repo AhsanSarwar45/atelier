@@ -6,11 +6,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { Bookmark, CircleCheckBig, ExternalLink, ThumbsDown, ThumbsUp, type LucideIcon } from 'lucide-react';
 
 import { BackLink } from '@/components/back-link';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { Panel } from '@/components/ui/panel';
-import { Progress } from '@/components/ui/progress';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useSteadyCallback } from '@/hooks/use-steady-callback';
@@ -24,8 +22,10 @@ import { isTranslating, isUntranslated, useCaptions, type Spoken } from '@/sift/
 import { CreatorLink, Facts, VideoRow } from '@/sift/card';
 import { VideoChats } from '@/sift/chat';
 import { inOrder } from '@/sift/claims';
+import { Detail, DetailList } from '@/sift/detail-list';
 import { ClaimCounts, Part } from '@/sift/details';
 import { Loading, OpenSettings } from '@/sift/guard';
+import { ICON } from '@/sift/icons';
 import { changed, following } from '@/sift/list';
 import { about, useStatus } from '@/sift/live';
 import { PanelButtons, SidePanel, usePanel } from '@/sift/panel';
@@ -36,6 +36,7 @@ import { useSheet } from '@/sift/player/sheet';
 import { hasSubstitute } from '@/sift/player/stage';
 import { VideoPlayer } from '@/sift/player/view';
 import { prepare } from '@/sift/prepare';
+import { level, ProgressRing } from '@/sift/ring';
 import { ScoreChanges, ScoreRing } from '@/sift/score';
 import { ScoreNow, Scoring, useWait } from '@/sift/score-now';
 import { SearchVideos } from '@/sift/search';
@@ -87,37 +88,43 @@ function useMarks(video: Video | null, refetch: () => unknown) {
   return { marks, mark };
 }
 
-function Toggle({ label, icon: Icon, on, act, word }: { label: string; icon: LucideIcon; on: boolean; act: () => void; /** Its name is always shown, not only where there is room. */ word?: boolean }) {
+function Toggle({ label, icon: Icon, on, act, word }: { label: string; icon: LucideIcon; on: boolean; act: () => void; /** Its name is always shown, not only where there is room, and it takes the spare width of its row. */ word?: boolean }) {
   return (
     <Tooltip label={label}>
-      <Button variant="outline" size="sm" aria-label={label} aria-pressed={on} onClick={act} className={cn(on && 'bg-accent text-accent-foreground')}>
+      <Button variant="outline" size="sm" aria-label={label} aria-pressed={on} onClick={act} className={cn(word && ACTIONS.fill, on && 'bg-accent text-accent-foreground')}>
         <Icon aria-hidden="true" className={cn('transition-transform duration-200 active:scale-90 motion-reduce:transition-none', on && 'fill-current')} />
-        <span className={cn(!word && WIDE.word)}>{label}</span>
+        <span className={cn(!word && ACTIONS.word)}>{label}</span>
       </Button>
     </Tooltip>
   );
 }
 
+/** One row where there is room. On a phone the marks and the panels are a row each, both as wide as the page. */
 function Actions({ video, mark, children }: { video: Video; mark: ReturnType<typeof useMarks>['mark']; children?: React.ReactNode }) {
   const { rating, saved, watched } = video;
   const site = `Open on ${SITE[video.site]}`;
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <ButtonGroup seam="overlap" aria-label="Rating">
-        <Toggle label="Like" icon={ThumbsUp} on={rating === 1} act={() => mark({ rating: rating === 1 ? 0 : 1 })} />
-        <Toggle label="Dislike" icon={ThumbsDown} on={rating === -1} act={() => mark({ rating: rating === -1 ? 0 : -1 })} />
-      </ButtonGroup>
-      <Toggle word label="Save" icon={Bookmark} on={saved} act={() => mark({ saved: !saved })} />
-      <Toggle word label="Watched" icon={CircleCheckBig} on={watched} act={() => mark({ watched: !watched })} />
-      <Tooltip label={site}>
-        <Button variant="outline" size="sm" asChild>
-          <a href={siteAddress(video.id)} target="_blank" rel="noreferrer" aria-label={site}>
-            <ExternalLink aria-hidden="true" />
-            <span className={WIDE.word}>{site}</span>
-          </a>
-        </Button>
-      </Tooltip>
-      {children}
+    <div className="[container:actions/inline-size]">
+      <div className={ACTIONS.rows}>
+        <div role="group" aria-label="Video actions" className="flex min-w-0 items-center gap-2">
+          <ButtonGroup seam="overlap" aria-label="Rating" className="shrink-0">
+            <Toggle label="Like" icon={ThumbsUp} on={rating === 1} act={() => mark({ rating: rating === 1 ? 0 : 1 })} />
+            <Toggle label="Dislike" icon={ThumbsDown} on={rating === -1} act={() => mark({ rating: rating === -1 ? 0 : -1 })} />
+          </ButtonGroup>
+          <Toggle word label="Save" icon={Bookmark} on={saved} act={() => mark({ saved: !saved })} />
+          <Toggle word label="Watched" icon={CircleCheckBig} on={watched} act={() => mark({ watched: !watched })} />
+          <Tooltip label={site}>
+            {/* A link gets none of the room a finger needs by itself, as the buttons beside it do. */}
+            <Button variant="outline" size="sm" className="shrink-0 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11" asChild>
+              <a href={siteAddress(video.id)} target="_blank" rel="noreferrer" aria-label={site}>
+                <ExternalLink aria-hidden="true" />
+                <span className={ACTIONS.word}>{site}</span>
+              </a>
+            </Button>
+          </Tooltip>
+        </div>
+        {children}
+      </div>
     </div>
   );
 }
@@ -128,7 +135,7 @@ function Verdict({ video, show }: { video: Video; show: (tab: TabId, from: 'else
   return (
     <Panel inset="none" className={cn('grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3 p-4', WIDE.verdict)}>
       <ScoreRing card={video} size="lg" className="[grid-area:ring] [@container_page_(min-width:36rem)]:self-start" />
-      <div className="-ml-2 flex min-w-0 flex-wrap items-center gap-x-1 [grid-area:changes]">
+      <div className={cn('-ml-2 flex min-w-0 [grid-area:changes]', WIDE.reasons)}>
         <div className="flex flex-wrap items-center gap-x-1">
           <Button variant="ghost" size="xs" onClick={() => show('score', 'elsewhere')}>
             Why this score
@@ -137,7 +144,7 @@ function Verdict({ video, show }: { video: Video; show: (tab: TabId, from: 'else
         </div>
         {video.claims.length > 0 && (
           <Button variant="ghost" size="xs" className="gap-2" onClick={() => show('claims', 'elsewhere')}>
-            Claims: <ClaimCounts claims={video.claims} />
+            Claims <ClaimCounts claims={video.claims} />
           </Button>
         )}
       </div>
@@ -182,11 +189,10 @@ function Translation({ video, spoken, refetch }: { video: Video; spoken: Spoken;
   const percent = lines.length > 0 ? Math.floor((lines.filter((line) => line.en).length / lines.length) * 100) : 0;
   const from = video.language ? ` from ${language(video.language)}` : '';
   return (
-    <div className="flex flex-col gap-1.5 text-sm text-t-secondary">
-      <p role="status">
-        {now ? `Translating${from}${percent > 0 ? `, ${percent}%` : '…'}` : `Waiting to translate${from}${reason}`}
-      </p>
-      <Progress value={percent} indeterminate={now && percent === 0} size="xs" aria-label="Translation" />
+    <div className="flex items-center gap-2 text-sm text-t-secondary">
+      {now ? <ProgressRing value={percent > 0 ? percent : undefined} size="xs" label="Translation" /> : <ICON.queued aria-hidden="true" className="mx-0.5 size-4 shrink-0 text-t-tertiary" />}
+      <p role="status">{now ? `Translating${from}…` : `Waiting to translate${from}${reason}`}</p>
+      {now && percent > 0 && <span className="tabular-nums text-t-tertiary">{percent}%</span>}
     </div>
   );
 }
@@ -194,6 +200,7 @@ function Translation({ video, spoken, refetch }: { video: Video; spoken: Spoken;
 function Title({ video }: { video: Video }) {
   const title = titleOf(video);
   const { creatorReputation: reputation, creatorScored } = video;
+  const scored = reputation !== null && creatorScored ? `Creator reputation ${Math.round(reputation)} from ${count(creatorScored, 'scored video')}` : null;
   return (
     <header className="flex flex-col gap-1.5">
       <h1 className="text-pretty text-xl font-semibold leading-snug text-t-primary">{title}</h1>
@@ -202,20 +209,25 @@ function Title({ video }: { video: Video }) {
           {video.title}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-t-secondary">
+      <div className="flex min-w-0 items-center gap-2 text-sm text-t-secondary">
         <CreatorLink card={video} className="font-medium" />
-        {reputation !== null && creatorScored !== null && creatorScored > 0 && (
-          <span className="text-t-tertiary">
-            Creator reputation {Math.round(reputation)}, from {count(creatorScored, 'video')}
-          </span>
-        )}
-        <Facts card={video} />
-        {video.topic && (
-          <Badge size="sm" variant="secondary">
-            <span>{video.topic}</span>
-          </Badge>
+        {scored && (
+          <Tooltip label={scored}>
+            <span role="img" aria-label={scored} className={cn('flex shrink-0 items-center gap-1 font-medium tabular-nums', level(reputation!))}>
+              <ICON.reputation aria-hidden="true" className="size-4" />
+              {Math.round(reputation!)}
+            </span>
+          </Tooltip>
         )}
       </div>
+      <DetailList label="Video details" className="text-sm text-t-tertiary">
+        <Facts card={video} />
+        {video.topic && (
+          <Detail icon={ICON.topic}>
+            <span className="truncate">{video.topic}</span>
+          </Detail>
+        )}
+      </DetailList>
     </header>
   );
 }
@@ -398,7 +410,7 @@ export function VideoPage({ params, phone, mini, moving, floats, onMoving, onAdd
                     {phone && <Reload className="self-start" />}
                     <Title video={video} />
                     <Actions video={video} mark={mark}>
-                      <PanelButtons {...panel} />
+                      <PanelButtons {...panel} className={ACTIONS.fill} />
                     </Actions>
                     <Unscored video={video} refetch={refetch} />
                     <Translation video={video} spoken={spoken} refetch={refetch} />
@@ -445,9 +457,17 @@ export function VideoPage({ params, phone, mini, moving, floats, onMoving, onAdd
 const WIDE = {
   grid: '[@container_page_(min-width:48rem)]:grid [@container_page_(min-width:48rem)]:grid-cols-[minmax(0,1fr)_20rem] [@container_page_(min-width:48rem)]:items-start [@container_page_(min-width:48rem)]:gap-x-10',
   column: '[@container_page_(min-width:48rem)]:flex [@container_page_(min-width:48rem)]:flex-col [@container_page_(min-width:48rem)]:gap-6',
-  word: 'hidden [@container_page_(min-width:36rem)]:inline',
+  /** The ways to the reasons: a line each on a phone. */
+  reasons: 'flex-col items-start [@container_page_(min-width:36rem)]:flex-row [@container_page_(min-width:36rem)]:flex-wrap [@container_page_(min-width:36rem)]:items-center [@container_page_(min-width:36rem)]:gap-x-1',
   /** On a phone the verdict has the whole width, below the score. */
   verdict: "[grid-template-areas:'ring_changes'_'verdict_verdict'] [@container_page_(min-width:36rem)]:[grid-template-areas:'ring_verdict'_'ring_changes']",
+};
+
+/** The buttons below the title measure the room they have themselves, which beside Up next is less than the page's. */
+const ACTIONS = {
+  rows: 'flex flex-col gap-2 [@container_actions_(min-width:34rem)]:flex-row',
+  fill: 'flex-1 [@container_actions_(min-width:34rem)]:flex-none',
+  word: 'hidden [@container_actions_(min-width:46rem)]:inline',
 };
 
 /** As wide as the player may be so that its controls and the title are seen without scrolling. */

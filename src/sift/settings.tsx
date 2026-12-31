@@ -16,6 +16,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Switch } from '@/components/ui/switch';
+import { useFieldIds } from '@/hooks/use-field-ids';
 import { AgentChoice } from '@/sift/agent-choice';
 import type { Agent } from '@/sift/api';
 import { why } from '@/sift/ask';
@@ -27,6 +28,7 @@ const Enabled = dynamic(() => import('@/sift/settings-enabled').then((m) => m.En
 const TABS = appPages().find((page) => page.id === 'sift')?.tabs ?? [];
 
 export function SiftSettings({ tab, onTab }: { tab: string; onTab: (tab: string) => void }) {
+  const fieldId = useFieldIds();
   const { data: state, error, refetch } = useSwitchState();
   const [asking, setAsking] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -58,9 +60,9 @@ export function SiftSettings({ tab, onTab }: { tab: string; onTab: (tab: string)
   const general = open === 'general' && (
     <>
       <SettingsGroup>
-        <SettingRow label="Enable Sift" description={unsupported ?? 'Finds, scores and translates videos from YouTube, Bilibili and RuTube'} htmlFor="sift-enabled">
+        <SettingRow label="Enable Sift" description={unsupported ?? 'Finds, scores and translates videos from YouTube, Bilibili and RuTube'} htmlFor={fieldId('enabled')}>
           <Switch
-            id="sift-enabled"
+            id={fieldId('enabled')}
             aria-label="Enable Sift"
             checked={enabled}
             disabled={busy || (!enabled && Boolean(unsupported))}

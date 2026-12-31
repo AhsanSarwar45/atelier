@@ -23,6 +23,11 @@ impl Site {
         }
     }
 
+    /// The account itself, wherever this is.
+    pub fn of_account(&self) -> Self {
+        Self { scope: Scope::Account { profile_id: None }, ..self.clone() }
+    }
+
     /// The folder the provider's program runs in for it.
     pub fn run_in(&self) -> PathBuf {
         self.project().map_or_else(profiles::account_folder, Path::to_path_buf)

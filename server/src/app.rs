@@ -5,7 +5,7 @@ use crate::{db, handover, identity, provider_cli, reachable, remote, routes, ser
 
 use axum::{
     body::Body,
-    extract::Extension,
+    extract::{DefaultBodyLimit, Extension},
     http::{header, HeaderValue, Request, Response, StatusCode},
     middleware::{self, Next},
     response::IntoResponse,
@@ -424,6 +424,10 @@ pub async fn serve(screens: Screens, open_browser: bool) {
     routes::workbench::watch_provider_clis(workbench_state.clone());
     tokio::spawn(provider_cli::keep_current());
 
+    // What brings the open chats onto a change of the connectors.
+    crate::connectors::gateway::clear();
+    routes::workbench::watch_connectors(workbench_state.clone());
+
     // What reruns a coverage grid's row search when the project's HEAD moves
     // across what it watches (docs/grids.md, "Row search").
     routes::workbench::watch_grids(workbench_state.clone());
@@ -532,6 +536,16 @@ pub async fn serve(screens: Screens, open_browser: bool) {
             "/api/search/mcp",
             post(crate::search::agent::mcp).get(|| async { StatusCode::METHOD_NOT_ALLOWED }),
         )
+        // Where the agents of the chats reach the connectors. The token of a
+        // chat says which it has (connectors/gateway.rs).
+        .route(
+            "/api/connectors/mcp/:id",
+            post(crate::connectors::gateway::mcp)
+                .get(|| async { StatusCode::METHOD_NOT_ALLOWED })
+                .layer(DefaultBodyLimit::max(crate::connectors::gateway::LARGEST)),
+        )
+        // Where a service sends the browser after a sign-in.
+        .route(crate::connectors::sign_in::CALLBACK, get(crate::connectors::sign_in::callback))
         .route("/api/environment", get(routes::environment::read))
         .route(
             "/api/environment/:tool",

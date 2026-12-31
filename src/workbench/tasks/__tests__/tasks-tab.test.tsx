@@ -226,6 +226,12 @@ describe('the Tasks tab', () => {
     }
   });
 
+  it('breaks a word that is longer than the screen, such as a path, in the title of a row', async () => {
+    render(<TasksTab projectId="p1" />);
+    await screen.findByText('Current work');
+    for (const title of screen.getAllByTestId('task-row-title')) expect(title).toHaveClass('[overflow-wrap:anywhere]');
+  });
+
   it('switches between Tasks and Grids with the tab switch', async () => {
     render(<TasksTab projectId="p1" />);
     const tasksTab = await screen.findByRole('tab', { name: 'Tasks' });

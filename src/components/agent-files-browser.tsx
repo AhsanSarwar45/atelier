@@ -13,7 +13,7 @@ import dynamic from 'next/dynamic';
 
 import { ChevronLeft, ChevronRight, Copy, ExternalLink, FileCode2, FilePlus2, FolderOpen, Search } from 'lucide-react';
 
-import { confirmClose, useUnsavedChanges } from '@/components/settings/unsaved-changes';
+import { useConfirmDiscard, useUnsavedChanges } from '@/components/settings/unsaved-changes';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -129,6 +129,7 @@ export function AgentFilesBrowser({
   const providers = useProviders();
   const dirty = draft !== content;
   useUnsavedChanges(dirty, () => setDraft(content));
+  const { confirmClose } = useConfirmDiscard();
   const select = (id: string | null) => confirmClose(() => setSelected(id));
   const scoped = useMemo(
     () => ({ ...(projectPath ? { projectPath } : {}), ...(profileId ? { profileId } : {}) }),

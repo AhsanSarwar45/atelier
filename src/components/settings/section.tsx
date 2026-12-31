@@ -2,10 +2,10 @@
  * The parts a settings section is written in: a headed group, and a row that
  * names one setting and holds its control.
  *
- * A row is a label and a sentence on the left and the control on the right.
- * On a phone the control drops under them only when it does not fit beside
- * them: a switch, a checkbox or a button stays on the right, a select or a
- * text box goes underneath. So every setting on every settings screen is laid
+ * A row is an icon, a label and a sentence on the left and the control on the
+ * right. On a phone the control drops under the words only when it does not fit
+ * beside them: a switch, a checkbox or a button stays on the right, a select or
+ * a text box goes underneath, in line with the label and as wide as the words. So every setting on every settings screen is laid
  * out by one rule rather than each panel deciding for itself.
  */
 import type { ReactNode } from 'react';
@@ -87,30 +87,35 @@ export function SettingRow({
       data-setting
       data-testid={rest['data-testid']}
       className={cn(
-        'flex gap-3 px-3 py-3',
-        // The words ask for 12rem; a control that fits beside them stays
-        // there, and one that does not wraps onto its own line.
-        stack ? 'flex-col' : 'flex-wrap items-center justify-between sm:flex-nowrap',
+        // The icon is beside the label's first line, wherever a tall control puts that.
+        'flex items-baseline gap-3 px-3 py-3',
         className,
       )}
     >
-      <div className={cn('flex min-w-0 gap-3', stack ? 'flex-1' : 'shrink grow-[999] basis-48 sm:basis-0')}>
-        <SettingIcon name={typeof label === 'string' ? label : undefined} icon={icon} className="mt-0.5" />
-        <div className="min-w-0 flex-1">
+      <SettingIcon name={typeof label === 'string' ? label : undefined} icon={icon} className="relative top-[3px]" />
+      <div
+        className={cn(
+          'flex min-w-0 flex-1 gap-3',
+          // The words ask for 12rem; a control that fits beside them stays
+          // there, and one that does not wraps onto its own line.
+          stack ? 'flex-col' : 'flex-wrap items-center justify-between sm:flex-nowrap',
+        )}
+      >
+        <div className={cn('min-w-0', !stack && 'shrink grow-[999] basis-48 sm:basis-0')}>
           <Label htmlFor={htmlFor} className="block text-sm font-medium text-t-secondary">
             {label}
           </Label>
           {description && <div className="mt-0.5 text-xs text-t-muted">{description}</div>}
         </div>
+        {children && (
+          // Beside the words the box is as wide as its control, because the
+          // words take the spare room; wrapped onto its own line it is the whole
+          // line, and a select fills it.
+          <div className={cn('flex shrink-0 items-center gap-2', stack ? 'w-full' : 'grow max-sm:[&>[role=combobox]]:w-full sm:justify-end')}>
+            {children}
+          </div>
+        )}
       </div>
-      {children && (
-        // Beside the words the box is as wide as its control, because the
-        // words take the spare room; wrapped onto its own line it is the whole
-        // line, so a control that asks for the full width gets it.
-        <div className={cn('flex shrink-0 items-center gap-2', stack ? 'w-full' : 'grow sm:justify-end')}>
-          {children}
-        </div>
-      )}
     </div>
   );
 }

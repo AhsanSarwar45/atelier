@@ -15,6 +15,7 @@
 
 import type { ExternalSession } from './chat-state';
 import type { ChatWidget } from './chat-widgets';
+import type { ConnectorCommand } from './connectors';
 import type { EditChange } from './line-diff';
 import type { PlanUsage } from './plan-usage';
 import type { ProviderMessageKind, ProviderMessageSignal } from './provider-messages';
@@ -1376,13 +1377,13 @@ export interface RootGrantAssertion {
 }
 
 export type WbpCommand =
+  | ConnectorCommand
   | { type: 'agent-files.list'; projectPath?: string; profileId?: string }
   | { type: 'agent-files.read'; path: string; projectPath?: string; profileId?: string }
   | { type: 'agent-files.write'; path: string; content: string; projectPath?: string; profileId?: string }
   | { type: 'agent-files.delete'; path: string; projectPath?: string; profileId?: string }
   | ({ type: 'provider-settings.read'; provider: Provider } & SettingsScope)
   | { type: 'mcp.catalogue'; search?: string }
-  | ({ type: 'mcp.add-from-catalogue'; provider: Provider; source: McpSource; entry: McpCatalogueEntry; id?: string; env?: Record<string, string> } & SettingsScope)
   | ({ type: 'mcp.list'; provider: Provider } & SettingsScope)
   | { type: 'sudo.status'; id: string }
   // With a challenge instead of an assertion, the user approves with their

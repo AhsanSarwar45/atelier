@@ -16,6 +16,7 @@ use atelier::provider_cli::guidance::Guidance;
 use atelier::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use atelier::provider_cli::lines::Message;
 use atelier::provider_cli::managed::Managed;
+use atelier::provider_cli::mcp::Served;
 use atelier::provider_cli::models::{AsOffered, Models};
 use atelier::provider_cli::one_shot::{Asked, Failed, Heard, Input, ModelSize, OneShot, Supports};
 use atelier::provider_cli::project_code::{CodeFile, ProjectCode};
@@ -157,6 +158,10 @@ impl CliAdapter for MadeUp {
 
     fn settings(&self) -> Support<dyn Settings> {
         Support::Yes(&MadeUp)
+    }
+
+    fn connectors(&self) -> Served {
+        Served::Request
     }
 
     fn mcp(&self) -> Support<dyn Mcp> {
@@ -595,6 +600,10 @@ impl CliAdapter for Bare {
 
     fn settings(&self) -> Support<dyn Settings> {
         Support::No("Bare has no settings.")
+    }
+
+    fn connectors(&self) -> Served {
+        Served::Request
     }
 
     fn mcp(&self) -> Support<dyn Mcp> {

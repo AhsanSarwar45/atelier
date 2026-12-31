@@ -49,8 +49,14 @@ have. There is no model charge from us.
 - **Files and terminal** — an editor and a real shell that outlive the page
 - **Accounts** — more than one provider login signed in at once, each with its
   own plan usage and spend
-- **MCP and plugins** — browse a catalogue, add servers, manage plugins, and
-  edit skills, hooks and agent files from Settings
+- **Connectors** — sign in to Slack, Google, GitHub, Notion, Linear, Sentry and
+  more once, or add any MCP server, and choose which accounts and projects get
+  it. The agents of every provider use it. See
+  [docs/designs/connectors.md](docs/designs/connectors.md)
+- **Settings in the chat** — an agent shows the setting, the sign-in or the plugin
+  you need as a live control in the transcript
+- **Plugins and agent files** — manage plugins, and edit skills, hooks and agent
+  files from Settings
 - **11 themes**, and an app that opens on your phone
 
 ## Themes

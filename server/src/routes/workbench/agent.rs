@@ -520,7 +520,7 @@ async fn other(state: &WorkbenchState, r: &Request, c: &Session) -> Answer {
             json!({"commands":crate::commands::json().as_array().into_iter().flatten().filter(|item|item["audience"]=="agent" && item["permissions"].as_array().into_iter().flatten().filter_map(Value::as_str).all(|p|!denied(state,&c.id,p))).collect::<Vec<_>>(),"permissions":permissions(state,&c.id),"tools":state.database().offered_menu(c.id.clone()).await.map_err(failure)?}),
         ),
         "status" => chats::show(state, c).await,
-        "connector" | "plugin" | "mcp" | "marketplace" => integration(state, r, c).await,
+        "plugin" | "mcp" | "marketplace" => integration(state, r, c).await,
         "worktree" | "git" | "file" | "editor" | "terminal" | "project" | "search"
         | "dashboard" | "inbox" | "attachment" | "artifact" | "presentation" | "mention" => {
             workspace::run(state, r, c).await
@@ -539,27 +539,12 @@ async fn integration(state: &WorkbenchState, r: &Request, c: &Session) -> Answer
         .flag("--account")
         .or(c.profile.as_deref())
         .unwrap_or("system");
-    let server = matches!(group, "connector" | "mcp");
     let kind = match (group, op) {
         ("marketplace", "add" | "remove") => format!("marketplace.{op}"),
-        (_, "list" | "find" | "show" | "tools") => if server {
-            "mcp.list"
-        } else {
-            "extensions.list"
-        }
-        .to_owned(),
-        (_, "enable" | "disable") => {
-            format!("{}.set-enabled", if server { "mcp" } else { "plugin" })
-        }
-        (_, "cancel") => "mcp.login.cancel".into(),
-        (_, "reconnect") => "mcp.login".into(),
-        (_, "configure") => if server {
-            "mcp.add"
-        } else {
-            "provider-settings.write"
-        }
-        .to_owned(),
-        _ => format!("{}.{op}", if server { "mcp" } else { "plugin" }),
+        ("plugin" | "marketplace", "list") => "extensions.list".into(),
+        ("plugin", "configure") => "provider-settings.write".into(),
+        (_, "enable" | "disable") => format!("{group}.set-enabled"),
+        _ => format!("{group}.{op}"),
     };
     let mut body = r.input.clone();
     if body.is_null() {
@@ -595,51 +580,40 @@ async fn integration(state: &WorkbenchState, r: &Request, c: &Session) -> Answer
     if matches!(op, "enable" | "disable") {
         body["enabled"] = json!(op == "enable")
     }
-    if op == "configure" && !server {
+    if op == "configure" {
         body["layer"] = json!(r
             .flag("--layer")
             .ok_or_else(|| err("invalid_arguments", "Specify --layer"))?);
         body["patch"] = r.input.clone();
     }
-    let mut data = action(state, body).await?;
-    if !matches!(op, "list" | "find" | "show" | "tools") {
+    let data = action(state, body).await?;
+    if op != "list" {
         return Ok(data);
     }
-    let items = if server {
-        data["servers"]
-            .take()
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-    } else {
-        data["kinds"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|k| k["kind"] == "plugins")
-            .flat_map(|k| k["items"].as_array().cloned().unwrap_or_default())
-            .collect()
+    Ok(data["kinds"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|k| k["kind"] == "plugins")
+        .flat_map(|k| k["items"].as_array().cloned().unwrap_or_default())
+        .collect())
+}
+
+/// The connectors and MCP servers of an account in a project, or of a chat:
+/// those it has, and those it has not with the reasons. What one is reached
+/// with can hold a secret, and is no part of this.
+async fn connectors(state: &WorkbenchState, mut at: Value) -> Vec<Value> {
+    at["type"] = json!("connectors.told");
+    let told = action(state, at).await.unwrap_or_default();
+    let list = |of: &str| told[of].as_array().cloned().unwrap_or_default();
+    let row = |one: Value, here: bool| {
+        let id = if one["id"].is_null() { &one["server"] } else { &one["id"] };
+        json!({"id":id,"name":one["agentName"],"title":one["name"],"source":one["source"],"state":one["state"],"here":here,
+            "reasons":one["reasons"].as_array().into_iter().flatten().map(|why|why["text"].clone()).collect::<Vec<_>>()})
     };
-    let query = r.arg(0).unwrap_or_default();
-    match op {
-        "find" => Ok(json!(items
-            .iter()
-            .filter(|item| item
-                .to_string()
-                .to_lowercase()
-                .contains(&query.to_lowercase()))
-            .collect::<Vec<_>>())),
-        "show" | "tools" => {
-            let found = items
-                .into_iter()
-                .find(|item| item["id"] == query)
-                .ok_or_else(|| err("not_found", query))?;
-            if op == "tools" {
-                Ok(found["tools"].clone())
-            } else {
-                Ok(found)
-            }
-        }
-        _ => Ok(json!(items)),
-    }
+    let (has, not) = (list("has"), list("hasNot"));
+    has.into_iter()
+        .map(|one| row(one, true))
+        .chain(not.into_iter().map(|one| row(one, false)))
+        .collect()
 }

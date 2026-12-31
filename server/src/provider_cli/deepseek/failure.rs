@@ -31,8 +31,8 @@ pub fn read(said: &str) -> Option<Failure> {
         "MODEL_UNSUPPORTED" | "UNKNOWN_MODEL" => (Kind::ModelUnavailable, words),
         _ => (Kind::Request, words),
     };
-    let action = (kind == Kind::Balance).then_some(TOP_UP);
-    Some(Failure { action, ..Failure::new(kind, text) })
+    let failure = Failure::new(kind, text);
+    Some(if failure.is_used_up() { Failure { action: Some(TOP_UP), ..failure.blocking() } } else { failure })
 }
 
 /// The first cause in the harness's report of a start that failed. The report

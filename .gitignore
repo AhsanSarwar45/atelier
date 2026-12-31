@@ -43,6 +43,7 @@ next-env.d.ts
 
 # mcp config (user-specific)
 .mcp.json
+!/tests/fixtures/**/.mcp.json
 
 # Agent guidance (user-specific)
 AGENTS.md

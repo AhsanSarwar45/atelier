@@ -81,7 +81,7 @@ fn terms(path: &str) -> &'static [&'static str] {
 }
 
 fn verify(c: &Spec) -> String {
-    if c.effect == "read" && c.path != "app show" {
+    if c.effect == "read" && !commands::shows_a_control(c.path) {
         return commands::example(c);
     }
     let query = match c.path.split_whitespace().next().unwrap_or_default() {
@@ -100,9 +100,8 @@ fn verify(c: &Spec) -> String {
         "review" => "review status ID",
         "terminal" => "terminal list",
         "device" => "device list",
-        "mcp" => "mcp list --provider PROVIDER",
+        "connector" | "mcp" => "connector list --provider PROVIDER",
         "plugin" => "plugin list --provider PROVIDER",
-        "connector" => "connector list",
         "worktree" => "worktree list",
         "sift" => "sift status",
         "library" => "library list",
@@ -131,7 +130,8 @@ pub(super) fn extend(mut controls: Vec<Value>) -> Vec<Value> {
     for control in &mut controls {
         let id = control["id"].as_str().unwrap_or_default().to_owned();
         let query = match id.as_str() {
-            "mcp.server" => "mcp list --provider PROVIDER",
+            "connector" => "connector list",
+            "mcp.server" => "connector list --provider PROVIDER",
             "plugin" => "plugin list --provider PROVIDER",
             "account" => "account list",
             "setting" => "settings get GROUP",
@@ -182,7 +182,8 @@ pub(super) fn extend(mut controls: Vec<Value>) -> Vec<Value> {
         describe(c, &mut action);
         let link = match c.path.split(' ').next().unwrap_or_default() {
             "account" | "provider" => "/settings?section=accounts",
-            "settings" | "plugin" | "mcp" | "connector" => "/settings",
+            "connector" => "/settings?section=connectors",
+            "settings" | "plugin" | "mcp" => "/settings",
             "sift" => "/sift",
             "project" | "git" | "file" | "terminal" | "worktree" => "/project?id={project}",
             _ => "/",

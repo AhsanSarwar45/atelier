@@ -1,0 +1,9 @@
+{
+  "id": "granola",
+  "name": "Granola",
+  "description": "Search meeting notes",
+  "words": ["meetings", "notes", "transcripts"],
+  "server": {"url": "https://mcp.granola.ai/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["granola"]}
+}

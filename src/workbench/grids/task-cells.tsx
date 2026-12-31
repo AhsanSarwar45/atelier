@@ -8,12 +8,13 @@
  */
 import { useEffect, useState } from 'react';
 
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 
 import { Grid3x3 } from 'lucide-react';
 
 import { gridBadge, ReferenceBadge } from '@/components/reference-badge';
 import { Button } from '@/components/ui/button';
+import { useRouter } from '@/hooks/use-router';
 import { addressWith } from '@/lib/address';
 import { tasks as tasksApi } from '@/lib/api';
 import { cn } from '@/lib/utils';

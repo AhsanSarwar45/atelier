@@ -58,14 +58,16 @@ fn fences(out: &Output) -> Vec<Value> {
 /// Each control's place in the settings: its id, and its address from the page
 /// on. The ids are held by chats, so one stays when its place moves.
 const SECTIONS: &[(&str, &str)] = &[
-    ("appearance", "general"),
+    ("appearance", "general&find=Theme"),
     ("terminal", "general&find=Terminal"),
     ("tags", "general&find=Project%20tags"),
     ("notifications", "notifications"),
+    ("android-app", "android-app"),
     ("accounts", "accounts"),
     ("default-agents", "default-agents"),
     ("search", "default-agents&find=Chat%20search"),
     ("git", "default-agents&find=Commit%20messages"),
+    ("connectors", "connectors"),
     ("library", "library"),
     ("files", "library&tab=files"),
     ("claude", "claude"),
@@ -78,12 +80,13 @@ const SECTIONS: &[(&str, &str)] = &[
     ("memory", "storage&tab=memory"),
     ("remote", "access&tab=remote"),
     ("root-access", "access&tab=root"),
-    ("about", "updates"),
+    ("about", "updates&find=Latest%20release"),
     ("dependencies", "updates&find=Provider%20CLIs"),
 ];
 const PROJECT_SECTIONS: &[(&str, &str)] = &[
     ("project", "project"),
     ("chat-names", "project&find=Chat%20names"),
+    ("connectors", "connectors"),
     ("library", "library"),
     ("files", "library&ptab=files"),
     ("claude", "claude"),
@@ -112,10 +115,10 @@ fn every_settings_section_is_a_control_that_links_to_its_page() {
 fn a_providers_section_is_called_what_its_settings_page_is() {
     let all = controls();
     for (id, title, summary) in [
-        ("section.claude", "Claude", "Settings for Claude's defaults, MCP servers and plugins for each account"),
-        ("section.codex", "ChatGPT", "Settings for ChatGPT's defaults, MCP servers and plugins for each account"),
-        ("project-section.claude", "Project Claude", "Settings for the project's Claude defaults, MCP servers and plugins"),
-        ("project-section.codex", "Project ChatGPT", "Settings for the project's ChatGPT defaults, MCP servers and plugins"),
+        ("section.claude", "Claude", "Settings for Claude's defaults, connectors and plugins for each account"),
+        ("section.codex", "ChatGPT", "Settings for ChatGPT's defaults, connectors and plugins for each account"),
+        ("project-section.claude", "Project Claude", "Settings for the project's Claude defaults and plugins"),
+        ("project-section.codex", "Project ChatGPT", "Settings for the project's ChatGPT defaults and plugins"),
     ] {
         let one = control(&all, id);
         assert_eq!((&one["title"], &one["summary"]), (&title.into(), &summary.into()), "{id}");
@@ -127,7 +130,7 @@ fn a_providers_section_is_called_what_its_settings_page_is() {
 #[test]
 fn every_control_says_where_it_lives_and_who_may_do_each_action() {
     let all = controls();
-    for id in ["mcp.server", "plugin", "account", "setting"] {
+    for id in ["connector", "mcp.server", "plugin", "account", "setting"] {
         control(&all, id);
     }
     for one in &all {
@@ -153,6 +156,8 @@ fn find_answers_a_question_with_the_control_that_does_it() {
     for (question, expected) in [
         ("sign in to an mcp server", "mcp.server"),
         ("turn a plugin on", "plugin"),
+        ("install a plugin", "plugin"),
+        ("connect slack", "section.connectors"),
         ("change the theme", "section.appearance"),
         ("default model for new chats", "setting"),
         ("watcher presets", "section.watchers"),
@@ -181,7 +186,7 @@ fn an_action_that_needs_the_person_hands_them_the_control() {
             "atelier {} did not hand over the control", args.join(" ")
         );
         assert!(
-            text(&out).contains("/settings?section=claude&account=system&tab=mcp&item=skilltap"),
+            text(&out).contains("/settings?section=claude&account=system&tab=connectors&item=skilltap"),
             "atelier {} does not name the settings page: {}", args.join(" "), text(&out)
         );
     }
@@ -213,7 +218,8 @@ fn the_new_commands_are_in_the_command_list() {
     for path in [
         "app controls", "app find", "app show",
         "mcp list", "mcp login", "mcp logout",
-        "plugin list", "plugin enable", "plugin disable",
+        "connector list", "connector show",
+        "plugin list", "plugin find", "plugin show", "plugin enable", "plugin disable",
     ] {
         assert!(paths.contains(&path), "atelier {path} is not in the command list");
     }

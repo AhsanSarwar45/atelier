@@ -63,12 +63,12 @@ const rail = (agents: SubagentRow[]) =>
 describe('what the rail holds, in order', () => {
   it('draws the subagents it started', () => {
     rail(oneAgent());
-    expect(sections()).toEqual(['Subagents', 'Watchers']);
+    expect(sections()).toEqual(['Subagents', 'Watchers', 'Connectors']);
   });
 
   it('says so plainly when the chat has touched nothing at all', () => {
     rail([]);
-    expect(sections()).toEqual(['Watchers']);
+    expect(sections()).toEqual(['Watchers', 'Connectors']);
     expect(screen.queryByTestId('rail-empty')).not.toBeInTheDocument();
   });
 });

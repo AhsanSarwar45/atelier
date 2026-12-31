@@ -1,0 +1,9 @@
+{
+  "id": "cloudinary",
+  "name": "Cloudinary",
+  "description": "Find and manage images and videos",
+  "words": ["images", "video", "media"],
+  "server": {"url": "https://asset-management.mcp.cloudinary.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["cloudinary"], "packages": ["@cloudinary/asset-management-mcp"]}
+}

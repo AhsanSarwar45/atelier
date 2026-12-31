@@ -1,19 +1,19 @@
 /** The settings of an enabled Sift. */
 'use client';
 
-import { useState } from 'react';
+import { createElement, useState } from 'react';
 
-import { Plus, X } from 'lucide-react';
+import { Plus, X, type LucideIcon } from 'lucide-react';
 
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Progress } from '@/components/ui/progress';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Row } from '@/components/ui/row';
 import { Switch } from '@/components/ui/switch';
+import { useFieldIds } from '@/hooks/use-field-ids';
 import { toast } from '@/hooks/use-toast';
 import { AccountRows } from '@/sift/accounts';
 import { AgentChoice } from '@/sift/agent-choice';
@@ -21,7 +21,9 @@ import { api, type Agent, type Part, type SegmentAction, type Settings, type Sif
 import { why } from '@/sift/ask';
 import { CustomCriteria } from '@/sift/criteria';
 import { Named, NumberField, Pick, type Choice } from '@/sift/fields';
+import { criterionIcon, SEGMENT_ICON } from '@/sift/icons';
 import { useSettings, useStatus } from '@/sift/live';
+import { ProgressRing } from '@/sift/ring';
 import { downloadAgain } from '@/sift/switch';
 import { count, CRITERIA, downloadName, language, moment, SEGMENT, SEGMENT_ACTION, size, usageShare } from '@/sift/words';
 
@@ -79,12 +81,12 @@ function Install({ install }: { install: SiftStatus['install'] }) {
   if (install.state === 'downloading') {
     const what = `Downloading ${downloadName(install.item)}`;
     return (
-      <Panel className="mb-8">
-        <div className="mb-2 flex justify-between gap-4 text-sm">
-          <span className="text-t-secondary">{what}</span>
-          <span className="tabular-nums text-t-tertiary">{install.total ? `${size(install.bytes ?? 0)} of ${size(install.total)}` : null}</span>
+      <Panel className="mb-8 flex items-center gap-3 text-sm">
+        <ProgressRing value={install.percent} label={what} />
+        <div className="min-w-0">
+          <p className="text-t-secondary">{what}</p>
+          {install.total && <p className="tabular-nums text-t-tertiary">{`${size(install.bytes ?? 0)} of ${size(install.total)}`}</p>}
         </div>
-        <Progress aria-label={what} value={install.percent ?? 0} />
       </Panel>
     );
   }
@@ -118,6 +120,7 @@ interface FieldsProps {
 }
 
 function GeneralFields({ settings, save }: FieldsProps) {
+  const fieldId = useFieldIds();
   const { notifications } = settings;
   return (
     <>
@@ -128,25 +131,25 @@ function GeneralFields({ settings, save }: FieldsProps) {
       </SettingsGroup>
 
       <SettingsGroup title="Languages">
-        <SettingRow label="Languages you understand" description="Videos in these languages are not translated">
+        <SettingRow stack label="Languages you understand" description="Videos in these languages are not translated">
           <Languages settings={settings} onChange={(languages) => save({ languages })} />
         </SettingRow>
-        <SettingRow label="Translate in the background" description="When disabled, a video is translated when you open it" htmlFor="sift-translate">
-          <Switch id="sift-translate" checked={settings.backgroundTranslation} onCheckedChange={(backgroundTranslation) => save({ backgroundTranslation })} />
+        <SettingRow label="Translate in the background" description="When disabled, a video is translated when you open it" htmlFor={fieldId('translate')}>
+          <Switch id={fieldId('translate')} checked={settings.backgroundTranslation} onCheckedChange={(backgroundTranslation) => save({ backgroundTranslation })} />
         </SettingRow>
       </SettingsGroup>
 
       <SettingsGroup title="Skip segments" description="YouTube videos only.">
         {Object.entries(SEGMENT).map(([category, label]) => (
-          <SettingRow key={category} label={label}>
+          <SettingRow key={category} icon={iconOf(SEGMENT_ICON[category])} label={label}>
             <Pick label={label} value={settings.segments[category] ?? 'off'} choices={ACTIONS} onChange={(action) => save({ segments: { [category]: action as SegmentAction } })} />
           </SettingRow>
         ))}
       </SettingsGroup>
 
       <SettingsGroup title="Notifications">
-        <SettingRow label="Notify about high scores" htmlFor="sift-notify">
-          <Switch id="sift-notify" checked={notifications.enabled} onCheckedChange={(enabled) => save({ notifications: { enabled } })} />
+        <SettingRow label="Notify about high scores" htmlFor={fieldId('notify')}>
+          <Switch id={fieldId('notify')} checked={notifications.enabled} onCheckedChange={(enabled) => save({ notifications: { enabled } })} />
         </SettingRow>
         <SettingRow label="Notify from score">
           <NumberField label="Notify from score" min={0} max={100} value={notifications.from} onChange={(from) => save({ notifications: { from } })} />
@@ -160,6 +163,7 @@ function GeneralFields({ settings, save }: FieldsProps) {
 }
 
 function AiFields({ settings, save }: FieldsProps) {
+  const fieldId = useFieldIds();
   const { ai, usage } = settings;
   const share = usageShare(usage);
   const shareText = share ? `Sift used ${share} with ${count(usage.videos ?? 0, 'video')}` : usage.known === false ? 'This account reports no weekly usage, so only the daily limit applies' : 'Pauses scoring until the account’s limit resets';
@@ -174,8 +178,8 @@ function AiFields({ settings, save }: FieldsProps) {
       </SettingsGroup>
 
       <SettingsGroup title="Limits">
-        <SettingRow label="Pause scoring" htmlFor="sift-paused">
-          <Switch id="sift-paused" checked={settings.paused} onCheckedChange={(paused) => save({ paused })} />
+        <SettingRow label="Pause scoring" htmlFor={fieldId('paused')}>
+          <Switch id={fieldId('paused')} checked={settings.paused} onCheckedChange={(paused) => save({ paused })} />
         </SettingRow>
         <SettingRow label="Daily limit">
           <NumberField label="Daily limit" unit="videos" min={0} max={1000} whole value={settings.dailyLimit} onChange={(dailyLimit) => save({ dailyLimit })} />
@@ -210,7 +214,7 @@ function PointFields({ settings, save, refetch }: FieldsProps & { refetch: () =>
             <NumberField label={text} caption={text} min={-100} max={100} value={range[which]} onChange={(points) => save({ criteria: { [name]: { [which]: points } } })} />
           );
           return [
-            <Named key={name} name={label}>
+            <Named key={name} icon={iconOf(criterionIcon(name))} name={label}>
               <div className="flex items-center gap-4">
                 {!oneWay && field('low', 'Lowest')}
                 {field('high', oneWay ? 'Points' : 'Highest')}
@@ -224,6 +228,8 @@ function PointFields({ settings, save, refetch }: FieldsProps & { refetch: () =>
     </>
   );
 }
+
+const iconOf = (icon: LucideIcon | undefined) => icon && createElement(icon);
 
 /** The agent in use: what was not chosen comes from Scoring. */
 const shown = (part: Settings['ai'][Part]): Agent => ({
@@ -240,7 +246,7 @@ function Languages({ settings, onChange }: { settings: Settings; onChange: (lang
   const chosen = settings.languages;
   const named = settings.knownLanguages.map((code) => ({ code, name: language(code) })).sort((a, b) => a.name.localeCompare(b.name));
   return (
-    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+    <div className="flex flex-wrap items-center gap-2">
       {chosen.map((code) => (
         <Badge key={code} variant="secondary" size="lg">
           {language(code)}

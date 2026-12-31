@@ -1,0 +1,16 @@
+{
+  "id": "stripe",
+  "name": "Stripe",
+  "description": "Customers, payments, invoices and docs",
+  "words": ["payments", "billing"],
+  "server": {"url": "https://mcp.stripe.com"},
+  "signIn": [
+    {"kind": "oauth"},
+    {
+      "kind": "key",
+      "label": "Restricted API key",
+      "page": "https://dashboard.stripe.com/apikeys/create"
+    }
+  ],
+  "own": {"names": ["stripe"], "packages": ["@stripe/mcp", "mcp/stripe"]}
+}

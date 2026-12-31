@@ -4,6 +4,7 @@ pub mod allocator;
 pub mod app;
 pub mod command_line;
 pub mod commands;
+pub mod connectors;
 pub mod db;
 pub mod download;
 pub mod handover;

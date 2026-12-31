@@ -1,0 +1,9 @@
+{
+  "id": "webflow",
+  "name": "Webflow",
+  "description": "Sites, pages and CMS items",
+  "words": ["website", "cms"],
+  "server": {"url": "https://mcp.webflow.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["webflow"], "packages": ["webflow-mcp-server"]}
+}

@@ -1,0 +1,16 @@
+{
+  "id": "posthog",
+  "name": "PostHog",
+  "description": "Product analytics, feature flags and errors",
+  "words": ["analytics", "experiments"],
+  "server": {"url": "https://mcp.posthog.com/mcp"},
+  "signIn": [
+    {"kind": "oauth"},
+    {
+      "kind": "key",
+      "label": "Personal API key",
+      "page": "https://app.posthog.com/settings/user-api-keys?preset=mcp_server"
+    }
+  ],
+  "own": {"names": ["posthog"]}
+}

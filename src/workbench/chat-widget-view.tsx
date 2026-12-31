@@ -27,6 +27,7 @@ import { RootGrantLine } from '@/workbench/root-access/root-grant-line';
 import { ProposalCard, TaskCard } from '@/workbench/tasks/task-card';
 import { TaskEventRow } from '@/workbench/tasks/task-event-row';
 import { TaskTypesCard } from '@/workbench/tasks/task-types-card';
+import { WidgetHeading } from '@/workbench/widget-heading';
 import { ZoomableImage } from '@/workbench/zoomable-image';
 
 // Diagrams bring mermaid, ELK, React Flow and motion — megabytes a chat with
@@ -38,10 +39,6 @@ const EXPLAINER_ACCENTS = ['var(--color-info-accent)', 'var(--color-warning-acce
 
 function explainerAccent(index: number): string {
   return EXPLAINER_ACCENTS[index % EXPLAINER_ACCENTS.length]!;
-}
-
-function Heading({ title }: { title?: string }) {
-  return title ? <h4 className="mb-3 text-sm font-semibold text-foreground">{title}</h4> : null;
 }
 
 function WidgetFrame({ kind, title, children, wide = false, className, artifactKind, control }: {
@@ -63,7 +60,7 @@ function WidgetFrame({ kind, title, children, wide = false, className, artifactK
       inset="md"
       className={cn('my-4', wide ? 'max-w-4xl' : 'max-w-2xl', className)}
     >
-      <Heading title={title} />
+      <WidgetHeading title={title} />
       {children}
     </Panel>
   );
@@ -286,7 +283,8 @@ function Explainer({ widget }: { widget: ExplainerWidget }) {
 function Control({ widget }: { widget: ControlWidget }) {
   const control = appControl(widget.control, useProviderList());
   return (
-    <WidgetFrame kind="control" control={widget.control} title={control?.title}>
+    // What is drawn names itself: a settings page has a heading, a connector its row.
+    <WidgetFrame kind="control" control={widget.control} wide>
       <ControlBody widget={widget} control={control} />
     </WidgetFrame>
   );

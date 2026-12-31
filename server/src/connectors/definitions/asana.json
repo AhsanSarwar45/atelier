@@ -1,0 +1,9 @@
+{
+  "id": "asana",
+  "name": "Asana",
+  "description": "Tasks, projects and goals",
+  "words": ["tasks", "projects"],
+  "server": {"url": "https://mcp.asana.com/v2/mcp"},
+  "signIn": [{"kind": "oauth", "app": {"page": "https://app.asana.com/0/my-apps", "clientSecret": true}}],
+  "own": {"names": ["asana"]}
+}

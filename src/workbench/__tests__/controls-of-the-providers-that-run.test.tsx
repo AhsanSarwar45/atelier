@@ -1,5 +1,5 @@
 import { act, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatWidgetView } from '@/workbench/chat-widget-view';
 import { widget as read } from '@/workbench/chat-widgets';
@@ -19,13 +19,15 @@ const widget = (control: string, params?: Record<string, string>) => read({ type
 const add = (can: Partial<ProviderInfo['can']>) =>
   setProviderList({ providers: [...providerList().providers, { ...added, can: { ...added.can, ...can } }] });
 
+afterEach(() => vi.unstubAllGlobals());
+
 describe('the controls of the providers that run', () => {
   it('has a settings page for each provider with settings, and says what is on it', () => {
     add({ settings: true, projectSettings: true, defaults: true, mcp: true, plugins: 'It has no plugins.' });
     const control = appControls().find((one) => one.id === page);
     expect(control).toMatchObject({
       title: added.name,
-      summary: `Settings for ${added.name}'s defaults and MCP servers for each account`,
+      summary: `Settings for ${added.name}'s defaults and connectors for each account`,
       link: `/settings?section=${added.provider}`,
       params: [],
     });
@@ -48,7 +50,8 @@ describe('the controls of the providers that run', () => {
     expect(widget('mcp.server', { provider: 'nobody', id })).toBeNull();
   });
 
-  it('keeps a control drawn before the server has said which providers run, and names it then', () => {
+  it('keeps a control drawn before the server has said which providers run, and names it then', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
     const known = providerList();
     setProviderList(emptyProviderList());
     const early = widget(page);
@@ -60,6 +63,6 @@ describe('the controls of the providers that run', () => {
       setProviderList(known);
       add({ settings: true });
     });
-    expect(screen.getByRole('heading', { name: added.name })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: added.name })).toBeVisible();
   });
 });

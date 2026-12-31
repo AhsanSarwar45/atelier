@@ -16,6 +16,7 @@ pub mod chrome;
 pub mod cleanup;
 pub mod cleanup_policy;
 pub mod app_cli;
+pub mod connector_cli;
 pub mod cli;
 pub mod disk_usage;
 pub mod docker;

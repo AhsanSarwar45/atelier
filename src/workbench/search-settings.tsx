@@ -11,6 +11,7 @@ import { AgentPicker, automatic, useAgentProviders } from '@/components/settings
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useFieldIds } from '@/hooks/use-field-ids';
 import { saveSearchSettings, searchSettings, type SearchSettings as Settings } from '@/lib/api';
 
 const LIMITS = [
@@ -22,6 +23,7 @@ const LIMITS = [
 ];
 
 export function SearchSettings() {
+  const fieldId = useFieldIds();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -70,19 +72,19 @@ export function SearchSettings() {
   return (
     <SettingsGroup title="Chat search" description="The agent that answers a search question." data-testid="search-settings">
       <AgentPicker
-        id="search"
+        testId="search"
         name="Chat search"
         value={settings}
         providers={options}
         unset={automatic(first)}
         onChange={({ provider, profile, model, effort }) => void save({ provider, profile, model, effort })}
       />
-      <SettingRow label="Time limit" description="Maximum time allowed for one AI search" htmlFor="search-time-limit">
+      <SettingRow label="Time limit" description="Maximum time allowed for one AI search" htmlFor={fieldId('time-limit')}>
         <Select
           value={String(settings.timeLimitSeconds)}
           onValueChange={(seconds) => void save({ timeLimitSeconds: Number(seconds) })}
         >
-          <SelectTrigger id="search-time-limit" className="w-full sm:w-64" data-testid="search-time-limit">
+          <SelectTrigger id={fieldId('time-limit')} className="w-full sm:w-64" data-testid="search-time-limit">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

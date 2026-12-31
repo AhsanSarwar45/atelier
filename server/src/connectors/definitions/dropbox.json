@@ -1,0 +1,9 @@
+{
+  "id": "dropbox",
+  "name": "Dropbox",
+  "description": "Find and read files",
+  "words": ["files", "storage"],
+  "server": {"url": "https://mcp.dropbox.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["dropbox"]}
+}

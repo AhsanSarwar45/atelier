@@ -13,6 +13,9 @@ import type { Config } from 'tailwindcss';
  */
 const ROOM_FOR_THE_PICKERS = '42rem';
 
+/** How wide a row of a connector list has to be for its accounts, projects and access to stand beside the name. */
+const ROOM_FOR_THE_REACH = '44rem';
+
 const config: Config = {
   darkMode: ['class'],
   // The whole of src, not the three folders that used to hold every class.
@@ -183,6 +186,9 @@ const config: Config = {
      */
     plugin(({ addVariant }) => {
       addVariant('composer-wide', `@container composer (min-width: ${ROOM_FOR_THE_PICKERS})`);
+      // A list row that carries `[container:row/inline-size]`: the same list is
+      // drawn on the settings screens and, narrower, in a chat.
+      addVariant('row-wide', `@container row (min-width: ${ROOM_FOR_THE_REACH})`);
     }),
   ],
 };

@@ -31,16 +31,18 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { Square } from 'lucide-react';
 
+import { ChatConnectors } from '@/components/settings/connectors/chat-connectors';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { usePhoneScreen } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
+import type { ConnectorAccount } from '@/workbench/connectors';
 import { DEVICE_PREFERENCES, LEFT_RAIL, railOpen, RIGHT_RAIL } from '@/workbench/device-preferences';
 import type { SubagentRow, TranscriptItem } from '@/workbench/fold';
 import { GitView } from '@/workbench/git-view';
 import { LedgerPanel } from '@/workbench/ledger-view';
-import type { AgentControl, RestoreRow } from '@/workbench/protocol';
+import type { AgentControl, RestoreRow, SessionState } from '@/workbench/protocol';
 import { SubagentPanel } from '@/workbench/subagent-panel';
 import { WatchersSection } from '@/workbench/watchers-section';
 import { OrchestratorLink, useStopWorkers, WorkersList } from '@/workbench/workers-section';
@@ -196,6 +198,9 @@ export interface ChatRightRailProps {
   items?: readonly TranscriptItem[];
   /** Whose chat these belong to; the steering on a row acts on it. */
   sessionId?: string;
+  /** What the chat is doing, and the account it runs on. Its connectors follow both. */
+  state?: SessionState;
+  account?: ConnectorAccount;
   /** Which steering controls this chat's provider has for them. None is a real answer. */
   agentControls?: AgentControl[];
   /** Opening one of them onto its own conversation. */
@@ -270,10 +275,13 @@ export interface ChatRightRailProps {
 const NOTHING: never[] = [];
 
 export function ChatRightRail({
+  projectId,
   agents = NOTHING,
   finishedAgentCount,
   items = NOTHING,
   sessionId = '',
+  state,
+  account,
   agentControls = NOTHING,
   onOpenAgent = () => {},
   workers = NOTHING,
@@ -458,6 +466,11 @@ export function ChatRightRail({
           {sessionId && (
             <Section title="Watchers" region>
               <WatchersSection sessionId={sessionId} />
+            </Section>
+          )}
+          {sessionId && (
+            <Section title="Connectors" region>
+              <ChatConnectors sessionId={sessionId} projectId={projectId} shown={open} state={state} account={account} />
             </Section>
           )}
 

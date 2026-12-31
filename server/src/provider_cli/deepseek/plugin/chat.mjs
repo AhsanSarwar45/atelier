@@ -83,9 +83,9 @@ export class Chat {
 
   // Opening and closing.
 
-  /** `make(setup)` is one of dsh's ways to start an agent. */
-  async open(servers, make) {
-    const own = await added();
+  /** `make(setup)` is one of dsh's ways to start an agent, and `leaveOut` the user's servers this chat goes without. */
+  async open(servers, leaveOut, make) {
+    const own = (await added()).filter(({ name }) => !leaveOut.includes(name));
     this.handle = await ready(() =>
       make(async (agentCtx) => {
         installModelSelection(agentCtx);

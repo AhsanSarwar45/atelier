@@ -37,12 +37,11 @@ import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ReadFailed } from '@/components/ui/read-failed';
+import { useFieldIds } from '@/hooks/use-field-ids';
 import { saveTerminalSettings, terminalSettings, type TerminalShell } from '@/lib/api';
 
-/** The name the field and its suggestions agree on. */
-const SUGGESTIONS = 'terminal-shells';
-
 export function TerminalSettings() {
+  const fieldId = useFieldIds();
   const [shell, setShell] = useState<TerminalShell | null>(null);
   const [typed, setTyped] = useState('');
   const [unread, setUnread] = useState<string | null>(null);
@@ -117,21 +116,21 @@ export function TerminalSettings() {
       <SettingRow
         stack
         label="Shell"
-        htmlFor="terminal-shell"
-        description={<span id="terminal-shell-hint">The program new terminal tabs run. Leave empty for the system default.</span>}
+        htmlFor={fieldId('shell')}
+        description={<span id={fieldId('shell-hint')}>The program new terminal tabs run. Leave empty for the system default.</span>}
       >
         <div className="w-full">
           <div className="flex flex-wrap items-center gap-2">
             <Input
-              id="terminal-shell"
-              list={SUGGESTIONS}
+              id={fieldId('shell')}
+              list={fieldId('shells')}
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && changed) void choose(wanted);
               }}
               placeholder={`System default (${shell.default})`}
-              aria-describedby={refused ? 'terminal-shell-refused' : 'terminal-shell-hint'}
+              aria-describedby={refused ? fieldId('shell-refused') : fieldId('shell-hint')}
               aria-invalid={refused ? true : undefined}
               autoComplete="off"
               spellCheck={false}
@@ -146,13 +145,13 @@ export function TerminalSettings() {
               Use system default
             </Button>
           </div>
-          <datalist id={SUGGESTIONS} data-testid="terminal-shells">
+          <datalist id={fieldId('shells')} data-testid="terminal-shells">
             {shell.available.map((path) => (
               <option key={path} value={path} />
             ))}
           </datalist>
           {refused && (
-            <p id="terminal-shell-refused" data-testid="terminal-shell-refused" role="alert" className="mt-2 text-sm text-danger">
+            <p id={fieldId('shell-refused')} data-testid="terminal-shell-refused" role="alert" className="mt-2 text-sm text-danger">
               {refused}
             </p>
           )}

@@ -58,9 +58,9 @@ interface WorkbenchListener {
 
 /** One thing that changed on the server (server/src/workbench/changes.rs). */
 export interface Change {
-  /** `tasks`, `grids`, `asks`, `rootAccess`, `runs`, `taskTypes` or `tasksSwitch`. */
+  /** `tasks`, `grids`, `asks`, `rootAccess`, `runs`, `taskTypes`, `tasksSwitch`, `connectors` or `plugins`. */
   kind: string;
-  /** The project id; for `runs`, the project folder; `*` for every project. */
+  /** The project id; for `runs`, the project folder; for `plugins`, the provider; `*` for every project. */
   key: string;
   /** The grid slug, for a change to one grid. */
   detail?: string;

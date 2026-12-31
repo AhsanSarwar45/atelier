@@ -172,38 +172,33 @@ pub(super) async fn extensions(
     state: &WorkbenchState,
     p: &str,
     id: &str,
+    project: Option<&str>,
 ) -> (Vec<Value>, Vec<Value>, Vec<String>) {
-    let ask = |kind: &str| {
+    let (connectors, all) = tokio::join!(
+        super::connectors(state, json!({"provider":p,"profileId":id,"projectId":project})),
         action(
             state,
-            json!({"type":kind,"provider":p,"profileId":id,"scope":"account"}),
+            json!({"type":"extensions.list","provider":p,"profileId":id,"scope":"account"}),
         )
-    };
-    let (mcp, all) = tokio::join!(ask("mcp.list"), ask("extensions.list"));
-    // Provider URLs, launch arguments and environment variables may contain secrets.
-    let servers = rows(&mcp.unwrap_or_default()["servers"])
-        .map(|s| {
-            json!({"id":s["id"],"name":s["name"],
-        "enabled":s["enabled"],"auth":s["auth"],"approval":s["approval"],"source":s["source"]})
-        })
-        .collect::<Vec<_>>();
+    );
     let plugins = rows(&all.unwrap_or_default()["kinds"])
         .filter(|k| k["kind"] == "plugins")
         .flat_map(|k| rows(&k["items"]))
         .map(|p| json!({"id":p["id"],"name":p["name"],"enabled":p["enabled"],"version":p["version"]}))
         .collect::<Vec<_>>();
-    let tools = servers
+    let ready = connectors
         .iter()
-        .chain(&plugins)
-        .filter(|s| {
-            s["enabled"] != false
-                && s["auth"] != "notSignedIn"
-                && s["auth"] != "expired"
-                && s["approval"] != "rejected"
-        })
-        .filter_map(|s| s["id"].as_str().map(String::from))
+        .filter(|one| one["here"] == true && one["state"] == "connected")
+        .map(|one| &one["name"]);
+    let on = plugins
+        .iter()
+        .filter(|one| one["enabled"] != false)
+        .map(|one| &one["id"]);
+    let tools = ready
+        .chain(on)
+        .filter_map(|name| name.as_str().map(String::from))
         .collect();
-    (servers, plugins, tools)
+    (connectors, plugins, tools)
 }
 
 async fn profile_view(
@@ -289,8 +284,12 @@ async fn profile_view(
     } else {
         json!([])
     };
-    let (servers, plugins, tools) = if signed_in && (inspect || r.has("--tool")) {
-        extensions(state, p, id).await
+    let (connectors, plugins, tools) = if signed_in && (inspect || r.has("--tool")) {
+        let project = sessions
+            .iter()
+            .find(|s| s.id == r.actor)
+            .map(|s| s.project_id.as_str());
+        extensions(state, p, id, project).await
     } else {
         Default::default()
     };
@@ -309,7 +308,7 @@ async fn profile_view(
         view["models"] = models
     }
     if inspect || r.has("--tool") {
-        view["connectors"] = json!(servers);
+        view["connectors"] = json!(connectors);
         view["plugins"] = json!(plugins);
         view["tools"] = json!(tools)
     }

@@ -1,0 +1,9 @@
+{
+  "id": "algolia",
+  "name": "Algolia",
+  "description": "Search indices and their settings",
+  "words": ["search"],
+  "server": {"url": "https://mcp.algolia.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["algolia"], "packages": ["@algolia/mcp"]}
+}

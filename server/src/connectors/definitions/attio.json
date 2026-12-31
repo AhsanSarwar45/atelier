@@ -1,0 +1,9 @@
+{
+  "id": "attio",
+  "name": "Attio",
+  "description": "People, companies and deals",
+  "words": ["crm", "sales"],
+  "server": {"url": "https://mcp.attio.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["attio"]}
+}

@@ -3,12 +3,12 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { useRouter } from 'next/navigation';
 
 import { Search } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { useRouter } from '@/hooks/use-router';
 import { hrefOf } from '@/sift/address';
 
 /** The search waits this long for the next letter. */

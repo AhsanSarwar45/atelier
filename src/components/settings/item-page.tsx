@@ -92,7 +92,15 @@ export function useOpenItem(item?: string | null, onItem?: (item: string | null)
 export function ItemDialog({ open, onClose, title, testId, children }: { open: boolean; onClose: () => void; title: string; testId: string; children: ReactNode }) {
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent shape="sheet" className="sm:max-w-2xl" data-testid={testId}>
+      <DialogContent
+        shape="sheet"
+        className="sm:max-w-2xl"
+        data-testid={testId}
+        // A field that takes its own words back on Escape keeps the sheet open.
+        onEscapeKeyDown={(e) => {
+          if (e.target instanceof Element && e.target.closest('[data-own-escape]')) e.preventDefault();
+        }}
+      >
         <DialogHeader className="sr-only">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{title}</DialogDescription>
@@ -107,6 +115,7 @@ export function ItemPage({
   kind,
   icon,
   title,
+  beside,
   byline,
   badges,
   actions,
@@ -126,6 +135,8 @@ export function ItemPage({
   kind: IconKind;
   icon?: string;
   title: string;
+  /** What stands after the title, such as the button that renames it. */
+  beside?: ReactNode;
   /** Who makes it, or where it comes from. */
   byline?: ReactNode;
   badges?: ReactNode;
@@ -185,10 +196,13 @@ export function ItemPage({
       <header className="flex flex-col gap-4 sm:flex-row sm:items-start">
         <KindIcon kind={kind} src={icon} className="size-14 [&>svg]:size-7" />
         <div className="min-w-0 flex-1 space-y-1.5">
-          <h2 className="break-words text-xl font-semibold text-t-primary" data-testid={`${testId}-title`}>
-            {title}
-          </h2>
-          {byline && <p className="text-sm text-t-tertiary">{byline}</p>}
+          <div className="flex min-w-0 items-center gap-1">
+            <h2 className="min-w-0 break-words text-xl font-semibold text-t-primary" data-testid={`${testId}-title`}>
+              {title}
+            </h2>
+            {beside}
+          </div>
+          {byline && <div className="text-sm text-t-tertiary">{byline}</div>}
           {badges && <div className="flex flex-wrap items-center gap-1.5">{badges}</div>}
         </div>
         {/* Without a Back row the popup's close button sits beside the actions, so leave it room. */}

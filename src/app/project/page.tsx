@@ -4,23 +4,25 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 
 import { EllipsisVertical, Folder, Home, ListTodo, MessageSquare } from 'lucide-react';
 
 import { BackLink } from '@/components/back-link';
 import { ProjectSwitcher } from '@/components/project-switcher';
 import { movedAddress } from '@/components/settings/settings-map';
-import { confirmClose } from '@/components/settings/unsaved-changes';
+import { useConfirmDiscard } from '@/components/settings/unsaved-changes';
 import { Shell } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { Overlay } from '@/components/ui/overlay';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useProject } from '@/hooks/use-project';
+import { useRouter } from '@/hooks/use-router';
 import { useTasksOn } from '@/hooks/use-tasks-on';
 import { useTheme } from '@/hooks/use-theme';
 import { addressWith, showGrids, showTask, stepsOut, whereFrom } from '@/lib/address';
+import { forgetUnsaved } from '@/lib/unsaved';
 import { projectDir } from '@/lib/utils';
 import { SearchOpener } from '@/search/opener';
 import { WorkbenchStatus } from '@/workbench/globals';
@@ -70,10 +72,11 @@ function LoadingFallback() {
 function ProjectTabs() {
   const params = useSearchParams();
   const router = useRouter();
+  const { confirmClose } = useConfirmDiscard();
   // The address decides which tab is showing and which chat is drawn in it, so
   // both survive a link, a fresh tab and the Back button
   // (docs/designs/app-shell.md §1.7).
-  const { id: projectId, tab: addressTab, chat: openChat, file: openFile, line: openLine, task: openTask, view: tasksView, grid: openGrid, cell: openCell, settings: openSettings, ptab, pitem, find, retired } = whereFrom(params);
+  const { id: projectId, tab: addressTab, chat: openChat, file: openFile, line: openLine, task: openTask, view: tasksView, grid: openGrid, cell: openCell, settings: openSettings, ptab, pitem, connector, find, retired } = whereFrom(params);
   const { project, error: projectError, refetch } = useProject(projectId);
   // Where the user turned tasks off there is no Tasks tab, and an address
   // that names it opens the chat.
@@ -224,7 +227,7 @@ function ProjectTabs() {
                 // The list, not the first section: on a phone the list is the
                 // screen settings open on, and a wide screen shows the first
                 // section beside it anyway.
-                onClick={() => goSettings({ settings: 'list', ptab: null, pitem: null, find: null })}
+                onClick={() => goSettings({ settings: 'list', ptab: null, pitem: null, connector: null, find: null })}
               >
                 <EllipsisVertical className="h-4 w-4 opacity-100" />
               </Button>
@@ -336,13 +339,19 @@ function ProjectTabs() {
             tab={ptab}
             item={pitem}
             find={find}
-            onOpen={(id) => goSettings({ settings: id ?? 'list', ptab: null, pitem: null, find: null })}
-            onHit={(hit) => goSettings({ settings: hit.page, ptab: hit.tab ?? null, pitem: null, find: hit.find ?? null })}
-            onTab={(id, item) => confirmClose(() => goSettings({ ptab: id, pitem: item ?? null, find: null }))}
+            onOpen={(id) => goSettings({ settings: id ?? 'list', ptab: null, pitem: null, connector: null, find: null })}
+            onHit={(hit) => goSettings({ settings: hit.page, ptab: hit.tab ?? null, pitem: null, connector: null, find: hit.find ?? null })}
+            onTab={(id, item) => confirmClose(() => goSettings({ ptab: id, pitem: item ?? null, connector: null, find: null }))}
             onItem={(item) => goSettings({ pitem: item, find: null })}
-            backHref={addressWith(params, { settings: null, ptab: null, pitem: null, find: null })}
+            connector={connector}
+            onConnector={(id) => goSettings({ connector: id, find: null })}
+            backHref={addressWith(params, { settings: null, ptab: null, pitem: null, connector: null, find: null })}
             backSteps={() => stepsOut((url) => !url.searchParams.has('settings'), settingsPushes.current)}
             onUpdated={refetch}
+            onGone={(how) => {
+              if (how === 'deleted') forgetUnsaved();
+              router.push('/');
+            }}
           />
         </Overlay>
       )}

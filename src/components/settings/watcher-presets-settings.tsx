@@ -24,12 +24,13 @@ import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { useFieldIds } from '@/hooks/use-field-ids';
 import { request } from '@/lib/api';
 
 import { useOpenItem } from './item-page';
 import { DetailHeader, Label, ListEmpty, ListGroup, ListHeader, ListRow, MoreMenu, StateDot, type Tone } from './library-list';
 import { SettingRow, SettingsGroup } from './section';
-import { confirmLeave, useUnsavedChanges } from './unsaved-changes';
+import { useConfirmDiscard, useUnsavedChanges } from './unsaved-changes';
 import {
   runsSummary,
   settingsDraftOf,
@@ -257,6 +258,8 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
   onDuplicate: (preset: WatcherPreset) => void;
   onBack: () => void;
 }) {
+  const fieldId = useFieldIds();
+  const { confirmLeave } = useConfirmDiscard();
   const start = useMemo(() => {
     if (!copyOf) return draftOf(preset);
     return { ...draftOf(copyOf), name: `${copyOf.name} copy` };
@@ -391,11 +394,11 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
       {error && <Panel tone="danger" role="alert" className="mt-4 text-sm text-danger">{error}</Panel>}
 
       <SettingsGroup title="General" className="mt-6">
-        <SettingRow label="Name" htmlFor="watcher-preset-name">
-          <Input id="watcher-preset-name" value={draft.name} placeholder="API guard" onChange={(e) => edit({ name: e.target.value })} className="w-full sm:w-72" />
+        <SettingRow label="Name" htmlFor={fieldId('name')}>
+          <Input id={fieldId('name')} value={draft.name} placeholder="API guard" onChange={(e) => edit({ name: e.target.value })} className="w-full sm:w-72" />
         </SettingRow>
-        <SettingRow label="Watch workers" description="Also read the workers this chat starts" htmlFor="watcher-preset-tree">
-          <Switch id="watcher-preset-tree" checked={draft.tree} onCheckedChange={(tree) => edit({ tree })} />
+        <SettingRow label="Watch workers" description="Also read the workers this chat starts" htmlFor={fieldId('tree')}>
+          <Switch id={fieldId('tree')} checked={draft.tree} onCheckedChange={(tree) => edit({ tree })} />
         </SettingRow>
         <SettingRow
           label="Kind"
@@ -421,11 +424,11 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
 
       <section className="mb-8">
         <h2 className="text-base font-semibold text-t-primary">
-          <label htmlFor="watcher-preset-prompt">Prompt</label>
+          <label htmlFor={fieldId('prompt')}>Prompt</label>
         </h2>
         <p className="mb-3 mt-0.5 text-sm text-t-tertiary">What the watcher looks for in the chat&apos;s new activity, and when it warns.</p>
         <Textarea
-          id="watcher-preset-prompt"
+          id={fieldId('prompt')}
           value={draft.prompt}
           placeholder="Warn when the chat changes the public API."
           onChange={(e) => edit({ prompt: e.target.value })}
@@ -436,15 +439,14 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
       <WatcherSettingsFields
         kind={draft.kind}
         draft={draft.settings}
-        idPrefix="watcher-preset"
         onChange={(change) => edit({ settings: { ...draft.settings, ...change } })}
       />
 
       <SettingsGroup title="Sends back" description="Anything else in the watcher's reply is ignored.">
         {KINDS.filter((kind) => draft.kind === 'scribe' || kind.id !== 'entries').map((kind) => (
-          <SettingRow key={kind.id} label={kind.label} description={kind.description} htmlFor={`watcher-preset-returns-${kind.id}`}>
+          <SettingRow key={kind.id} label={kind.label} description={kind.description} htmlFor={fieldId(`returns-${kind.id}`)}>
             <Switch
-              id={`watcher-preset-returns-${kind.id}`}
+              id={fieldId(`returns-${kind.id}`)}
               checked={draft.returns.includes(kind.id)}
               onCheckedChange={(on) => edit({
                 returns: KINDS.map((k) => k.id).filter((k) => (k === kind.id ? on : draft.returns.includes(k))),

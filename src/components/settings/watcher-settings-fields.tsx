@@ -18,6 +18,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTriggerRow } from '@/compon
 import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupOption } from '@/components/ui/radio-group';
 import { Switch } from '@/components/ui/switch';
+import { useFieldIds } from '@/hooks/use-field-ids';
 
 import { SettingRow, SettingsGroup } from './section';
 
@@ -227,20 +228,16 @@ function NumberField({ id, value, unit, onChange, step }: { id: string; value: s
   );
 }
 
-/**
- * The settings groups. `idPrefix` keeps ids apart when two forms are on one
- * page; `before` goes first in When it runs.
- */
-export function WatcherSettingsFields({ kind, draft, onChange, idPrefix, before }: {
+/** The settings groups. `before` goes first in When it runs. */
+export function WatcherSettingsFields({ kind, draft, onChange, before }: {
   kind: WatcherKind;
   draft: SettingsDraft;
   onChange: (change: Partial<SettingsDraft>) => void;
-  idPrefix: string;
   /** Rows shown first in When it runs. */
   before?: ReactNode;
 }) {
   const guard = kind === 'guard';
-  const id = (name: string) => `${idPrefix}-${name}`;
+  const id = useFieldIds();
   return (
     <>
       <SettingsGroup title="When it runs" description="It runs only when the chat has new activity since its last run.">

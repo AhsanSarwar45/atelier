@@ -1,0 +1,9 @@
+{
+  "id": "aws-knowledge",
+  "name": "AWS Knowledge",
+  "description": "Search the AWS documentation",
+  "words": ["docs", "amazon", "cloud"],
+  "server": {"url": "https://knowledge-mcp.global.api.aws"},
+  "signIn": [{"kind": "none"}],
+  "own": {"names": ["aws-knowledge", "aws-knowledge-mcp-server"]}
+}

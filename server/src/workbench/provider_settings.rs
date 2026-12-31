@@ -203,6 +203,18 @@ pub(crate) fn rewrite_toml(
     })
 }
 
+/// Put `changes` into `whole`, object by object. `null` empties a value.
+pub fn merge(whole: &mut Value, changes: &Value) {
+    match (whole, changes) {
+        (Value::Object(whole), Value::Object(changes)) => {
+            for (name, change) in changes {
+                merge(whole.entry(name.clone()).or_insert(Value::Null), change);
+            }
+        }
+        (whole, change) => *whole = change.clone(),
+    }
+}
+
 /// One JSON object file as it is, `{}` when missing.
 pub(crate) fn load_json(path: &Path) -> Result<Map<String, Value>, String> {
     match read_existing(path)? {

@@ -186,6 +186,46 @@ test('a chat asks about the repository, works, asks, plans and stops at a limit'
   });
 });
 
+test('a quota used up during work is one usage limit, and the chat resumes after it', async ({ page, request }) => {
+  await withRepository('quota', request, async (project) => {
+    const resets = new Date(Date.now() + (93 * 60 + 53) * 1000).toISOString();
+    const bucket = (id: string, window: string, left: number) => ({ id, window, remaining_fraction: left, reset_time: resets });
+    fake('usage.json', { status: 'SUCCESS', command: { name: 'usage', data: { groups: [
+      { name: 'Gemini Models', buckets: [bucket('gemini-weekly', 'weekly', 0.5), bucket('gemini-5h', '5h', 0)] },
+    ] } } });
+    expect((await request.put('/api/settings/limits', { data: { autoResume: true } })).ok()).toBe(true);
+    try {
+      await page.goto(`/project?id=${project.id}&tab=chat`);
+      await page.getByTestId('new-chat').first().click();
+      await page.getByTestId('new-chat-provider-antigravity').click();
+      await page.getByRole('button', { name: 'Start chat' }).click();
+      await page.getByTestId('permission-card').getByRole('button', { name: 'Trust and start' }).click({ timeout: 60_000 });
+      await say(page, 'SCENE-QUOTA');
+      await expect(transcript(page)).toContainText('The server is running.', { timeout: 60_000 });
+      // Its background work wakes the agent, which is refused again.
+      await page.waitForTimeout(20_000);
+      await page.getByTestId('chat-right-rail-toggle').click();
+      await page.setViewportSize(PHONE);
+      await shoot(page, 'quota-phone');
+      // The reset time is not cut off on a phone.
+      const words = page.locator('[data-note-kind="provider/usage_limit"]').first().getByText(/resets /);
+      await expect(words).toBeInViewport();
+      expect(await words.evaluate((one) => one.scrollWidth - one.clientWidth)).toBeLessThanOrEqual(0);
+      expect((await words.boundingBox())!.height, 'one line').toBeLessThan(24);
+      await page.setViewportSize(DESKTOP);
+      await shoot(page, 'quota');
+
+      const notices = page.locator('[data-testid="note-row"][data-note-kind^="provider/"]');
+      await expect(notices.first()).toContainText(/Session limit · resets /);
+      await expect(page.locator('[data-testid="note-row"][data-note-kind="provider/unknown"]')).toHaveCount(0);
+      await expect(page.getByTestId('assistant-message').filter({ hasText: 'quota reached' })).toHaveCount(0);
+      await expect(page.getByText(/^Auto-resume at /)).toHaveCount(1, { timeout: 30_000 });
+    } finally {
+      await request.put('/api/settings/limits', { data: { autoResume: false } });
+    }
+  });
+});
+
 test('a long command takes one line of the chat, and opens', async ({ page, request }) => {
   await withRepository('long-command', request, async (project) => {
     await page.goto(`/project?id=${project.id}&tab=chat`);
@@ -438,9 +478,12 @@ test('one subagent is stopped, and the chat shows its context window and the usa
 });
 
 test('an MCP server is signed in to and out of', async ({ page }) => {
-  await page.goto('/settings?section=antigravity&tab=mcp');
-  const signIn = page.getByTestId('mcp-login-notes');
-  await signIn.click({ timeout: 60_000 });
+  await page.goto('/settings?section=antigravity&tab=connectors');
+  // Its CLI does not say that a server needs a sign-in, so signing in and out is on the page of the server.
+  await page.getByTestId('mcp-open-notes').click({ timeout: 60_000 });
+  const about = page.getByTestId('mcp-dialog');
+  const signIn = about.getByTestId('mcp-page-login-notes');
+  await signIn.click();
   const dialog = page.getByTestId('mcp-signin-dialog');
   await expect(dialog.getByTestId('account-signin-url')).toHaveAttribute('data-url', /^https:\/\/sign-in\.example\//, { timeout: 30_000 });
   const code = dialog.getByTestId('account-signin-code');
@@ -459,15 +502,12 @@ test('an MCP server is signed in to and out of', async ({ page }) => {
   await page.setViewportSize(DESKTOP);
   drop('login.wait');
   await expect(dialog).toBeHidden({ timeout: 30_000 });
-  await expect(page.getByTestId('mcp-auth-notes')).toContainText(/signed in/i);
+  await expect(page.getByTestId('mcp-server-notes').getByTestId('mcp-auth-notes')).toHaveText('Signed in');
   await shoot(page, 'mcp-signed-in');
-  await page.getByTestId('mcp-logout-notes').click();
-  await expect(signIn).toBeVisible({ timeout: 30_000 });
+  await about.getByTestId('mcp-page-logout-notes').click();
 
-  // Opened over the page of the server, Escape closes the sign-in alone.
-  await page.getByTestId('mcp-open-notes').click();
-  const about = page.getByTestId('mcp-dialog');
-  await about.getByRole('button', { name: 'Sign in' }).click();
+  // Escape closes the sign-in alone.
+  await signIn.click({ timeout: 30_000 });
   await expect(dialog.getByTestId('account-signin-url')).toBeVisible({ timeout: 30_000 });
   await shoot(page, 'mcp-dialog-over-page');
   await page.keyboard.press('Escape');

@@ -412,9 +412,10 @@ impl SessionFactory for NativeProviderFactory {
             let (mut session, create) = match found {
                 Some(mut session) => {
                     // Another agent for a turn that has begun: it goes on. A
-                    // chat the user stopped stays stopped.
-                    let stopped = command.at("reload") == true && session.state == "stopped";
-                    if command.at("midTurn") != true && !stopped {
+                    // chat that was stopped or failed stays so until the next
+                    // message.
+                    let stays = command.at("reload") == true && matches!(session.state.as_str(), "stopped" | "errored");
+                    if command.at("midTurn") != true && !stays {
                         session.state = "starting".into();
                     }
                     (session, false)

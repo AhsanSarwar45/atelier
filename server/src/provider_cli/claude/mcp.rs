@@ -49,12 +49,7 @@ impl Mcp for Claude {
     fn list(&self, site: &Site) -> Result<Vec<Server>, String> {
         let mut servers = self.defined(site)?;
         servers.extend(bundled(site)?);
-        let store = credentials(site);
-        // A connector signs in on claude.ai, so its state was read with it.
-        for server in servers.iter_mut().filter(|server| server.is_remote() && server.source != CONNECTOR) {
-            server.auth = Some(auth_of(&store, &server.id));
-        }
-        mark_shared(&mut servers);
+        read_sign_ins(site, &mut servers);
         if let Some(loaded) = loaded(site) {
             apply_loaded(&mut servers, &loaded);
         }
@@ -73,10 +68,41 @@ impl Mcp for Claude {
     }
 
     fn defined(&self, site: &Site) -> Result<Vec<Server>, String> {
-        match site.project() {
-            Some(project) => project_servers(site, project),
-            None => account_servers(site),
+        let mut servers = match site.project() {
+            Some(project) => project_servers(site, project)?,
+            None => account_servers(site)?,
+        };
+        read_sign_ins(site, &mut servers);
+        Ok(servers)
+    }
+
+    fn brought(&self, site: &Site) -> Result<Vec<Server>, String> {
+        let mut servers = account_servers(site)?;
+        if let Some(project) = site.project() {
+            let state = state_file(site);
+            let root = load_json(&state)?;
+            let entry = entry_of(&root, project);
+            let local = local_servers(&state, entry);
+            // A local entry outranks the account's one of the same name.
+            servers.retain(|server| !local.iter().any(|one| one.id == server.id));
+            let disabled = names(entry.and_then(|entry| entry.get("disabledMcpServers")));
+            for server in &mut servers {
+                server.enabled = !disabled.contains(&server.id);
+            }
+            servers.extend(local);
         }
+        servers.extend(bundled(site)?);
+        read_sign_ins(site, &mut servers);
+        Ok(servers)
+    }
+
+    /// By name: an address also leaves out every other entry that starts the
+    /// same server, and is on the command line with any key it has in it. A
+    /// connector of Atelier's never has the name of one of these
+    /// (`crate::connectors::chat::plan`).
+    fn leave_out(&self, servers: &[Server]) -> Option<Value> {
+        let denied: Vec<Value> = servers.iter().map(|server| json!({ "serverName": server.id })).collect();
+        Some(json!({"claudeCode": {"options": {"settings": {"deniedMcpServers": denied}}}}))
     }
 
     fn add(&self, site: &Site, source: &str, id: &str, config: &Map<String, Value>) -> Result<(), String> {
@@ -127,7 +153,7 @@ impl Mcp for Claude {
         }
         let Some(project) = site.project() else {
             return Err(if bundled_one {
-                "Claude Code switches this server off only inside one project; open the project's MCP tab".into()
+                "Claude Code has no switch for this server on an account; it is on everywhere, and can be switched off only inside one project".into()
             } else {
                 "Claude Code has no switch for a user server; it is on everywhere, and can only be switched off inside one project".into()
             });
@@ -178,6 +204,10 @@ impl Mcp for Claude {
 impl SignInCommand for Claude {
     fn verb(&self, out: bool) -> &'static [&'static str] {
         if out { &["mcp", "logout"] } else { &["mcp", "login"] }
+    }
+
+    fn approving(&self, site: &Site, id: &str) -> Vec<String> {
+        site.project().map_or_else(Vec::new, |_| vec!["--settings".into(), json!({ "enabledMcpjsonServers": [id] }).to_string()])
     }
 
     /// Its own name, then every other entry that starts the same server, since
@@ -309,6 +339,16 @@ fn same_server_key(server: &Server) -> Option<String> {
     }
     let command = server.command.as_deref().filter(|c| !c.is_empty())?;
     Some(format!("command:{command}\u{0}{}", server.args.clone().unwrap_or_default().join("\u{0}")))
+}
+
+/// Notes what the account is signed in to, and which servers are copies.
+fn read_sign_ins(site: &Site, servers: &mut [Server]) {
+    let store = credentials(site);
+    // A connector signs in on claude.ai, so its state was read with it.
+    for server in servers.iter_mut().filter(|server| server.is_remote() && server.source != CONNECTOR) {
+        server.auth = Some(auth_of(&store, &server.id));
+    }
+    mark_shared(servers);
 }
 
 /// Marks each plugin server Claude drops as a copy of another entry, and
@@ -467,15 +507,7 @@ fn bundled(site: &Site) -> Result<Vec<Server>, String> {
     let project = site.project();
     let state = state_file(site);
     let root = load_json(&state)?;
-    let disabled = project
-        .map(|project| {
-            names(
-                root.get("projects")
-                    .and_then(|projects| projects.get(project_key(project)))
-                    .and_then(|entry| entry.get("disabledMcpServers")),
-            )
-        })
-        .unwrap_or_default();
+    let disabled = names(project.and_then(|project| entry_of(&root, project)?.get("disabledMcpServers")));
     let on = |id: &str| !disabled.iter().any(|name| name == id);
     let mut servers = Vec::new();
 
@@ -539,15 +571,26 @@ fn check_bundled_name(id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// What `.claude.json` holds for one project.
+fn entry_of<'a>(root: &'a Map<String, Value>, project: &Path) -> Option<&'a Map<String, Value>> {
+    root.get("projects")?.get(project_key(project))?.as_object()
+}
+
+/// The servers the account has in one project alone.
+fn local_servers(state: &Path, entry: Option<&Map<String, Value>>) -> Vec<Server> {
+    let disabled = names(entry.and_then(|entry| entry.get("disabledMcpServers")));
+    let server = |(id, config): (&str, &Value)| Server {
+        enabled: !disabled.iter().any(|name| name == id),
+        ..Server::of_entry(id, PROJECT_PLACES[1], state, config)
+    };
+    entries(entry.and_then(|entry| entry.get("mcpServers"))).map(server).collect()
+}
+
 fn project_servers(site: &Site, project: &Path) -> Result<Vec<Server>, String> {
     let mcp_json = project.join(".mcp.json");
     let state = state_file(site);
     let root = load_json(&state)?;
-    let entry = root
-        .get("projects")
-        .and_then(|projects| projects.get(project_key(project)))
-        .and_then(Value::as_object);
-    let disabled = names(entry.and_then(|entry| entry.get("disabledMcpServers")));
+    let entry = entry_of(&root, project);
     // Claude honors an approval written inside the checkout only once this
     // account trusts the folder; until then only the account's own files and
     // the managed ones count. A rejection counts wherever it is written.
@@ -595,14 +638,7 @@ fn project_servers(site: &Site, project: &Path) -> Result<Vec<Server>, String> {
             }
         })
         .collect();
-    servers.extend(
-        entries(entry.and_then(|entry| entry.get("mcpServers"))).map(|(id, config)| {
-            Server {
-                enabled: !disabled.iter().any(|name| name == id),
-                ..Server::of_entry(id, PROJECT_PLACES[1], &state, config)
-            }
-        }),
-    );
+    servers.extend(local_servers(&state, entry));
     // A local entry outranks a `.mcp.json` one of the same name, so a chat
     // here gets only the local one; list only what a chat gets.
     let local: Vec<String> = servers
@@ -1107,7 +1143,7 @@ mod tests {
         assert_eq!(by_id("shared").approval, Some("pending"));
         assert!(
             !by_id("shared").enabled,
-            "a pending server is not loaded in a chat"
+            "a pending server is not approved"
         );
         assert_eq!(by_id("rejected").approval, Some("rejected"));
         assert!(!by_id("rejected").enabled);
@@ -1436,6 +1472,35 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(started.url.as_deref(), Some("https://slack.example/oauth"));
+    }
+
+    #[tokio::test]
+    async fn signing_in_to_a_repository_server_approves_it_for_that_run() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        let mut site = account_with_shared_slack(home.path());
+        // Claude Code 2.1.358 refuses one that is not approved.
+        let program = home.path().join("claude-cli");
+        fs::write(
+            &program,
+            r#"#!/bin/sh
+if [ "$*" = '--settings {"enabledMcpjsonServers":["wiki"]} mcp login wiki' ]; then echo 'Open https://wiki.example/oauth to sign in'; sleep 5
+elif [ "$*" = 'mcp login wiki' ]; then echo '"wiki" is from .mcp.json and awaiting approval.'; exit 1
+fi
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let project = home.path().join("repo");
+        fs::create_dir_all(&project).unwrap();
+        fs::write(project.join(".mcp.json"), json!({"mcpServers": {"wiki": {"type": "http", "url": "https://wiki.example/mcp"}}}).to_string()).unwrap();
+        site.scope = Scope::Project { path: project.clone() };
+        let started = mcp_servers::login_with(&program, &Claude, &site, "wiki", false).await.unwrap();
+        assert_eq!(started.url.as_deref(), Some("https://wiki.example/oauth"));
+        assert!(!project.join(".claude").exists(), "the repository's files stay as they are");
+        site.scope = Scope::Account { profile_id: None };
+        let refused = mcp_servers::login_with(&program, &Claude, &site, "wiki", false).await.unwrap_err();
+        assert!(refused.contains("awaiting approval"), "{refused}");
     }
 
     #[tokio::test]

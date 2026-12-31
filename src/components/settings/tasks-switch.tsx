@@ -15,26 +15,24 @@ import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { useFieldIds } from '@/hooks/use-field-ids';
 import { tasks as tasksApi, type TasksSetting, type TasksSettingName, type TasksSwitchState } from '@/lib/api';
 import { failure } from '@/workbench/grids/cell-detail';
 
-const SETTINGS: Array<{ name: TasksSettingName; label: string; id: string; description: string }> = [
+const SETTINGS: Array<{ name: TasksSettingName; label: string; description: string }> = [
   {
     name: 'enabled',
     label: 'Use tasks',
-    id: 'use-tasks',
     description: "Tasks, proposals and coverage grids. When disabled, chats don't receive task instructions and the Tasks tab is hidden. Open chats update automatically.",
   },
   {
     name: 'approval',
     label: 'Require approval',
-    id: 'require-approval',
     description: 'Agents ask you before they create a task. When disabled, they create and start the tasks they need. Open chats update automatically.',
   },
   {
     name: 'merge',
     label: 'Require merge',
-    id: 'require-merge',
     description: 'A task with commits is done only once they are merged into the target branch. Agents merge before done, or after you approve.',
   },
 ];
@@ -54,6 +52,7 @@ function MergeBranch({ state, projectId, save }: {
   projectId?: string | null;
   save: (branch: string | null) => Promise<void>;
 }) {
+  const fieldId = useFieldIds();
   const saved = (projectId ? state.mergeBranch?.project : state.mergeBranch?.install) ?? '';
   const [draft, setDraft] = useState(saved);
   useEffect(() => setDraft(saved), [saved]);
@@ -63,9 +62,9 @@ function MergeBranch({ state, projectId, save }: {
     if (next !== saved) void save(next || null);
   };
   return (
-    <SettingRow label="Target branch" description="Empty uses the repository's default branch." htmlFor="merge-branch">
+    <SettingRow label="Target branch" description="Empty uses the repository's default branch." htmlFor={fieldId('merge-branch')}>
       <Input
-        id="merge-branch"
+        id={fieldId('merge-branch')}
         aria-label="Target branch"
         className="w-full sm:w-48"
         value={draft}
@@ -82,6 +81,7 @@ function MergeBranch({ state, projectId, save }: {
 }
 
 export function TasksSwitch({ projectId }: { projectId?: string | null }) {
+  const fieldId = useFieldIds();
   const [state, setState] = useState<TasksSwitchState | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
 
@@ -116,7 +116,8 @@ export function TasksSwitch({ projectId }: { projectId?: string | null }) {
 
   return (
     <SettingsGroup data-testid="tasks-switch">
-      {SETTINGS.map(({ name, label, id, description }) => {
+      {SETTINGS.map(({ name, label, description }) => {
+        const id = fieldId(name);
         const setting = pick(state, name);
         if (!projectId) {
           return (

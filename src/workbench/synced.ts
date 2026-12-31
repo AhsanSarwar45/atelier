@@ -88,6 +88,13 @@ export function invalidate(changes: Change[]): void {
   }
 }
 
+/** Hear of these changes, for a copy that is kept somewhere else. Returns what stops it. */
+export function onChange(matches: Matcher, reload: () => void): () => void {
+  const entry: Entry = { matches, reload };
+  opened(entry);
+  return () => closed(entry);
+}
+
 /** One copy of server data, read while anything subscribes to it. */
 export function syncedStore<T>({ matches, read, initial, onOpen, onIdle }: {
   matches: Matcher;
@@ -250,5 +257,9 @@ export const changes = {
   /** Whether tasks are on, for a project or anywhere. */
   tasksSwitch: (projectId?: string | null): Matcher => (c) =>
     c.kind === 'tasksSwitch' && (c.key === '*' || !projectId || c.key === projectId),
+  /** The connectors, and which chats have them. */
+  connectors: ((c) => c.kind === 'connectors') as Matcher,
+  /** The plugins of a provider's accounts. */
+  plugins: (provider: string): Matcher => (c) => c.kind === 'plugins' && c.key === provider,
   any: (...matchers: Matcher[]): Matcher => (c) => matchers.some((m) => m(c)),
 };

@@ -1,0 +1,9 @@
+{
+  "id": "grafana",
+  "name": "Grafana Cloud",
+  "description": "Dashboards, queries, alerts and incidents",
+  "words": ["monitoring", "logs", "metrics"],
+  "server": {"url": "https://mcp.grafana.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["grafana"], "packages": ["mcp/grafana"]}
+}

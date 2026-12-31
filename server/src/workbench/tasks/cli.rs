@@ -6,7 +6,7 @@
 //! `atelier-widget` block, which the chat draws at the tool call.
 
 use super::types;
-use crate::workbench::cli::server_url;
+use crate::workbench::cli::{server_url, unreachable};
 use base64::Engine;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -161,7 +161,7 @@ async fn post(body: Value) -> Result<i32, String> {
         .json(&body)
         .send()
         .await
-        .map_err(|error| format!("could not reach Atelier: {error}"))?;
+        .map_err(unreachable)?;
     let status = response.status();
     let value: Value = response
         .json()
@@ -183,7 +183,7 @@ async fn get(path: &str, query: &[(&str, String)]) -> Result<Value, String> {
         .query(query)
         .send()
         .await
-        .map_err(|error| format!("could not reach Atelier: {error}"))?;
+        .map_err(unreachable)?;
     let status = response.status();
     let value: Value = response
         .json()
@@ -358,7 +358,7 @@ async fn change_types(rest: &[String]) -> Result<i32, String> {
         .json(&body)
         .send()
         .await
-        .map_err(|error| format!("could not reach Atelier: {error}"))?;
+        .map_err(unreachable)?;
     let status = response.status();
     let value: Value = response.json().await.map_err(|error| format!("invalid response from Atelier: {error}"))?;
     if !status.is_success() {

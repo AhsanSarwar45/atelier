@@ -1,0 +1,16 @@
+{
+  "id": "supabase",
+  "name": "Supabase",
+  "description": "Databases, migrations, functions and logs",
+  "words": ["database", "postgres", "sql"],
+  "server": {"url": "https://mcp.supabase.com/mcp"},
+  "signIn": [
+    {"kind": "oauth"},
+    {
+      "kind": "key",
+      "label": "Access token",
+      "page": "https://supabase.com/dashboard/account/tokens"
+    }
+  ],
+  "own": {"names": ["supabase"], "packages": ["@supabase/mcp-server-supabase"]}
+}

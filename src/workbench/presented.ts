@@ -19,17 +19,21 @@
  * a command row and a card. A call that failed keeps its row.
  */
 import { widgetBlock, type ChatWidget } from '@/workbench/chat-widgets';
+import { LISTED_CONTROLS } from '@/workbench/controls.generated';
 import type { TranscriptItem, TranscriptMessage, TranscriptTool } from '@/workbench/fold';
 
+/** The commands that act on the app's controls: each prints its control when the action needs the user. */
+const CONTROL_AREAS = LISTED_CONTROLS.flatMap((control) => control.actions).map((action) => action.command?.split(' ')[1]);
+
 /**
- * The presenter, `atelier task` and `atelier grid` (or `atelier tool task`,
- * `atelier tool grid`), whose every change prints its card the same way
- * (docs/tasks.md, docs/grids.md), and the app's control commands (`app`,
- * `mcp`, `plugin`, `settings`), which print the control for an action that
- * needs the user instead of taking it, and `atelier sudo`, whose request
- * and extend print the root access card the user approves.
+ * The commands whose output is a widget to draw: the presenter, `atelier task`
+ * and `atelier grid`, whose every change prints its card (docs/tasks.md,
+ * docs/grids.md), `atelier app`, those of the app's controls, and `atelier
+ * sudo`, whose request and extend print the root access card the user
+ * approves. Other output may quote a widget, as a chat that is read does.
  */
-const PRESENTER = /\batelier\s+(?:tool\s+present|(?:tool\s+)?(?:task|grid|app|mcp|plugin|settings)|sudo)\b/;
+const AREAS = [...new Set(['task', 'grid', 'app', ...CONTROL_AREAS])].filter(Boolean).join('|');
+const PRESENTER = new RegExp(String.raw`\batelier\s+(?:tool\s+present|(?:tool\s+)?(?:${AREAS})|sudo)\b`);
 
 /** Whether this call ran the presenter, read from what it was asked to run. */
 export function ranThePresenter(tool: TranscriptTool): boolean {

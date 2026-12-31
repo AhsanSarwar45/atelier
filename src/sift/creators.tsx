@@ -1,11 +1,11 @@
 /** The creators, and the page of one. */
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 
 import Link from 'next/link';
 
-import { ArrowLeft, Bot, ThumbsDown, ThumbsUp, Users } from 'lucide-react';
+import { ArrowLeft, Bot, Globe, Minus, ThumbsDown, ThumbsUp, Users } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,10 +16,13 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { VirtualGrid } from '@/components/ui/virtual-grid';
 import { api, type Creator } from '@/sift/api';
 import { creatorHref, LoadingCards, RaisedCard, ThumbnailImage, thumbnail } from '@/sift/card';
+import { Detail, DetailList } from '@/sift/detail-list';
 import { FilterBar, SortPick } from '@/sift/filters';
 import type { Section } from '@/sift/home';
+import { ICON } from '@/sift/icons';
 import { useCreators } from '@/sift/list';
 import { about } from '@/sift/live';
+import { Ring } from '@/sift/ring';
 import { ABOVE_MINI_PLAYER } from '@/sift/sections';
 import { useTitle } from '@/sift/title';
 import { NoResults, NoVideos, VideoList } from '@/sift/videos';
@@ -34,20 +37,33 @@ const SORTS = [
 const keyOf = (creator: Creator): string => creator.key;
 const height = (width: number): number => Math.round((width * 3) / 16) + 116;
 
-/** The reputation as a bar, with a mark at the average of all creators. */
-function Reputation({ value, average }: { value: number | null; average?: number | null }) {
-  if (value === null) return <p className="text-xs text-t-tertiary">No reputation yet</p>;
-  const whole = Math.round(value);
-  const middle = typeof average === 'number' ? Math.round(average) : null;
+/** Closer to the average than this, a reputation is an average one. */
+const NEAR = 2;
+
+function standingOf(value: number | null, average: number | null | undefined): string {
+  if (value === null) return 'No reputation yet';
+  if (typeof average !== 'number') return 'Reputation';
+  const over = Math.round(value) - Math.round(average);
+  return Math.abs(over) <= NEAR ? 'Average reputation' : over > 0 ? 'Above-average reputation' : 'Below-average reputation';
+}
+
+/** A creator's name beside their reputation, which is a ring like the score of a video. */
+function Reputation({ value, average, children }: { value: number | null; average?: number | null; children: ReactNode }) {
+  const whole = value === null ? null : Math.round(value);
   return (
-    <div className="flex items-center gap-2 text-xs">
-      <span className="w-[6.5rem] shrink-0 tabular-nums text-t-secondary">Reputation {whole}</span>
-      <Tooltip label={middle === null ? undefined : `The average is ${middle}`}>
-        <div role="img" aria-label={`${whole} of 100${middle === null ? '' : `, the average is ${middle}`}`} className="relative h-1.5 min-w-12 flex-1 rounded-full bg-surface-overlay">
-          <span className="absolute inset-y-0 left-0 rounded-full bg-primary" style={{ width: `${whole}%` }} />
-          {middle !== null && <span className="absolute -inset-y-0.5 w-0.5 bg-t-secondary" style={{ left: `${middle}%` }} />}
-        </div>
+    <div className="flex min-w-0 items-center gap-3">
+      <Tooltip label={whole !== null && typeof average === 'number' ? `The average is ${Math.round(average)}` : undefined}>
+        <Ring value={whole} {...(whole === null ? { 'aria-hidden': true } : { role: 'img', 'aria-label': `Reputation ${whole} of 100` })}>
+          {whole === null ? <Minus className="size-4 text-t-muted" /> : <span className="text-t-primary">{whole}</span>}
+        </Ring>
       </Tooltip>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        {children}
+        <p className="flex items-center gap-1.5 text-xs text-t-secondary">
+          <ICON.reputation aria-hidden="true" className="size-3.5 shrink-0 opacity-70" />
+          <span>{standingOf(value, average)}</span>
+        </p>
+      </div>
     </div>
   );
 }
@@ -67,22 +83,26 @@ function Best({ videos = [] }: Pick<Creator, 'videos'>) {
 
 function Counts({ creator }: { creator: Omit<Creator, 'videos'> }) {
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-t-tertiary">
-      <span>{SITE[creator.site]}</span>
-      <span>{count(creator.scored, 'scored video')}</span>
+    <DetailList label="Creator details" className="text-xs text-t-tertiary">
+      <Detail icon={Globe}>{SITE[creator.site]}</Detail>
+      <Detail icon={ICON.scored}>{count(creator.scored, 'scored video')}</Detail>
       {creator.aiScripts > 0 && (
-        <Badge size="xs" variant="warning" appearance="light">
-          <Bot aria-hidden="true" />
-          <span>{count(creator.aiScripts, 'AI-written script')}</span>
-        </Badge>
+        <li className="flex">
+          <Badge size="xs" variant="warning" appearance="light">
+            <Bot aria-hidden="true" />
+            <span>{count(creator.aiScripts, 'AI-written script')}</span>
+          </Badge>
+        </li>
       )}
       {creator.rating !== 0 && (
-        <Badge size="xs" variant={creator.rating > 0 ? 'success' : 'destructive'} appearance="light">
-          {creator.rating > 0 ? <ThumbsUp aria-hidden="true" /> : <ThumbsDown aria-hidden="true" />}
-          <span>{creator.rating > 0 ? 'Liked' : 'Disliked'}</span>
-        </Badge>
+        <li className="flex">
+          <Badge size="xs" variant={creator.rating > 0 ? 'success' : 'destructive'} appearance="light">
+            {creator.rating > 0 ? <ThumbsUp aria-hidden="true" /> : <ThumbsDown aria-hidden="true" />}
+            <span>{creator.rating > 0 ? 'Liked' : 'Disliked'}</span>
+          </Badge>
+        </li>
       )}
-    </div>
+    </DetailList>
   );
 }
 
@@ -119,11 +139,12 @@ export function Creators({ address: { q, sort }, choose }: Section) {
           <RaisedCard>
             <Link href={creatorHref(creator.key)} prefetch={false} className="flex h-full flex-col active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
               <Best videos={creator.videos} />
-              <span className="flex flex-1 flex-col gap-2 p-3">
-                <span className="truncate text-sm font-medium text-t-primary">{creator.name ?? creator.key}</span>
-                <Reputation value={creator.reputation} average={data.average} />
+              <div className="flex flex-1 flex-col gap-2 p-3">
+                <Reputation value={creator.reputation} average={data.average}>
+                  <span className="truncate text-sm font-medium text-t-primary">{creator.name ?? creator.key}</span>
+                </Reputation>
                 <Counts creator={creator} />
-              </span>
+              </div>
             </Link>
           </RaisedCard>
         )}
@@ -160,11 +181,10 @@ export function CreatorPage({ address: { creator: key, sort }, open, choose }: S
         <SortPick value={sort} choices={VIDEO_SORTS} onChange={(next) => choose({ sort: next })} />
       </FilterBar>
       {creator && (
-        <header className="flex shrink-0 flex-col gap-2 px-4 pt-4 sm:px-6">
-          <h2 className="text-lg font-semibold text-t-primary">{name}</h2>
-          <div className="max-w-sm">
-            <Reputation value={creator.reputation} average={creator.average} />
-          </div>
+        <header className="flex shrink-0 flex-col gap-3 border-b border-b-subtle px-4 py-4 sm:px-6">
+          <Reputation value={creator.reputation} average={creator.average}>
+            <h2 className="break-words text-lg font-semibold leading-tight text-t-primary">{name}</h2>
+          </Reputation>
           <Counts creator={creator} />
         </header>
       )}

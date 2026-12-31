@@ -43,9 +43,9 @@ test('an account is renamed, starred, and given a copy of another account\'s def
 
   // The system account's defaults, copied into the new one.
   await page.goto('/settings?section=claude');
-  await page.locator('#setting-claude-effortLevel').click();
+  await page.locator('[id$="-setting-claude-effortLevel"]').click();
   await page.getByRole('option', { name: /^Medium/ }).click();
-  await expect(page.locator('#setting-claude-effortLevel')).toContainText('Medium');
+  await expect(page.locator('[id$="-setting-claude-effortLevel"]')).toContainText('Medium');
   await page.getByTestId('copy-to-accounts-claude').click();
   await page.getByTestId(`copy-to-${id}`).click();
   await page.screenshot({ path: join(results, 'desktop-copy.png') });
@@ -62,5 +62,5 @@ test('an account is renamed, starred, and given a copy of another account\'s def
 
   await page.getByTestId('account-picker-claude').click();
   await page.getByRole('option', { name: 'Work laptop' }).click();
-  await expect(page.locator('#setting-claude-effortLevel')).toContainText('Medium');
+  await expect(page.locator('[id$="-setting-claude-effortLevel"]')).toContainText('Medium');
 });

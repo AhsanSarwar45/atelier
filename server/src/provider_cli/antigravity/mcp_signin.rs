@@ -148,10 +148,15 @@ impl SignIns {
         Some(if over { Auth::Expired } else { Auth::SignedIn })
     }
 
+    /// Say whether the account is signed in to a server.
+    pub fn note(&self, server: &mut mcp::Server) {
+        server.auth = self.auth(server, Utc::now());
+    }
+
     /// Say whether the account is signed in to a server, and offer the sign-in
     /// unless its entry has the authorization already.
     pub fn offer(&self, server: &mut mcp::Server) {
-        server.auth = self.auth(server, Utc::now());
+        self.note(server);
         let authorized = server.headers.iter().flat_map(Map::keys).any(|name| name.eq_ignore_ascii_case("authorization"));
         if !authorized {
             server.offer_sign_in();

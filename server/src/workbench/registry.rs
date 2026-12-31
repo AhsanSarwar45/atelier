@@ -1,5 +1,6 @@
 //! One provider-neutral owner for native workbench services and live drivers.
 
+mod connectors;
 mod fork;
 mod place;
 mod plans;
@@ -464,7 +465,8 @@ async fn send_lines(
  */
 async fn drain_queue(
     database: &ChatDb,
-    drivers: &RwLock<HashMap<String, Driver>>,
+    factory: &Arc<dyn SessionFactory>,
+    drivers: &Arc<RwLock<HashMap<String, Driver>>>,
     session_id: &str,
 ) {
     let Ok(Some(session)) = database.get_session(session_id.to_string()).await else {
@@ -489,6 +491,13 @@ async fn drain_queue(
     // depend on, so the queue drains here too. Keeping the message queued past
     // the end of the reply left it waiting on unrelated work (bw-ekpt.2).
     if session.state != "idle" && session.state != "waiting_for_agents" {
+        return;
+    }
+    if database.queued_messages(session_id.to_string()).await.is_ok_and(|waiting| waiting.is_empty()) {
+        return;
+    }
+    // The reload drains the queue when it is done.
+    if session.state == "idle" && connectors::catch_up(factory, drivers, session_id).await.is_some() {
         return;
     }
     let Ok(Some(queued)) = database.take_queued(session_id.to_string(), None).await else {
@@ -810,7 +819,7 @@ impl WorkbenchRegistry {
         let drivers = Arc::new(RwLock::new(HashMap::<String, Driver>::new()));
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             let live = Arc::downgrade(&drivers);
-            let db = database.clone();
+            let (db, starts) = (database.clone(), factory.clone());
             let mut events = database.subscribe_all();
             handle.spawn(async move {
                 let mut sweep = tokio::time::interval(Duration::from_secs(5));
@@ -839,7 +848,7 @@ impl WorkbenchRegistry {
                             // registered. Attached runtimes alone own event refreshes.
                             if live.read().await.contains_key(&id) {
                                 let _ = reconcile_session(&db, &live, &id).await;
-                                drain_queue(&db, &live, &id).await;
+                                drain_queue(&db, &starts, &live, &id).await;
                             }
                         }
                     } else {
@@ -856,7 +865,7 @@ impl WorkbenchRegistry {
                         }
                         for id in due {
                             let _ = reconcile_session(&db, &live, &id).await;
-                            drain_queue(&db, &live, &id).await;
+                            drain_queue(&db, &starts, &live, &id).await;
                         }
                     }
                 }
@@ -979,6 +988,8 @@ impl WorkbenchRegistry {
             mcp.changed();
         }
         self.reload_matching(None, Some(cli.about().id), Some(profile)).await;
+        // A chat can wait for this sign-in.
+        crate::connectors::store::touch();
     }
 
     /// The servers this provider's OTHER accounts define, for the panel to name
@@ -2252,6 +2263,9 @@ impl WorkbenchRegistry {
         if command.kind == CommandKind::PromptSend {
             self.move_for_task(command).await?;
         }
+        if let (CommandKind::PromptSend | CommandKind::PromptPush, Some(id)) = (command.kind, id) {
+            connectors::catch_up(&self.factory, &self.drivers, id).await;
+        }
         let result = self.execute_inner(command).await;
         // These change which MCP servers a provider's agents load.
         if matches!(
@@ -2262,7 +2276,6 @@ impl WorkbenchRegistry {
                 | CommandKind::PluginInstallFromCatalogue
                 | CommandKind::MarketplaceRemove
                 | CommandKind::McpAdd
-                | CommandKind::McpAddFromCatalogue
                 | CommandKind::McpRemove
                 | CommandKind::McpSetEnabled
         ) {
@@ -2272,6 +2285,7 @@ impl WorkbenchRegistry {
             }
             if result.as_ref().is_ok_and(|response| response["ok"] != false) {
                 self.reload_tools(command).await;
+                crate::connectors::store::touch();
             }
         }
         // A message pushed into a turn the user then stopped was never read,
@@ -2319,7 +2333,6 @@ impl WorkbenchRegistry {
             CommandKind::ProviderSettingsRead | CommandKind::ProviderSettingsWrite => cli.settings().or_refuse().map(drop),
             CommandKind::McpList
             | CommandKind::McpAdd
-            | CommandKind::McpAddFromCatalogue
             | CommandKind::McpRemove
             | CommandKind::McpSetEnabled => cli.mcp().or_refuse().map(drop),
             CommandKind::McpLogin
@@ -2478,17 +2491,31 @@ impl WorkbenchRegistry {
                 let listing = mcp_catalogue::browse(search).await;
                 serde_json::to_value(listing).map_err(|e| e.to_string())
             }
-            CommandKind::McpAddFromCatalogue => {
-                let (cli, site) = self.site(command)?;
-                let entry: mcp_catalogue::Entry =
-                    serde_json::from_value(command.at("entry").clone())
-                        .map_err(|e| format!("entry is not a catalogue entry: {e}"))?;
-                let id = Self::maybe(command, "id").unwrap_or(&entry.id);
-                let supplied = command.at("env").as_object().cloned().unwrap_or_default();
-                let config = mcp_catalogue::config(&entry, &supplied);
-                let listing = mcp_servers::add(cli, &site, Self::field(command, "source")?, id, &config)?;
-                self.mcp_answer(cli, &site, command, listing)
-            }
+            CommandKind::ConnectorsList
+            | CommandKind::ConnectorsDetail
+            | CommandKind::ConnectorsConnect
+            | CommandKind::ConnectorsSignIn
+            | CommandKind::ConnectorsSignInStatus
+            | CommandKind::ConnectorsSignInPaste
+            | CommandKind::ConnectorsSignInCancel
+            | CommandKind::ConnectorsSignOut
+            | CommandKind::ConnectorsDisconnect
+            | CommandKind::ConnectorsRefresh
+            | CommandKind::ConnectorsRename
+            | CommandKind::ConnectorsSetAccess
+            | CommandKind::ConnectorsSetAccount
+            | CommandKind::ConnectorsSetProject
+            | CommandKind::ConnectorsSetNewAccounts
+            | CommandKind::ConnectorsImportList
+            | CommandKind::ConnectorsImport
+            | CommandKind::ConnectorsOwn
+            | CommandKind::ConnectorsOwnSwitch
+            | CommandKind::ConnectorsRepository
+            | CommandKind::ConnectorsRepositorySwitch
+            | CommandKind::ConnectorsChat
+            | CommandKind::ConnectorsTold
+            | CommandKind::ConnectorsFind
+            | CommandKind::ConnectorsWait => self.connectors(command).await,
             CommandKind::SudoStatus
             | CommandKind::SudoApprove
             | CommandKind::SudoNarrow
@@ -2610,6 +2637,7 @@ impl WorkbenchRegistry {
                 let provider = Self::field(command, "provider")?;
                 let id = Self::field(command, "profileId")?;
                 self.profiles.delete(provider, id)?;
+                crate::connectors::store::forget_account(provider, id);
                 Ok(json!({"profiles":self.profiles.list(provider)}))
             }
             CommandKind::ProfilesStanding => {

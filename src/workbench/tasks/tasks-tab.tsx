@@ -634,7 +634,7 @@ function TaskList({ projectId, projectPath, selected: shown, onSelect, onOpenCha
         <span className="flex shrink-0 sm:w-28">
           <Badge variant="secondary" size="sm" className="min-w-0"><span className="truncate">{typeLabel(task.type)}</span></Badge>
         </span>
-        <span data-task-title data-testid="task-row-title" className={cn('order-last line-clamp-2 min-w-0 basis-full text-sm sm:order-none sm:line-clamp-none sm:flex-1 sm:basis-auto sm:truncate', task.status === 'cancelled' && 'text-muted-foreground')}>{task.title}</span>
+        <span data-task-title data-testid="task-row-title" className={cn('order-last line-clamp-2 min-w-0 basis-full [overflow-wrap:anywhere] text-sm sm:order-none sm:line-clamp-none sm:flex-1 sm:basis-auto sm:truncate', task.status === 'cancelled' && 'text-muted-foreground')}>{task.title}</span>
         {task.claimShape && (
           <span data-testid="task-row-shape" className="hidden max-w-56 shrink-0 truncate text-xs text-muted-foreground sm:inline">{claimShapeLabel(task.claimShape)}</span>
         )}

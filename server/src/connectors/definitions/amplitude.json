@@ -1,0 +1,9 @@
+{
+  "id": "amplitude",
+  "name": "Amplitude",
+  "description": "Product analytics and experiments",
+  "words": ["analytics", "experiments"],
+  "server": {"url": "https://mcp.amplitude.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["amplitude"]}
+}

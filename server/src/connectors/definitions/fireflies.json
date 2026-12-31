@@ -1,0 +1,9 @@
+{
+  "id": "fireflies",
+  "name": "Fireflies",
+  "description": "Search meeting transcripts and summaries",
+  "words": ["meetings", "notes", "transcripts"],
+  "server": {"url": "https://api.fireflies.ai/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["fireflies"]}
+}

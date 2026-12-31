@@ -28,7 +28,12 @@ vi.mock('@/workbench/live', async (real) => ({ ...(await real<object>()), usePla
 vi.mock('@/lib/api', () => ({
   request: async (_path: string, init?: { body?: string }) => {
     const ask = init?.body ? JSON.parse(init.body) : {};
-    const answer = ask.type === 'mcp.list' ? { servers, places: [], elsewhere: [] } : { kinds: [{ kind: 'plugins', label: 'Plugins', items: [] }] };
+    const answers: Record<string, unknown> = {
+      'mcp.list': { servers, places: [], elsewhere: [] },
+      'connectors.list': { connectors: [], services: [], accounts: [], projects: [], importable: 0 },
+      'connectors.own': { servers: {} },
+    };
+    const answer = answers[ask.type] ?? { kinds: [{ kind: 'plugins', label: 'Plugins', items: [] }] };
     return new Response(JSON.stringify(answer), { status: 200 });
   },
 }));
@@ -81,7 +86,7 @@ describe('what a provider cannot do', () => {
     const list = async (provider: Provider, transport: string) => {
       cleanup();
       servers = [{ ...SERVER, transport }];
-      render(<McpServersPanel provider={provider} scope={{ kind: 'account' }} />);
+      render(<McpServersPanel provider={provider} profileId="system" />);
       await screen.findByTestId('mcp-server-docs');
       return said('mcpSignIn');
     };

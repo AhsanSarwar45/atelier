@@ -1,0 +1,9 @@
+{
+  "id": "clickup",
+  "name": "ClickUp",
+  "description": "Tasks, docs and time tracking",
+  "words": ["tasks", "projects"],
+  "server": {"url": "https://mcp.clickup.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["clickup"]}
+}

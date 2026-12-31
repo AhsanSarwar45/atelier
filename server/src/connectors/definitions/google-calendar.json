@@ -1,0 +1,27 @@
+{
+  "id": "google-calendar",
+  "name": "Google Calendar",
+  "description": "Read calendars and create events",
+  "words": ["google", "events", "meetings", "workspace"],
+  "server": {"url": "https://calendarmcp.googleapis.com/mcp/v1"},
+  "signIn": [
+    {
+      "kind": "oauth",
+      "scopes": [
+        "openid",
+        "email",
+        "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+        "https://www.googleapis.com/auth/calendar.events.freebusy",
+        "https://www.googleapis.com/auth/calendar.events"
+      ],
+      "authorizeParams": {"access_type": "offline", "prompt": "consent select_account"},
+      "app": {
+        "page": "https://console.cloud.google.com/auth/clients",
+        "clientSecret": true,
+        "shared": "google"
+      }
+    }
+  ],
+  "who": {"url": "https://openidconnect.googleapis.com/v1/userinfo", "name": "/email", "address": "/email"},
+  "own": {"names": ["google-calendar", "calendar"]}
+}

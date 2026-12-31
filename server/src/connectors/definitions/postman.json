@@ -1,0 +1,9 @@
+{
+  "id": "postman",
+  "name": "Postman",
+  "description": "Collections, workspaces and APIs",
+  "words": ["api", "testing"],
+  "server": {"url": "https://mcp.postman.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["postman"], "packages": ["@postman/postman-mcp-server"]}
+}

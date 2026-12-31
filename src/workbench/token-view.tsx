@@ -291,7 +291,7 @@ function Window({ window: w }: { window: WindowNow }) {
       {(w.memory.length > 0 || w.servers.length > 0 || w.waiting.length > 0) && (
         <div className="mt-3 grid grid-cols-1 gap-3 border-t border-border/60 pt-3 sm:grid-cols-3">
           <Weights title="Memory files" rows={w.memory} of={w.window} />
-          <Weights title="MCP servers" rows={w.servers} of={w.window} />
+          <Weights title="Connectors" rows={w.servers} of={w.window} />
           <Weights title="Pending" rows={w.waiting} of={w.window} />
         </div>
       )}

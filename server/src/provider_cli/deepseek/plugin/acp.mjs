@@ -134,7 +134,8 @@ export async function chats(ctx) {
     open.set(id, chat);
     try {
       const agentOptions = { provider: await signedIn(ctx), model: FIRST };
-      await chat.open(mcpServers ?? [], (setup) => make({ agentOptions, setup }, folder));
+      const leaveOut = _meta?.deepseek?.mcp?.leaveOut ?? [];
+      await chat.open(mcpServers ?? [], leaveOut, (setup) => make({ agentOptions, setup }, folder));
     } catch (error) {
       forget(id);
       throw error;

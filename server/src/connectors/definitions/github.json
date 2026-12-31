@@ -1,0 +1,25 @@
+{
+  "id": "github",
+  "name": "GitHub",
+  "description": "Repositories, issues, pull requests and code search",
+  "words": ["git", "code", "issues", "pull requests"],
+  "server": {"url": "https://api.githubcopilot.com/mcp/"},
+  "signIn": [
+    {"kind": "program", "name": "GitHub CLI", "command": ["gh", "auth", "token"]},
+    {
+      "kind": "key",
+      "label": "Personal access token",
+      "page": "https://github.com/settings/personal-access-tokens/new"
+    }
+  ],
+  "who": {"url": "https://api.github.com/user", "name": "/login"},
+  "own": {
+    "names": ["github"],
+    "packages": [
+      "@modelcontextprotocol/server-github",
+      "ghcr.io/github/github-mcp-server",
+      "mcp/github",
+      "mcp/github-mcp-server"
+    ]
+  }
+}

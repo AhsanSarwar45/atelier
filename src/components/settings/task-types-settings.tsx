@@ -135,13 +135,14 @@ function TypeRow({
   const items = type?.items ?? [];
   const skills = type?.skills ?? [];
   const addable = library.filter((skill) => !skills.includes(skill.id)).map((skill) => ({ value: skill.id, label: skill.id, hint: skill.description }));
+  // On a phone the description has the lines under the name, rather than the few letters left beside it.
   const about = (
-    <>
+    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5">
       <span aria-hidden="true" className="shrink-0 text-t-muted [&>svg]:size-4">{createElement(taskTypeIcon(name))}</span>
       <span className={cn('shrink-0 text-sm font-medium', on ? 'text-t-secondary' : 'text-t-tertiary')}>{label}</span>
       {type?.custom && <Badge variant="secondary" size="sm">Custom</Badge>}
-      <span className="min-w-0 flex-1 truncate text-xs text-t-muted">{disabledForAll ? 'Disabled for all projects' : type?.description}</span>
-    </>
+      <span className="min-w-0 text-xs text-t-muted max-sm:basis-full max-sm:pl-7 sm:flex-1 sm:truncate">{disabledForAll ? 'Disabled for all projects' : type?.description}</span>
+    </span>
   );
   return (
     <Collapsible open={open} onOpenChange={setOpen} data-setting data-testid="task-type-row" data-name={name} data-on={on ? 'yes' : 'no'} className="px-3 py-2">
@@ -159,7 +160,7 @@ function TypeRow({
       </div>
       {type && (
         <CollapsibleContent className="space-y-3 pb-1 pl-7 pt-2">
-          {type.description && <p className="text-xs text-t-tertiary">{type.description}</p>}
+          {type.description && <p className="text-xs text-t-tertiary max-sm:hidden">{type.description}</p>}
           {items.length > 0 && (
             <div>
               <h3 className="flex items-center gap-1.5 text-xs font-medium text-t-secondary"><ListChecks aria-hidden="true" className="size-3.5 text-t-muted" />Default items</h3>

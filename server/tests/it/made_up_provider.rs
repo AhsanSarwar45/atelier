@@ -71,6 +71,8 @@ async fn a_chat_runs_on_it_and_goes_on_after_a_reload() {
     assert_eq!(text(&chat.rest().await), "Hello from Made Up.");
     let prompts = log(&app, "prompt");
     assert_eq!((prompts.len(), prompts[1]["model"].as_str(), prompts[1]["who"].as_str()), (2, Some("small-one"), Some(FIRST)), "{prompts:?}");
+    // This provider does not number its messages, and its process is another one.
+    assert_eq!(chat.answers().await, ["Ground.", "Hello from Made Up."], "a reply took the place of an earlier one");
 }
 
 /// A program can go on running after it has lost the chat's session. It read

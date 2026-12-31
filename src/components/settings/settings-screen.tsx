@@ -21,16 +21,17 @@
  */
 'use client';
 
-import { Fragment, startTransition, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { Fragment, startTransition, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 import { BackLink } from '@/components/back-link';
+import { PageActionsPlace } from '@/components/settings/page-actions';
 import { RelatedLinks, type RelatedLink } from '@/components/settings/related-links';
 import { SettingIcon } from '@/components/settings/setting-icon';
 import type { SettingsHit, SettingsPageDef } from '@/components/settings/settings-map';
 import { SettingsResults, SettingsSearchField, useFindSetting, useSettingsSearch } from '@/components/settings/settings-search';
-import { confirmLeave, UnsavedChangesDialog } from '@/components/settings/unsaved-changes';
+import { UnsavedChangesDialog, useConfirmDiscard } from '@/components/settings/unsaved-changes';
 import { ToolButton } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -49,6 +50,29 @@ function PageHeading({ page }: { page: SettingsPageDef }) {
   );
 }
 
+/** The pages of a settings screen, the one the address opens, and its contents. */
+export interface SettingsContents {
+  sections: readonly SettingsPageDef[];
+  /** The page the address names; `null` is the menu itself, which only a phone draws on its own. */
+  section: string | null;
+  /** The open tab, so a setting is found again after a tab opens. */
+  tab?: string | null;
+  /** The text of the setting to scroll to on the open page. */
+  find?: string | null;
+  /** The address names a page that is not in the menu yet, because the menu is still being read. */
+  waiting?: boolean;
+  /** The menu itself is still being read. */
+  loadingSections?: boolean;
+  /** The open page fills the body instead of a reading column. */
+  wide?: boolean;
+  /** Links under the page's heading to the pages that affect the same thing. */
+  related?: readonly RelatedLink[];
+  /** The button that saves the open page, while there is something to save. */
+  save?: ReactNode;
+  /** The open page's contents. */
+  children: ReactNode;
+}
+
 export function SettingsScreen({
   title,
   backHref,
@@ -59,42 +83,25 @@ export function SettingsScreen({
   onOpen,
   onHit,
   children,
-  bar,
+  save,
   related = [],
   backSteps,
   wide,
   waiting = false,
   loadingSections = false,
-}: {
+}: SettingsContents & {
   title: string;
   /** How many history entries the arrow steps over; see BackLink. */
   backSteps?: number | (() => number);
-  /** The open page fills the body instead of a reading column. */
-  wide?: boolean;
-  /** The address names a page that is not in the menu yet, because the menu is still being read. */
-  waiting?: boolean;
-  loadingSections?: boolean;
   /** Where the bar's arrow goes when nothing of ours is behind this screen. */
   backHref: string;
-  sections: readonly SettingsPageDef[];
-  /** The page the address names; `null` is the menu itself, which only a phone draws on its own. */
-  section: string | null;
-  /** The open tab, so a setting is found again after a tab opens. */
-  tab?: string | null;
-  /** The text of the setting to scroll to on the open page. */
-  find?: string | null;
   /** The user pressed a page (or, on a phone, the way back to the menu: `null`). */
   onOpen: (id: string | null) => void;
   /** The user chose a search result. */
   onHit: (hit: SettingsHit) => void;
-  /** The open page's contents. */
-  children: ReactNode;
-  /** What the open page puts at the right end of the bar, such as Save. */
-  bar?: ReactNode;
-  /** Links under the page's heading to the pages that affect the same thing. */
-  related?: readonly RelatedLink[];
 }) {
   const phone = usePhoneScreen();
+  const { confirmLeave } = useConfirmDiscard();
   // A wide screen always shows a page: the first one, when the address names none.
   const shown = waiting ? null : (section ?? (phone ? null : (sections[0]?.id ?? null)));
   const open = sections.find((s) => s.id === shown) ?? null;
@@ -104,6 +111,8 @@ export function SettingsScreen({
   const body = useRef<HTMLElement>(null);
   const nav = useRef<HTMLElement>(null);
   const edge = useWindowEdge();
+  /** Where the open page's own buttons go, beside its heading. */
+  const [actions, setActions] = useState<HTMLElement | null>(null);
   const hit = (chosen: SettingsHit) =>
     confirmLeave(() => {
       // Keep the results visible until the destination is ready.
@@ -166,7 +175,7 @@ export function SettingsScreen({
         <h1 className="truncate text-lg font-semibold text-t-primary">
           {phone && open ? open.label : title}
         </h1>
-        {bar && <div className="ml-auto flex shrink-0 items-center">{bar}</div>}
+        {save && <div className="ml-auto flex shrink-0 items-center">{save}</div>}
       </div>
       <div className="flex min-h-0 flex-1">
         <nav
@@ -244,10 +253,13 @@ export function SettingsScreen({
                 {(!phone || related.length > 0) && (
                   <div className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
                     {!phone && <PageHeading page={open} />}
-                    <RelatedLinks links={related} />
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                      <RelatedLinks links={related} />
+                      {!phone && <div ref={setActions} className="flex items-center gap-2 empty:hidden" />}
+                    </div>
                   </div>
                 )}
-                {children}
+                <PageActionsPlace.Provider value={actions}>{children}</PageActionsPlace.Provider>
               </div>
             )}
           </div>

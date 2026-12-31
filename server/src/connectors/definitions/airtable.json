@@ -1,0 +1,12 @@
+{
+  "id": "airtable",
+  "name": "Airtable",
+  "description": "Bases, tables and records",
+  "words": ["database", "spreadsheet"],
+  "server": {"url": "https://mcp.airtable.com/mcp"},
+  "signIn": [
+    {"kind": "oauth"},
+    {"kind": "key", "label": "Personal access token", "page": "https://airtable.com/create/tokens"}
+  ],
+  "own": {"names": ["airtable"], "packages": ["airtable-mcp-server"]}
+}

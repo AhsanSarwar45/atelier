@@ -1,0 +1,9 @@
+{
+  "id": "mixpanel",
+  "name": "Mixpanel",
+  "description": "Product analytics",
+  "words": ["analytics"],
+  "server": {"url": "https://mcp.mixpanel.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["mixpanel"]}
+}

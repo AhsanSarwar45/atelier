@@ -165,7 +165,7 @@ describe('opening a link', () => {
     const shown = (
       <div ref={pane}>
         <DrawnTranscript rows={rows} loadedItems={rows.length} sessionId="s" mentions={PLAINLY} onLook={() => {}}
-          pane={pane} toTheEnd={() => {}} stand={stand} target={target} />
+          pane={pane} toTheEnd={() => {}} stand={stand} target={target} used={new Set()} />
       </div>
     );
     const drawn = render(<div ref={pane} />);

@@ -11,7 +11,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { useRouter } from 'next/navigation';
 
 import { ArrowLeft, BookMarked, GitMerge, Plus, Save, Trash2 } from 'lucide-react';
 
@@ -24,6 +23,8 @@ import { ReadFailed } from '@/components/ui/read-failed';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
+import { useFieldIds } from '@/hooks/use-field-ids';
+import { useRouter } from '@/hooks/use-router';
 import { addressWith } from '@/lib/address';
 import { request } from '@/lib/api';
 import { LedgerEntries, type LedgerEntry } from '@/workbench/ledger-view';
@@ -31,7 +32,7 @@ import { LedgerEntries, type LedgerEntry } from '@/workbench/ledger-view';
 import { useOpenItem } from './item-page';
 import { DetailHeader, Label, ListEmpty, ListGroup, ListHeader, ListRow, MoreMenu } from './library-list';
 import { SettingRow, SettingsGroup } from './section';
-import { confirmLeave, useUnsavedChanges } from './unsaved-changes';
+import { useConfirmDiscard, useUnsavedChanges } from './unsaved-changes';
 import { slugOf } from './workflows-settings';
 
 export interface LedgerTopic {
@@ -148,7 +149,9 @@ function TopicPage({ projectId, topic, topics, onChanged, onBack }: {
   onChanged: (slug: string | null) => Promise<void>;
   onBack: () => void;
 }) {
+  const fieldId = useFieldIds();
   const router = useRouter();
+  const { confirmLeave } = useConfirmDiscard();
   const start = { name: topic?.name ?? '', slug: topic?.slug ?? '', summary: topic?.summary ?? '' };
   const [draft, setDraft] = useState(start);
   // A new topic's ID follows its name until it is typed manually.
@@ -204,8 +207,7 @@ function TopicPage({ projectId, topic, topics, onChanged, onBack }: {
   }
 
   function openChat(chat: string) {
-    const search = typeof window === 'undefined' ? '' : window.location.search;
-    confirmLeave(() => router.push(addressWith(new URLSearchParams(search), { tab: 'chat', chat, message: null, settings: null, ptab: null, pitem: null, find: null })));
+    router.push(addressWith(new URLSearchParams({ id: projectId }), { tab: 'chat', chat }));
   }
 
   const mergeName = others.find((t) => t.slug === into)?.name ?? '';
@@ -243,21 +245,21 @@ function TopicPage({ projectId, topic, topics, onChanged, onBack }: {
       {error && <Panel tone="danger" role="alert" className="mt-4 text-sm text-danger">{error}</Panel>}
 
       <SettingsGroup title="General" className="mt-6">
-        <SettingRow label="Name" htmlFor="topic-name">
-          <Input id="topic-name" value={draft.name} placeholder="Path tracer" onChange={(e) => edit({ name: e.target.value })} className="w-full sm:w-72" />
+        <SettingRow label="Name" htmlFor={fieldId('name')}>
+          <Input id={fieldId('name')} value={draft.name} placeholder="Path tracer" onChange={(e) => edit({ name: e.target.value })} className="w-full sm:w-72" />
         </SettingRow>
-        <SettingRow label="ID" description="Agents use this ID to attach to the topic" htmlFor="topic-slug">
+        <SettingRow label="ID" description="Agents use this ID to attach to the topic" htmlFor={fieldId('slug')}>
           <Input
-            id="topic-slug"
+            id={fieldId('slug')}
             value={draft.slug}
             placeholder="path-tracer"
             onChange={(e) => { setSlugTyped(true); edit({ slug: e.target.value.toLowerCase() }); }}
             className="w-full font-mono sm:w-72"
           />
         </SettingRow>
-        <SettingRow label="Description" description="What belongs in this topic; agents read it to pick one" htmlFor="topic-summary" stack>
+        <SettingRow label="Description" description="What belongs in this topic; agents read it to pick one" htmlFor={fieldId('summary')} stack>
           <Textarea
-            id="topic-summary"
+            id={fieldId('summary')}
             value={draft.summary}
             placeholder="Rendering: sampling, BVH, denoising, GPU kernels"
             onChange={(e) => edit({ summary: e.target.value })}

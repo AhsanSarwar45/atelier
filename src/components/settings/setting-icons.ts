@@ -23,6 +23,7 @@ const ICONS: Record<string, LucideIcon> = {
   Notifications: Bell,
   'Android app': Smartphone,
   Accounts: Users,
+  Connectors: Plug,
   'Default agents': Bot,
   'Agent guidance': NotebookPen,
   Tasks: ListChecks,
@@ -54,10 +55,13 @@ const ICONS: Record<string, LucideIcon> = {
   Defaults: SlidersHorizontal,
   Permissions: ShieldCheck,
   'Approvals and sandbox': ShieldCheck,
-  'MCP servers': Plug,
   Plugins: Puzzle,
-  'On another account': Users,
   Terminal: SquareTerminal,
+
+  // Connectors
+  'Only on this account': CircleUser,
+  'From the repository': GitBranch,
+  'Off in this project': ToggleLeft,
 
   // General
   Appearance: Palette,
@@ -115,8 +119,8 @@ const ICONS: Record<string, LucideIcon> = {
   'Notify from score': Star,
   'Maximum per day': CalendarClock,
   Agents: Bot,
-  'YouTube account': Play,
-  'Bilibili account': Play,
+  'YouTube account': CircleUser,
+  'Bilibili account': CircleUser,
   Scoring: Star,
   Sorting: ArrowUpDown,
   Translation: Languages,

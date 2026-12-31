@@ -1,0 +1,9 @@
+{
+  "id": "paypal",
+  "name": "PayPal",
+  "description": "Payments, invoices and orders",
+  "words": ["payments", "billing"],
+  "server": {"url": "https://mcp.paypal.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["paypal"], "packages": ["@paypal/mcp"]}
+}

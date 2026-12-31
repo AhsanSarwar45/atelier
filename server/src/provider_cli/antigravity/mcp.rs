@@ -47,7 +47,26 @@ impl Mcp for Antigravity {
         let path = file(site);
         let place = self.places(site.project().is_some())[0];
         let root = load_json(&path)?;
-        Ok(entries(root.get("mcpServers")).map(|(id, config)| server(id, place, &path, config)).collect())
+        let sign_ins = SignIns::of(&site.folder);
+        let noted = |(id, config): (&str, &Value)| {
+            let mut server = server(id, place, &path, config);
+            sign_ins.note(&mut server);
+            server
+        };
+        Ok(entries(root.get("mcpServers")).map(noted).collect())
+    }
+
+    fn brought(&self, site: &Site) -> Result<Vec<Server>, String> {
+        let mut servers = self.defined(&site.of_account())?;
+        servers.extend(plugins::servers(site));
+        let sign_ins = SignIns::of(&site.folder);
+        servers.iter_mut().for_each(|server| sign_ins.note(server));
+        Ok(servers)
+    }
+
+    /// It has no setting for one chat.
+    fn leave_out(&self, _: &[Server]) -> Option<Value> {
+        None
     }
 
     /// A remote server's address is `serverUrl`, and there is no `type`: what

@@ -4310,7 +4310,7 @@ export const ATELIER_COMMANDS = [
     "path": "app show",
     "args": "CONTROL [NAME=VALUE ...]",
     "summary": "Show one of the app's controls to the user in the chat",
-    "example": "atelier app show setting group=new-chat --json",
+    "example": "atelier app show setting group=new-chat",
     "effect": "read",
     "audience": "agent",
     "guide": "atelier-settings",
@@ -4332,15 +4332,315 @@ export const ATELIER_COMMANDS = [
     "recovery": "atelier app show --help"
   },
   {
+    "path": "connector list",
+    "args": "[WORDS] [--provider PROVIDER] [--account ID] [--project ID] [--json]",
+    "summary": "List the connectors and MCP servers this chat has, those that need the user first, and the services the user can connect",
+    "example": "atelier connector list calendar --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "[WORDS] [--provider PROVIDER] [--account ID] [--project ID] [--json]",
+    "outputs": {
+      "resource": "connector",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector list --help"
+  },
+  {
+    "path": "connector show",
+    "args": "NAME|ADDRESS|COMMAND",
+    "summary": "Show the user a connector or an MCP server in the chat, to connect it, sign in or turn it on",
+    "example": "atelier connector show slack",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME|ADDRESS|COMMAND",
+    "outputs": {
+      "resource": "connector",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector show --help"
+  },
+  {
+    "path": "connector add",
+    "args": "NAME (--input FILE | --data JSON)",
+    "summary": "Show the user an MCP server to connect, from its JSON configuration",
+    "example": "atelier connector add notes --data '{\"url\":\"https://notes.example/mcp\"}'",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME (--input FILE | --data JSON)",
+    "outputs": {
+      "resource": "connector",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector add --help"
+  },
+  {
+    "path": "connector login",
+    "args": "NAME",
+    "summary": "Show the user the sign-in for a connector",
+    "example": "atelier connector login slack",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME",
+    "outputs": {
+      "resource": "connector",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector login --help"
+  },
+  {
+    "path": "connector reconnect",
+    "args": "NAME",
+    "summary": "Show the user the sign-in for a connector again",
+    "example": "atelier connector reconnect slack",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME",
+    "outputs": {
+      "resource": "connector",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector reconnect --help"
+  },
+  {
+    "path": "connector enable",
+    "args": "NAME",
+    "summary": "Show the user the switch that gives this chat a connector",
+    "example": "atelier connector enable slack",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME",
+    "outputs": {
+      "resource": "connector",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector enable --help"
+  },
+  {
+    "path": "connector logout",
+    "args": "NAME",
+    "summary": "Show the user the sign-out for a connector",
+    "example": "atelier connector logout slack",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME",
+    "outputs": {
+      "resource": "connector",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector logout --help"
+  },
+  {
+    "path": "connector remove",
+    "args": "NAME",
+    "summary": "Show the user a connector to disconnect",
+    "example": "atelier connector remove slack",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME",
+    "outputs": {
+      "resource": "connector",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector remove --help"
+  },
+  {
+    "path": "connector tools",
+    "args": "NAME",
+    "summary": "List a connector's tools and which of them its access allows",
+    "example": "atelier connector tools slack --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME",
+    "outputs": {
+      "resource": "connector",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector tools --help"
+  },
+  {
+    "path": "connector configure",
+    "args": "NAME (--input FILE | --data JSON)",
+    "summary": "Rename a connector or make it read-only",
+    "example": "atelier connector configure slack --data '{\"label\":\"Acme\",\"access\":\"read\"}' --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME (--input FILE | --data JSON)",
+    "outputs": {
+      "resource": "connector",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector configure --help"
+  },
+  {
+    "path": "connector disable",
+    "args": "NAME [--all-projects | --project ID] [--provider PROVIDER] [--account ID]",
+    "summary": "Turn a connector off for this account in this project, or in all its projects",
+    "example": "atelier connector disable slack --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME [--all-projects | --project ID] [--provider PROVIDER] [--account ID]",
+    "outputs": {
+      "resource": "connector",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector disable --help"
+  },
+  {
+    "path": "connector cancel",
+    "args": "NAME",
+    "summary": "Cancel a connector's pending sign-in",
+    "example": "atelier connector cancel slack --json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME",
+    "outputs": {
+      "resource": "connector",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector cancel --help"
+  },
+  {
     "path": "mcp list",
-    "args": "[--provider PROVIDER] [--json]",
-    "summary": "List an account's MCP servers and whether each is signed in",
+    "args": "[WORDS] [--provider PROVIDER] [--account ID] [--project ID] [--json]",
+    "summary": "The same as connector list",
     "example": "atelier mcp list --json",
     "effect": "read",
     "audience": "agent",
     "guide": "atelier-connectors",
     "json": true,
-    "inputs": "[--provider PROVIDER] [--json]",
+    "inputs": "[WORDS] [--provider PROVIDER] [--account ID] [--project ID] [--json]",
     "outputs": {
       "resource": "mcp",
       "effect": "read",
@@ -4358,14 +4658,14 @@ export const ATELIER_COMMANDS = [
   },
   {
     "path": "mcp login",
-    "args": "ID [--provider PROVIDER]",
-    "summary": "Show the user the sign-in for an MCP server",
-    "example": "atelier mcp login linear --json",
+    "args": "ID [--provider PROVIDER] [--account ID]",
+    "summary": "Show the user the sign-in for a connector or an MCP server",
+    "example": "atelier mcp login linear",
     "effect": "read",
     "audience": "agent",
     "guide": "atelier-connectors",
     "json": true,
-    "inputs": "ID [--provider PROVIDER]",
+    "inputs": "ID [--provider PROVIDER] [--account ID]",
     "outputs": {
       "resource": "mcp",
       "effect": "read",
@@ -4383,14 +4683,14 @@ export const ATELIER_COMMANDS = [
   },
   {
     "path": "mcp logout",
-    "args": "ID [--provider PROVIDER]",
-    "summary": "Show the user the sign-out for an MCP server",
-    "example": "atelier mcp logout linear --json",
+    "args": "ID [--provider PROVIDER] [--account ID]",
+    "summary": "Show the user the sign-out for a connector or an MCP server",
+    "example": "atelier mcp logout linear",
     "effect": "read",
     "audience": "agent",
     "guide": "atelier-connectors",
     "json": true,
-    "inputs": "ID [--provider PROVIDER]",
+    "inputs": "ID [--provider PROVIDER] [--account ID]",
     "outputs": {
       "resource": "mcp",
       "effect": "read",
@@ -4408,14 +4708,14 @@ export const ATELIER_COMMANDS = [
   },
   {
     "path": "plugin list",
-    "args": "[--provider PROVIDER] [--json]",
+    "args": "[--provider PROVIDER] [--account ID] [--json]",
     "summary": "List an account's plugins and whether each is enabled",
     "example": "atelier plugin list --json",
     "effect": "read",
     "audience": "agent",
     "guide": "atelier-connectors",
     "json": true,
-    "inputs": "[--provider PROVIDER] [--json]",
+    "inputs": "[--provider PROVIDER] [--account ID] [--json]",
     "outputs": {
       "resource": "plugin",
       "effect": "read",
@@ -4432,15 +4732,65 @@ export const ATELIER_COMMANDS = [
     "recovery": "atelier plugin list --help"
   },
   {
+    "path": "plugin find",
+    "args": "WORDS [--provider PROVIDER] [--account ID] [--json]",
+    "summary": "Search the plugins the user can install",
+    "example": "atelier plugin find code review --json",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "WORDS [--provider PROVIDER] [--account ID] [--json]",
+    "outputs": {
+      "resource": "plugin",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier plugin find --help"
+  },
+  {
+    "path": "plugin show",
+    "args": "ID [--provider PROVIDER] [--account ID]",
+    "summary": "Show the user a plugin in the chat, to install it or turn it on",
+    "example": "atelier plugin show skilltap@market",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "ID [--provider PROVIDER] [--account ID]",
+    "outputs": {
+      "resource": "plugin",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier plugin show --help"
+  },
+  {
     "path": "plugin enable",
-    "args": "ID [--provider PROVIDER]",
+    "args": "ID [--provider PROVIDER] [--account ID]",
     "summary": "Enable a plugin",
     "example": "atelier plugin enable skilltap@market --json",
     "effect": "write",
     "audience": "agent",
     "guide": "atelier-connectors",
     "json": true,
-    "inputs": "ID [--provider PROVIDER]",
+    "inputs": "ID [--provider PROVIDER] [--account ID]",
     "outputs": {
       "resource": "plugin",
       "effect": "write",
@@ -4458,14 +4808,14 @@ export const ATELIER_COMMANDS = [
   },
   {
     "path": "plugin disable",
-    "args": "ID [--provider PROVIDER]",
+    "args": "ID [--provider PROVIDER] [--account ID]",
     "summary": "Disable a plugin",
     "example": "atelier plugin disable skilltap@market --json",
     "effect": "write",
     "audience": "agent",
     "guide": "atelier-connectors",
     "json": true,
-    "inputs": "ID [--provider PROVIDER]",
+    "inputs": "ID [--provider PROVIDER] [--account ID]",
     "outputs": {
       "resource": "plugin",
       "effect": "write",
@@ -8432,309 +8782,9 @@ export const ATELIER_COMMANDS = [
     "recovery": "atelier mention resolve --help"
   },
   {
-    "path": "connector list",
-    "args": "[--provider PROVIDER] [--account ID] [--project ID]",
-    "summary": "List connectors for an account or project",
-    "example": "atelier connector list --json",
-    "effect": "read",
-    "audience": "agent",
-    "guide": "atelier-connectors",
-    "json": true,
-    "inputs": "[--provider PROVIDER] [--account ID] [--project ID]",
-    "outputs": {
-      "resource": "connector",
-      "effect": "read",
-      "format": "json"
-    },
-    "permissions": [
-      "plugin.install"
-    ],
-    "exitCodes": {
-      "0": "success",
-      "1": "operation failed",
-      "2": "invalid arguments"
-    },
-    "recovery": "atelier connector list --help"
-  },
-  {
-    "path": "connector show",
-    "args": "ID [--provider PROVIDER] [--account ID] [--project ID]",
-    "summary": "Show a connector's configuration and status",
-    "example": "atelier connector show ID --json",
-    "effect": "read",
-    "audience": "agent",
-    "guide": "atelier-connectors",
-    "json": true,
-    "inputs": "ID [--provider PROVIDER] [--account ID] [--project ID]",
-    "outputs": {
-      "resource": "connector",
-      "effect": "read",
-      "format": "json"
-    },
-    "permissions": [
-      "plugin.install"
-    ],
-    "exitCodes": {
-      "0": "success",
-      "1": "operation failed",
-      "2": "invalid arguments"
-    },
-    "recovery": "atelier connector show --help"
-  },
-  {
-    "path": "connector add",
-    "args": "ID --source SOURCE (--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--project ID]",
-    "summary": "Add a connector from a JSON configuration",
-    "example": "atelier connector add ID --source SOURCE --input server.json --json",
-    "effect": "write",
-    "audience": "agent",
-    "guide": "atelier-connectors",
-    "json": true,
-    "inputs": "ID --source SOURCE (--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--project ID]",
-    "outputs": {
-      "resource": "connector",
-      "effect": "write",
-      "format": "json"
-    },
-    "permissions": [
-      "plugin.install"
-    ],
-    "exitCodes": {
-      "0": "success",
-      "1": "operation failed",
-      "2": "invalid arguments"
-    },
-    "recovery": "atelier connector add --help"
-  },
-  {
-    "path": "connector remove",
-    "args": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
-    "summary": "Remove a connector from the selected configuration",
-    "example": "atelier connector remove ID --source SOURCE --json",
-    "effect": "delete",
-    "audience": "agent",
-    "guide": "atelier-connectors",
-    "json": true,
-    "inputs": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
-    "outputs": {
-      "resource": "connector",
-      "effect": "delete",
-      "format": "json"
-    },
-    "permissions": [
-      "plugin.install"
-    ],
-    "exitCodes": {
-      "0": "success",
-      "1": "operation failed",
-      "2": "invalid arguments"
-    },
-    "recovery": "atelier connector remove --help"
-  },
-  {
-    "path": "connector enable",
-    "args": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
-    "summary": "Enable a configured connector",
-    "example": "atelier connector enable ID --source SOURCE --json",
-    "effect": "write",
-    "audience": "agent",
-    "guide": "atelier-connectors",
-    "json": true,
-    "inputs": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
-    "outputs": {
-      "resource": "connector",
-      "effect": "write",
-      "format": "json"
-    },
-    "permissions": [
-      "plugin.install"
-    ],
-    "exitCodes": {
-      "0": "success",
-      "1": "operation failed",
-      "2": "invalid arguments"
-    },
-    "recovery": "atelier connector enable --help"
-  },
-  {
-    "path": "connector disable",
-    "args": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
-    "summary": "Disable a configured connector",
-    "example": "atelier connector disable ID --source SOURCE --json",
-    "effect": "write",
-    "audience": "agent",
-    "guide": "atelier-connectors",
-    "json": true,
-    "inputs": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
-    "outputs": {
-      "resource": "connector",
-      "effect": "write",
-      "format": "json"
-    },
-    "permissions": [
-      "plugin.install"
-    ],
-    "exitCodes": {
-      "0": "success",
-      "1": "operation failed",
-      "2": "invalid arguments"
-    },
-    "recovery": "atelier connector disable --help"
-  },
-  {
-    "path": "connector login",
-    "args": "ID [--provider PROVIDER] [--account ID] [--project ID]",
-    "summary": "Start sign-in for a connector",
-    "example": "atelier connector login ID --json",
-    "effect": "run",
-    "audience": "agent",
-    "guide": "atelier-connectors",
-    "json": true,
-    "inputs": "ID [--provider PROVIDER] [--account ID] [--project ID]",
-    "outputs": {
-      "resource": "connector",
-      "effect": "run",
-      "format": "json"
-    },
-    "permissions": [
-      "plugin.install"
-    ],
-    "exitCodes": {
-      "0": "success",
-      "1": "operation failed",
-      "2": "invalid arguments"
-    },
-    "recovery": "atelier connector login --help"
-  },
-  {
-    "path": "connector logout",
-    "args": "ID [--provider PROVIDER] [--account ID] [--project ID]",
-    "summary": "Sign out of a connector",
-    "example": "atelier connector logout ID --json",
-    "effect": "write",
-    "audience": "agent",
-    "guide": "atelier-connectors",
-    "json": true,
-    "inputs": "ID [--provider PROVIDER] [--account ID] [--project ID]",
-    "outputs": {
-      "resource": "connector",
-      "effect": "write",
-      "format": "json"
-    },
-    "permissions": [
-      "plugin.install"
-    ],
-    "exitCodes": {
-      "0": "success",
-      "1": "operation failed",
-      "2": "invalid arguments"
-    },
-    "recovery": "atelier connector logout --help"
-  },
-  {
-    "path": "connector cancel",
-    "args": "ID [--provider PROVIDER] [--account ID] [--project ID]",
-    "summary": "Cancel a pending connector sign-in",
-    "example": "atelier connector cancel ID --json",
-    "effect": "write",
-    "audience": "agent",
-    "guide": "atelier-connectors",
-    "json": true,
-    "inputs": "ID [--provider PROVIDER] [--account ID] [--project ID]",
-    "outputs": {
-      "resource": "connector",
-      "effect": "write",
-      "format": "json"
-    },
-    "permissions": [
-      "plugin.install"
-    ],
-    "exitCodes": {
-      "0": "success",
-      "1": "operation failed",
-      "2": "invalid arguments"
-    },
-    "recovery": "atelier connector cancel --help"
-  },
-  {
-    "path": "connector reconnect",
-    "args": "ID [--provider PROVIDER] [--account ID] [--project ID]",
-    "summary": "Restart authentication for a connector",
-    "example": "atelier connector reconnect ID --json",
-    "effect": "run",
-    "audience": "agent",
-    "guide": "atelier-connectors",
-    "json": true,
-    "inputs": "ID [--provider PROVIDER] [--account ID] [--project ID]",
-    "outputs": {
-      "resource": "connector",
-      "effect": "run",
-      "format": "json"
-    },
-    "permissions": [
-      "plugin.install"
-    ],
-    "exitCodes": {
-      "0": "success",
-      "1": "operation failed",
-      "2": "invalid arguments"
-    },
-    "recovery": "atelier connector reconnect --help"
-  },
-  {
-    "path": "connector tools",
-    "args": "ID [--provider PROVIDER] [--account ID] [--project ID]",
-    "summary": "List a connector's advertised tools",
-    "example": "atelier connector tools ID --json",
-    "effect": "read",
-    "audience": "agent",
-    "guide": "atelier-connectors",
-    "json": true,
-    "inputs": "ID [--provider PROVIDER] [--account ID] [--project ID]",
-    "outputs": {
-      "resource": "connector",
-      "effect": "read",
-      "format": "json"
-    },
-    "permissions": [
-      "plugin.install"
-    ],
-    "exitCodes": {
-      "0": "success",
-      "1": "operation failed",
-      "2": "invalid arguments"
-    },
-    "recovery": "atelier connector tools --help"
-  },
-  {
-    "path": "connector configure",
-    "args": "ID --source SOURCE (--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--project ID]",
-    "summary": "Apply a connector configuration from JSON",
-    "example": "atelier connector configure ID --source SOURCE --input server.json --json",
-    "effect": "write",
-    "audience": "agent",
-    "guide": "atelier-connectors",
-    "json": true,
-    "inputs": "ID --source SOURCE (--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--project ID]",
-    "outputs": {
-      "resource": "connector",
-      "effect": "write",
-      "format": "json"
-    },
-    "permissions": [
-      "plugin.install"
-    ],
-    "exitCodes": {
-      "0": "success",
-      "1": "operation failed",
-      "2": "invalid arguments"
-    },
-    "recovery": "atelier connector configure --help"
-  },
-  {
     "path": "mcp add",
     "args": "ID --source SOURCE (--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--project ID]",
-    "summary": "Add a MCP server from a JSON configuration",
+    "summary": "Add an MCP server to an account's or a project's own configuration",
     "example": "atelier mcp add ID --source SOURCE --input server.json --json",
     "effect": "write",
     "audience": "agent",
@@ -8759,7 +8809,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "mcp remove",
     "args": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
-    "summary": "Remove a MCP server from the selected configuration",
+    "summary": "Remove an MCP server from an account's or a project's own configuration",
     "example": "atelier mcp remove ID --source SOURCE --json",
     "effect": "delete",
     "audience": "agent",
@@ -8784,7 +8834,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "mcp enable",
     "args": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
-    "summary": "Enable a configured MCP server",
+    "summary": "Enable an account's own MCP server",
     "example": "atelier mcp enable ID --source SOURCE --json",
     "effect": "write",
     "audience": "agent",
@@ -8809,7 +8859,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "mcp disable",
     "args": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
-    "summary": "Disable a configured MCP server",
+    "summary": "Disable an account's own MCP server",
     "example": "atelier mcp disable ID --source SOURCE --json",
     "effect": "write",
     "audience": "agent",
@@ -8880,56 +8930,6 @@ export const ATELIER_COMMANDS = [
       "2": "invalid arguments"
     },
     "recovery": "atelier mcp catalogue --help"
-  },
-  {
-    "path": "plugin find",
-    "args": "QUERY [--provider PROVIDER] [--account ID] [--project ID]",
-    "summary": "Search installed plugins by keyword",
-    "example": "atelier plugin find review --json",
-    "effect": "read",
-    "audience": "agent",
-    "guide": "atelier-connectors",
-    "json": true,
-    "inputs": "QUERY [--provider PROVIDER] [--account ID] [--project ID]",
-    "outputs": {
-      "resource": "plugin",
-      "effect": "read",
-      "format": "json"
-    },
-    "permissions": [
-      "plugin.install"
-    ],
-    "exitCodes": {
-      "0": "success",
-      "1": "operation failed",
-      "2": "invalid arguments"
-    },
-    "recovery": "atelier plugin find --help"
-  },
-  {
-    "path": "plugin show",
-    "args": "ID [--provider PROVIDER] [--account ID] [--project ID]",
-    "summary": "Inspect a plugin's details and status",
-    "example": "atelier plugin show ID --json",
-    "effect": "read",
-    "audience": "agent",
-    "guide": "atelier-connectors",
-    "json": true,
-    "inputs": "ID [--provider PROVIDER] [--account ID] [--project ID]",
-    "outputs": {
-      "resource": "plugin",
-      "effect": "read",
-      "format": "json"
-    },
-    "permissions": [
-      "plugin.install"
-    ],
-    "exitCodes": {
-      "0": "success",
-      "1": "operation failed",
-      "2": "invalid arguments"
-    },
-    "recovery": "atelier plugin show --help"
   },
   {
     "path": "plugin install",

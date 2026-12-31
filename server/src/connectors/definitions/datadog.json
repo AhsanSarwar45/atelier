@@ -1,0 +1,9 @@
+{
+  "id": "datadog",
+  "name": "Datadog",
+  "description": "Logs, metrics, traces and monitors",
+  "words": ["monitoring", "logs"],
+  "server": {"url": "https://mcp.datadoghq.com/v1/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["datadog"]}
+}

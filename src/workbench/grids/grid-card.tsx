@@ -8,7 +8,7 @@
  */
 import { useState, type ReactNode } from 'react';
 
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 
 import {
   AlertTriangle, Check, ChevronDown, CircleCheckBig, CircleSlash, Columns3, Grid3x3, RotateCcw, Search, type LucideIcon,
@@ -18,6 +18,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';
 import { Progress } from '@/components/ui/progress';
+import { useRouter } from '@/hooks/use-router';
 import { addressWith } from '@/lib/address';
 import { cn } from '@/lib/utils';
 import {

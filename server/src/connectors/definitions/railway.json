@@ -1,0 +1,9 @@
+{
+  "id": "railway",
+  "name": "Railway",
+  "description": "Projects, services and deployments",
+  "words": ["hosting", "deploy"],
+  "server": {"url": "https://mcp.railway.com"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["railway"], "packages": ["@railway/mcp-server"]}
+}

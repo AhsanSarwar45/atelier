@@ -55,12 +55,12 @@ export function usePanel(params: URLSearchParams, onAddress: ChangeAddress) {
   return { open, show, close, takeFocus, animate };
 }
 
-export function PanelButtons({ open, show, close }: ReturnType<typeof usePanel>) {
+export function PanelButtons({ open, show, close, className }: ReturnType<typeof usePanel> & { /** On each button. */ className?: string }) {
   return (
-    <div className="flex gap-2">
+    <div role="group" aria-label="Panels" className="flex min-w-0 gap-2">
       {PANELS.map(({ id, label, icon: Icon }) => (
         <Button key={id} variant="outline" size="sm" data-player-layout="panel" aria-expanded={open === id}
-          onClick={(event) => (open === id ? close(event.detail > 0) : show(id, event.currentTarget, event.detail > 0))} className={cn(open === id && 'bg-accent text-accent-foreground')}>
+          onClick={(event) => (open === id ? close(event.detail > 0) : show(id, event.currentTarget, event.detail > 0))} className={cn(className, open === id && 'bg-accent text-accent-foreground')}>
           <Icon aria-hidden="true" />
           {label}
         </Button>

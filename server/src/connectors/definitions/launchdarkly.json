@@ -1,0 +1,9 @@
+{
+  "id": "launchdarkly",
+  "name": "LaunchDarkly",
+  "description": "Feature flags and experiments",
+  "words": ["feature", "flags"],
+  "server": {"url": "https://mcp.launchdarkly.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["launchdarkly"], "packages": ["@launchdarkly/mcp-server"]}
+}

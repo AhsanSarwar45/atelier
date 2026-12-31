@@ -1,0 +1,9 @@
+{
+  "id": "microsoft-learn",
+  "name": "Microsoft Learn",
+  "description": "Search Microsoft's documentation",
+  "words": ["docs", "azure", "dotnet"],
+  "server": {"url": "https://learn.microsoft.com/api/mcp"},
+  "signIn": [{"kind": "none"}],
+  "own": {"names": ["microsoft-learn", "microsoft-docs"]}
+}

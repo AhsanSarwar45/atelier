@@ -8,6 +8,7 @@ import { ThemeSwitcher } from '@/components/theme-switcher';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
+import { useFieldIds } from '@/hooks/use-field-ids';
 import {
   applyFontSize,
   clampFontSize,
@@ -19,6 +20,7 @@ import {
 import { DEVICE_PREFERENCES, fontSize as savedSize } from '@/workbench/device-preferences';
 
 export function AppearanceSettings() {
+  const fieldId = useFieldIds();
   const [fontSize, setFontSize] = useState(DEFAULT_FONT_SIZE);
 
   useEffect(() => {
@@ -47,12 +49,12 @@ export function AppearanceSettings() {
         <SettingRow
           data-testid="appearance-type"
           label="Font size"
-          htmlFor="font-size"
+          htmlFor={fieldId('font-size')}
           description={`${MIN_FONT_SIZE}–${MAX_FONT_SIZE} px`}
           stack
         >
           <Slider
-            id="font-size"
+            id={fieldId('font-size')}
             min={MIN_FONT_SIZE}
             max={MAX_FONT_SIZE}
             value={fontSize}

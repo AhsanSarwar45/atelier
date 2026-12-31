@@ -15,6 +15,7 @@ interface Related extends SettingsPlace {
 }
 
 const DEFAULT_AGENTS: Related = { page: 'default-agents', label: 'Default agents' };
+const CONNECTORS: Related = { page: 'connectors', label: 'Connectors' };
 const USAGE_LIMITS: Related = { page: 'limits', label: 'Usage limits' };
 const SIFT_AI: Related = { page: 'sift', tab: 'ai', label: 'Sift AI', icon: 'Sift' };
 const WATCHERS: Related = { page: 'watchers', label: 'Watchers' };
@@ -26,7 +27,8 @@ const TASK_TYPES: Related = { page: 'task-types', tab: 'types', label: 'Task typ
 const APP: Record<string, Related[]> = {
   notifications: [ANDROID_APP, { page: 'sift', tab: 'general', find: 'Notify about high scores', label: 'Sift notifications', icon: 'Sift' }],
   'android-app': [{ page: 'notifications', label: 'Notifications' }, { page: 'access', tab: 'remote', label: 'Remote access', icon: 'Access' }],
-  accounts: [DEFAULT_AGENTS, USAGE_LIMITS],
+  accounts: [DEFAULT_AGENTS, CONNECTORS, USAGE_LIMITS],
+  connectors: [{ page: 'accounts', label: 'Accounts' }],
   'default-agents': [{ page: 'accounts', label: 'Accounts' }, SIFT_AI],
   'library/skill': [TASK_TYPES],
   'task-types/types': [SKILLS],
@@ -54,7 +56,7 @@ const APP_TO_PROJECT: Record<string, Related[]> = {
   'storage/cleanup': [{ page: 'workflows', label: 'Workflows' }],
 };
 /** The pages both settings have, besides the providers'. */
-const SHARED = ['library', 'task-types', 'watchers'];
+const SHARED = ['library', 'connectors', 'task-types', 'watchers'];
 
 const at = (table: Record<string, Related[]>, page: string, tab: string) => table[`${page}/${tab}`] ?? table[page] ?? [];
 
@@ -83,7 +85,8 @@ export function relatedLinks({
     ];
   }
   return [
-    ...(same && project ? [{ label: 'This project', icon: 'Folder', href: settingsHref('project', { page, tab }, project) }] : []),
+    // A project has one Connectors page, not a tab for each provider.
+    ...(same && project ? [{ label: 'This project', icon: 'Folder', href: settingsHref('project', provider && tab === 'connectors' ? { page: tab } : { page, tab }, project) }] : []),
     ...(provider ? [...PROVIDER, ...(provider.can.updates === true ? [PROVIDER_UPDATES] : [])] : at(APP, page, tab)).map(link('app')),
     ...(project ? at(APP_TO_PROJECT, page, tab).map(link('project')) : []),
   ];

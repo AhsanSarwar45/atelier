@@ -1,0 +1,16 @@
+{
+  "id": "pagerduty",
+  "name": "PagerDuty",
+  "description": "Incidents, on-call schedules and services",
+  "words": ["incidents", "on-call"],
+  "server": {"url": "https://mcp.pagerduty.com/mcp"},
+  "signIn": [
+    {
+      "kind": "key",
+      "label": "User API token",
+      "page": "https://support.pagerduty.com/main/docs/api-access-keys#section-generate-a-user-token-rest-api-key",
+      "prefix": "Token token="
+    }
+  ],
+  "own": {"names": ["pagerduty"]}
+}

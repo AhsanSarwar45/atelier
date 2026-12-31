@@ -4,7 +4,7 @@
 //! Like `atelier task`, every call names its chat with
 //! `ATELIER_CHAT_SESSION_ID` and talks to the running app on `ATELIER_PORT`.
 
-use crate::workbench::cli::server_url;
+use crate::workbench::cli::{server_url, unreachable};
 use serde_json::{json, Value};
 
 pub const USAGE: &str = "\
@@ -29,7 +29,7 @@ async fn send(body: Value) -> Result<Value, String> {
         .json(&body)
         .send()
         .await
-        .map_err(|error| format!("could not reach Atelier: {error}"))?;
+        .map_err(unreachable)?;
     let status = response.status();
     let value: Value = response.json().await.map_err(|error| format!("invalid response from Atelier: {error}"))?;
     if !status.is_success() {

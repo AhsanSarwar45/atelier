@@ -5,15 +5,49 @@ import type { ListedControl } from '@/workbench/controls/types';
 
 export const LISTED_CONTROLS: readonly ListedControl[] = [
   {
-    "id": "mcp.server",
-    "title": "MCP server",
-    "summary": "Sign in to an MCP server, sign out, or see whether it is signed in",
+    "id": "connector",
+    "title": "Connector",
+    "summary": "Connect a service or an MCP server, sign in to it again, sign out, or turn it on for this account and project",
     "actions": [
       {
         "id": "list",
         "label": "List",
         "actor": "agent",
-        "command": "atelier mcp list --provider PROVIDER"
+        "command": "atelier connector list"
+      },
+      {
+        "id": "login",
+        "label": "Connect or sign in",
+        "actor": "user",
+        "command": "atelier connector show NAME"
+      },
+      {
+        "id": "logout",
+        "label": "Sign out",
+        "actor": "confirm",
+        "command": "atelier mcp logout ID"
+      }
+    ],
+    "params": [
+      {
+        "name": "id"
+      }
+    ],
+    "link": "/settings?section=connectors&connector={id}",
+    "example": {
+      "id": "chrome"
+    }
+  },
+  {
+    "id": "mcp.server",
+    "title": "MCP server",
+    "summary": "Sign in to an MCP server that only one account has, sign out, or see whether it is signed in",
+    "actions": [
+      {
+        "id": "list",
+        "label": "List",
+        "actor": "agent",
+        "command": "atelier connector list --provider PROVIDER"
       },
       {
         "id": "login",
@@ -41,7 +75,7 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
         "optional": true
       }
     ],
-    "link": "/settings?section={provider}&account={account}&tab=mcp&item={id}",
+    "link": "/settings?section={provider}&account={account}&tab=connectors&item={id}",
     "example": {
       "provider": "{provider}",
       "id": "linear",
@@ -49,15 +83,75 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
     }
   },
   {
+    "id": "mcp.project-server",
+    "title": "Project MCP server",
+    "summary": "Sign in to an MCP server that one project has, sign out, or enable or disable it",
+    "actions": [
+      {
+        "id": "list",
+        "label": "List",
+        "actor": "agent",
+        "command": "atelier connector list --provider PROVIDER"
+      },
+      {
+        "id": "login",
+        "label": "Sign in",
+        "actor": "user",
+        "command": "atelier mcp login ID --provider PROVIDER"
+      },
+      {
+        "id": "logout",
+        "label": "Sign out",
+        "actor": "confirm",
+        "command": "atelier mcp logout ID --provider PROVIDER"
+      }
+    ],
+    "params": [
+      {
+        "name": "provider",
+        "can": "mcp"
+      },
+      {
+        "name": "project"
+      },
+      {
+        "name": "id"
+      },
+      {
+        "name": "account",
+        "optional": true
+      }
+    ],
+    "link": "/project?id={project}&settings=connectors&pitem={provider}/{id}+{account}",
+    "example": {
+      "provider": "{provider}",
+      "project": "PROJECT_ID",
+      "id": "linear",
+      "account": "system"
+    }
+  },
+  {
     "id": "plugin",
     "title": "Plugin",
-    "summary": "Enable or disable a plugin",
+    "summary": "Install a plugin, or enable or disable it",
     "actions": [
       {
         "id": "list",
         "label": "List",
         "actor": "agent",
         "command": "atelier plugin list --provider PROVIDER"
+      },
+      {
+        "id": "find",
+        "label": "Search",
+        "actor": "agent",
+        "command": "atelier plugin find WORDS --provider PROVIDER"
+      },
+      {
+        "id": "install",
+        "label": "Install",
+        "actor": "user",
+        "command": "atelier plugin show ID --provider PROVIDER"
       },
       {
         "id": "enable",
@@ -164,7 +258,7 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
       }
     ],
     "params": [],
-    "link": "/settings?section=general",
+    "link": "/settings?section=general&find=Theme",
     "example": {}
   },
   {
@@ -293,6 +387,22 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
     ],
     "params": [],
     "link": "/settings?section=default-agents&find=Commit%20messages",
+    "example": {}
+  },
+  {
+    "id": "section.connectors",
+    "title": "Connectors",
+    "summary": "Settings for the services and MCP servers the agents of every account can use",
+    "actions": [
+      {
+        "id": "open",
+        "label": "Open",
+        "actor": "user",
+        "command": "atelier app show section.connectors"
+      }
+    ],
+    "params": [],
+    "link": "/settings?section=connectors",
     "example": {}
   },
   {
@@ -485,7 +595,7 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
       }
     ],
     "params": [],
-    "link": "/settings?section=updates",
+    "link": "/settings?section=updates&find=Latest%20release",
     "example": {}
   },
   {
@@ -544,6 +654,28 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
       }
     ],
     "link": "/project?id={project}&settings=project&find=Chat%20names",
+    "example": {
+      "project": "PROJECT_ID"
+    }
+  },
+  {
+    "id": "project-section.connectors",
+    "title": "Project connectors",
+    "summary": "Settings for the connectors agents can use in the project",
+    "actions": [
+      {
+        "id": "open",
+        "label": "Open",
+        "actor": "user",
+        "command": "atelier app show project-section.connectors project=PROJECT_ID"
+      }
+    ],
+    "params": [
+      {
+        "name": "project"
+      }
+    ],
+    "link": "/project?id={project}&settings=connectors",
     "example": {
       "project": "PROJECT_ID"
     }

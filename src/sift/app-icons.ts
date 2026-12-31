@@ -7,8 +7,8 @@
 
 import { useEffect } from 'react';
 
-import { useRouter } from 'next/navigation';
 
+import { useRouter } from '@/hooks/use-router';
 import { useSteadyCallback } from '@/hooks/use-steady-callback';
 import { useSift } from '@/sift/enabled';
 import { hearAndroidApp, tellAndroidApp } from '@/workbench/android-app';

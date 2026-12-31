@@ -293,7 +293,6 @@ function SettingsDialog({
         <WatcherSettingsFields
           kind={kind}
           draft={draft}
-          idPrefix={`watcher-${row.id}`}
           onChange={(change) => {
             setTouched(true);
             setDraft((was) => ({ ...was, ...change }));

@@ -238,7 +238,7 @@ export function RunDialog({ open, onOpenChange, workflow, projectId, projectPath
           <RunItems items={items} picked={picked} onPick={setPicked} />
         )}
         <div className="min-w-0 border-t border-border pt-2">
-          <WorkflowAgentPicker id="run" agent={agent} onChange={setAgent} projectPath={projectPath} />
+          <WorkflowAgentPicker testId="run" agent={agent} onChange={setAgent} projectPath={projectPath} />
         </div>
         {error && <Panel tone="danger" role="alert" className="break-words text-sm text-danger">{error}</Panel>}
         <DialogFooter className="gap-2">

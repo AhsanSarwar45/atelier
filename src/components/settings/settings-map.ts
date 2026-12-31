@@ -65,6 +65,13 @@ const TASK_TABS: SettingsTabDef[] = [
   { id: 'types', label: 'Types', words: 'task types bug feature skills default items' },
 ];
 
+const CONNECTORS: SettingsPageDef = {
+  id: 'connectors',
+  label: 'Connectors',
+  group: 'Agents',
+  words: 'connector mcp servers tools integrations services slack notion github gitlab google gmail calendar drive linear jira figma sign in import',
+};
+
 /** The app's pages above the providers' own. */
 const APP_BEFORE: SettingsPageDef[] = [
   {
@@ -97,6 +104,7 @@ const APP_BEFORE: SettingsPageDef[] = [
     settings: [{ label: 'Atelier for Android', words: 'phone mobile apk download install update version' }],
   },
   { id: 'accounts', label: 'Accounts', group: 'Agents', words: 'sign in login subscription api key profile default' },
+  CONNECTORS,
   {
     id: 'default-agents',
     label: 'Default agents',
@@ -219,6 +227,7 @@ const PROJECT_BEFORE: SettingsPageDef[] = [
     ],
   },
   { id: 'library', label: 'Agent guidance', group: 'Agents', words: 'library', tabs: GUIDANCE_TABS },
+  { ...CONNECTORS, words: `${CONNECTORS.words} repository` },
 ];
 
 /** A project's pages below the providers' own. */
@@ -241,7 +250,7 @@ export interface SettingsPlace {
 
 /** Where the pages of older versions are now. */
 const APP_MOVED: Record<string, SettingsPlace> = {
-  appearance: { page: 'general' },
+  appearance: { page: 'general', find: 'Theme' },
   terminal: { page: 'general', find: 'Terminal' },
   tags: { page: 'general', find: 'Project tags' },
   search: { page: 'default-agents', find: 'Chat search' },
@@ -251,7 +260,7 @@ const APP_MOVED: Record<string, SettingsPlace> = {
   remote: { page: 'access', tab: 'remote' },
   'root-access': { page: 'access', tab: 'root' },
   dependencies: { page: 'updates', find: 'Provider CLIs' },
-  about: { page: 'updates' },
+  about: { page: 'updates', find: 'Latest release' },
 };
 
 const PROJECT_MOVED: Record<string, SettingsPlace> = {
@@ -269,7 +278,7 @@ export const GROUP_PLACE: Record<string, SettingsPlace> = {
   search: { page: 'default-agents', find: 'Chat search' },
   'commit-message': { page: 'default-agents', find: 'Commit messages' },
   memory: { page: 'storage', tab: 'memory' },
-  update: { page: 'updates' },
+  update: { page: 'updates', find: 'Latest release' },
   limits: { page: 'limits' },
 };
 
@@ -295,12 +304,32 @@ export function movedAddress(scope: keyof typeof KEYS, params: URLSearchParams):
     next.delete('guidance');
     if (next.get(page) === 'library' && !next.has(tab)) next.set(tab, guidance);
   }
+  // A provider's MCP servers: an account's are on its Connectors tab, a project's on the page for every provider.
+  if (next.get(tab) === 'mcp') {
+    if (scope === 'app') next.set('tab', 'connectors');
+    else {
+      put({ page: 'connectors' });
+      next.delete(tab);
+      next.delete('pitem');
+    }
+  }
   if (scope === 'app') {
     const group = GROUP_PLACE[params.get('group') ?? ''];
     if (group && !params.has(page)) put(group);
     next.delete('group');
   }
   return next.toString() === params.toString() ? null : next;
+}
+
+/** `here` with some of its parts changed; an empty one is dropped, and so is the setting it was opened at. */
+export function changedAddress(here: URLSearchParams, changes: Record<string, string | null | undefined>): URLSearchParams {
+  const next = new URLSearchParams(here);
+  next.delete('find');
+  for (const [key, value] of Object.entries(changes)) {
+    if (value) next.set(key, value);
+    else next.delete(key);
+  }
+  return next;
 }
 
 /** The address of a place. `project` is the open project, which the app's settings link back to. */

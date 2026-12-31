@@ -1,0 +1,9 @@
+{
+  "id": "planetscale",
+  "name": "PlanetScale",
+  "description": "Databases, branches and queries",
+  "words": ["database", "mysql", "postgres", "sql"],
+  "server": {"url": "https://mcp.pscale.dev/mcp/planetscale"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["planetscale"]}
+}

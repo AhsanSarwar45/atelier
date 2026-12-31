@@ -1,0 +1,9 @@
+{
+  "id": "contentful",
+  "name": "Contentful",
+  "description": "Entries, assets and content types",
+  "words": ["cms", "content"],
+  "server": {"url": "https://mcp.contentful.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["contentful"], "packages": ["@contentful/mcp-server"]}
+}

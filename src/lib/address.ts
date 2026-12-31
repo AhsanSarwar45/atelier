@@ -14,6 +14,7 @@
  *   …&newchat=task                             open the New chat dialog; the chat it starts gets `@task `
  *   …&settings=<page>&ptab=<tab>               a page of the project's settings, over the top, and its tab
  *   …&pitem=<item>                             one plugin, server, workflow, watcher or topic on that page
+ *   …&connector=<id>                           the connector whose sheet is open on the Connectors page
  *   …&find=<name>                              the setting on that page to scroll to
  *
  * Design: docs/designs/app-shell.md §1.7.
@@ -63,6 +64,8 @@ export interface Where {
   ptab: string | null;
   /** The item, such as a plugin or a workflow, open on that page. */
   pitem: string | null;
+  /** The connector whose sheet is open on the Connectors page. */
+  connector: string | null;
   /** The name of the setting to scroll to on that page. */
   find: string | null;
 }
@@ -128,6 +131,7 @@ export function whereFrom(params: URLSearchParams): Where {
     settings: params.get('settings'),
     ptab: params.get('ptab'),
     pitem: params.get('pitem'),
+    connector: params.get('connector'),
     find: params.get('find'),
   };
 }
@@ -171,6 +175,12 @@ export function somewhereBehind(): boolean {
   const nav = (window as { navigation?: { currentEntry?: { index: number } } }).navigation;
   if (nav?.currentEntry) return nav.currentEntry.index > 0;
   return window.history.length > 1;
+}
+
+/** The address `steps` entries behind this one. Null where the browser does not tell. */
+export function addressBehind(steps: number): string | null {
+  const nav = (window as { navigation?: { currentEntry?: { index: number }; entries(): { url: string | null }[] } }).navigation;
+  return nav?.currentEntry ? nav.entries()[nav.currentEntry.index - steps]?.url ?? null : null;
 }
 
 /**

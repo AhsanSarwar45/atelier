@@ -14,6 +14,7 @@ vi.mock('@/lib/api', () => ({
   projects: {
     settings: vi.fn().mockResolvedValue({ manifest: mocks.manifest, instructions: 'Start command: npm run dev', path: '/data/project.toml' }),
     updateSettings: mocks.updateSettings,
+    chatNamePreview: vi.fn().mockResolvedValue({ name: '' }),
     moveSettings: vi.fn(),
   },
 }));
@@ -25,7 +26,7 @@ vi.mock('next/navigation', () => ({
 
 describe('project settings', () => {
   it('shows and saves the policy values that drive the project', async () => {
-    const shared = { projectId: 'p1', projectName: 'Keystone', projectPath: '/dev/keystone', tab: null, onOpen: vi.fn(), onTab: vi.fn(), onHit: vi.fn(), backHref: '/', onUpdated: vi.fn() };
+    const shared = { projectId: 'p1', projectName: 'Keystone', projectPath: '/dev/keystone', tab: null, connector: null, onConnector: vi.fn(), onOpen: vi.fn(), onTab: vi.fn(), onHit: vi.fn(), backHref: '/', onUpdated: vi.fn(), onGone: vi.fn() };
     const { rerender } = render(<ProjectSettingsScreen {...shared} section="project" />);
 
     expect(await screen.findByDisplayValue('A workbench')).toBeVisible();
@@ -46,7 +47,7 @@ describe('project settings', () => {
   /// editing them has to reach the save the same way a manifest field does
   /// (bw-a9ln.5).
   it('saves an edit made to the instructions', async () => {
-    const shared = { projectId: 'p1', projectName: 'Keystone', projectPath: '/dev/keystone', tab: null, onOpen: vi.fn(), onTab: vi.fn(), onHit: vi.fn(), backHref: '/', onUpdated: vi.fn() };
+    const shared = { projectId: 'p1', projectName: 'Keystone', projectPath: '/dev/keystone', tab: null, connector: null, onConnector: vi.fn(), onOpen: vi.fn(), onTab: vi.fn(), onHit: vi.fn(), backHref: '/', onUpdated: vi.fn(), onGone: vi.fn() };
     render(<ProjectSettingsScreen {...shared} section="library" />);
 
     const editor = await screen.findByDisplayValue('Start command: npm run dev');

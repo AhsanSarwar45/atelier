@@ -31,7 +31,7 @@ export function useMcpSignIn(onSignedIn: (listed: McpServerList, name: string) =
   const [signing, setSigning] = useState<Signing | null>(null);
   const opener = useRef<Element | null>(null);
 
-  const start = async (where: Where, server: McpServer): Promise<McpSignInStarted> => {
+  const start = async (where: Where, server: Pick<McpServer, 'id' | 'name'>): Promise<McpSignInStarted> => {
     opener.current = document.activeElement;
     const started = await sendCommand<McpSignInStarted>({ type: 'mcp.login', ...where, id: server.id });
     if (started.asksForCode && started.url) setSigning({ where, id: server.id, name: server.name, url: started.url });

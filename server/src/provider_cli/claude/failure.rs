@@ -11,9 +11,20 @@ const RESETS: &[&str] = &["resets"];
 /// authenticate: OAuth session expired and could not be refreshed".
 const SIGNED_OUT: &[&str] = &["failed to authenticate", "re-authenticate", "oauth session expired", "oauth token has expired"];
 
+/// How Claude begins the sentence that its account has nothing left.
+const USED_UP: &[&str] = &["you've hit your", "you're out of extra usage", "you're out of usage credits", "your org is out of usage", "credit balance is too low"];
+
 pub fn read(text: &str) -> Option<Failure> {
+    // The plan's extra usage comes back at the reset; an organization's does not.
+    let words = text.to_lowercase().replace('\u{2019}', "'");
+    for (said, kind) in [("out of extra usage", Kind::Limit), ("your org is out of usage", Kind::Balance)] {
+        if words.contains(said) {
+            let resets = in_words(&format!("usage limit: {text}"), RESETS).and_then(|limit| limit.resets);
+            return Some(Failure { resets, ..Failure::new(kind, flat(text)).blocking() });
+        }
+    }
     match in_words(text, RESETS) {
-        Some(limit) if limit.kind == Kind::Limit => Some(limit),
+        Some(used_up) if used_up.is_used_up() => Some(used_up),
         _ if has_any(&text.to_lowercase(), SIGNED_OUT) => Some(Failure::new(Kind::SignIn, flat(text)).blocking()),
         read => read,
     }
@@ -21,7 +32,7 @@ pub fn read(text: &str) -> Option<Failure> {
 
 /// An answer that is only Claude's sentence about a limit.
 pub fn refused(answer: &str) -> Option<Failure> {
-    read(&opens_with(answer, "you've hit your")?).filter(|failure| failure.kind == Kind::Limit)
+    read(&opens_with(answer, USED_UP)?).filter(Failure::is_used_up)
 }
 
 #[cfg(test)]
@@ -41,6 +52,20 @@ mod tests {
         assert!(refused("You\u{2019}ve hit your weekly limit · resets 1pm (Asia/Karachi)").is_some());
         assert!(refused("Done. Note that you've hit your session limit earlier today.").is_none());
         assert!(refused("You've hit your stride on this refactor.").is_none());
+    }
+
+    /// The sentences of Claude Code 2.1.358.
+    #[test]
+    fn extra_usage_and_credits_that_are_spent_stop_the_account() {
+        for (said, kind, resets) in [
+            ("You're out of extra usage · resets 3pm (Asia/Karachi)", "usage_limit", Some("resets 3pm (Asia/Karachi)")),
+            ("You're out of usage credits. Run /usage-credits to keep using Claude.", "insufficient_balance", None),
+            ("Your org is out of usage · contact your admin", "insufficient_balance", None),
+            ("Credit balance is too low", "insufficient_balance", None),
+        ] {
+            let signal = refused(said).unwrap_or_else(|| panic!("{said}")).signal();
+            assert_eq!((signal["kind"].as_str(), signal["resets"].as_str(), signal["severity"].as_str()), (Some(kind), resets, Some("blocking")), "{said}");
+        }
     }
 
     /// Claude names the window in the sentence, and the names change: it said

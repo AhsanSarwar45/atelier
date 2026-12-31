@@ -197,7 +197,7 @@ async fn login_once(
         })
         .map_err(|error| format!("{command_name} could not open a terminal: {error}"))?;
     let mut run = Run::of(cli, program);
-    run.args(verb.iter().copied().chain([id])).env("NO_COLOR", "1").env("TERM", "xterm-256color");
+    run.args(sign_in.approving(site, id)).args(verb.iter().copied().chain([id])).env("NO_COLOR", "1").env("TERM", "xterm-256color");
     let mut command = run.on(&site.account).await?.in_a_terminal(crate::launch::Purpose::Agent);
     command.cwd(site.run_in());
     let mut child = pair

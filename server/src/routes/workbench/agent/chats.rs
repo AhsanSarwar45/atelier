@@ -938,25 +938,23 @@ async fn context(state: &WorkbenchState, c: &Session) -> Answer {
     Ok(result)
 }
 async fn doctor(state: &WorkbenchState, r: &Request, c: &Session) -> Answer {
-    for key in ["connector", "plugin"] {
-        if let Some(item) = r.flag(&format!("--{key}")) {
-            let cmd = if key == "plugin" { "find" } else { "list" };
-            let detail = super::other(
-                state,
-                &Request {
-                    path: format!("{key} list"),
-                    ..r.clone()
-                },
-                c,
-            )
-            .await?;
-            if !detail.to_string().contains(item) {
-                return Ok(
-                    json!({"code":format!("{key}_missing"),"nextCommand":format!("atelier {key} {cmd} {item}")}),
-                );
-            }
-            return Ok(detail);
+    if let Some(item) = r.flag("--connector") {
+        let is_it = |one: &Value| ["id", "name", "title"].iter().any(|of| one[of].as_str().is_some_and(|text| text.eq_ignore_ascii_case(item)));
+        let found: Vec<Value> = super::connectors(state, json!({"sessionId":c.id})).await.into_iter().filter(is_it).collect();
+        let next = json!(format!("atelier connector show {item}"));
+        return Ok(match found.first() {
+            None => json!({"code":"connector_missing","nextCommand":format!("atelier connector list {item}")}),
+            Some(one) if one["here"] != true => json!({"code":"connector_not_in_chat","connectors":found,"nextCommand":next}),
+            Some(one) if one["state"] != "connected" => json!({"code":"connector_not_ready","connectors":found,"nextCommand":next}),
+            Some(_) => json!(found),
+        });
+    }
+    if let Some(item) = r.flag("--plugin") {
+        let detail = super::other(state, &Request { path: "plugin list".into(), ..r.clone() }, c).await?;
+        if !detail.to_string().contains(item) {
+            return Ok(json!({"code":"plugin_missing","nextCommand":format!("atelier plugin find {item}")}));
         }
+        return Ok(detail);
     }
     if let Some(provider) = r.flag("--provider") {
         let lookup = |path: &str| Request {

@@ -24,20 +24,27 @@ the adapter's words.
 | Usage limits and stop levels | yes | yes | yes | a balance paid in advance, no limits | no limits |
 | What the usage was spent on | yes | no | yes | no | no limits |
 | Settings pages | yes | yes | yes | no | no |
-| MCP servers and plugins | yes | yes | yes | MCP servers only | no |
+| Connectors | yes | yes | yes | yes | yes |
+| MCP servers and plugins of its own | yes | yes | yes | MCP servers only | no |
 | Adding a marketplace | yes | yes | if Google allows it for the account | no | no |
 | Instruction files, skills, hooks | yes | yes | yes | instruction files and skills | no |
 | Continue a chat begun in a terminal | yes | yes | yes | no | no |
 | Send a message during a turn | yes | yes | yes | yes | no |
 | Stop one subagent | yes | yes | yes | yes | no |
 | What fills the context window | yes | no | yes | yes | no |
-| Sign in to an MCP server | yes | yes | yes | no | no |
+| Sign in to an MCP server of its own | yes | yes | yes | no | no |
+| Leave out one of its own MCP servers in Atelier's chats only | yes | yes | no | yes | no |
 | Commit messages, AI search, workers | yes | yes | yes | yes | chats only |
 | Update from Settings → Updates | yes | yes | yes | updated with Atelier | updated with Atelier |
 
 `POST /api/workbench/command` with `{"type": "providers.list"}` returns these
 answers for the version you run. Each value in `can` is `true` or the reason
 why not.
+
+Connectors are the services and MCP servers that Atelier signs in to itself and
+gives to the chats of every provider: Settings → Connectors. The "MCP servers of
+its own" of a provider are those in its settings files and those that come with a
+plugin or with its account. See [the connectors design](designs/connectors.md).
 
 ## Claude (`claude`)
 
@@ -52,7 +59,8 @@ why not.
   for** in Settings, or for ten years if none is set. A project's settings file
   cannot shorten that.
 - **Repository code:** Claude Code runs the hooks and MCP servers of a
-  repository without asking when it is started over ACP.
+  repository without asking when it is started over ACP. The Connectors page of
+  the project lists those servers and turns them off.
 
 ## ChatGPT (`codex`)
 
@@ -62,6 +70,11 @@ why not.
 - **Program:** `codex`, or the file in `CODEX_PATH`.
 - **Repository code:** Codex CLI asks before it runs a repository's hooks. It
   starts a repository's MCP servers without asking when it is started over ACP.
+  The Connectors page of the project lists those servers and turns them off.
+- **Plugin suggestions:** Codex CLI has a plugin of its own that offers plugins
+  and connectors for installation. Atelier turns it off in its chats, because
+  nothing of what it offers is shown there. The agent offers them with
+  `atelier plugin show` and `atelier connector show` instead.
 - **Not available:** what the usage was spent on, and what fills the context
   window. Codex CLI does not report them.
 
@@ -101,9 +114,11 @@ your Google AI plan.
   an MCP server and the marketplaces you add. Atelier starts one of its own for
   the question, in a temporary folder, and ends it afterwards. A server that you
   run yourself is left alone.
-- **MCP servers:** you sign in the same way as to an account: open the page and
-  paste the code. `agy` keeps the sign-in by the address of the server, so it
-  works in every project of the account.
+- **MCP servers of its own:** you sign in the same way as to an account: open the
+  page and paste the code. `agy` keeps the sign-in by the address of the server, so it
+  works in every project of the account. `agy` has no setting for one chat, so a
+  server of its own stays on beside a connector for the same service, and the
+  account's Connectors tab says so.
 - **Repository code:** Antigravity CLI runs a repository's hooks and MCP servers
   without asking. Atelier asks you once for each repository before the first
   chat in it starts, and lists the files and commands. Worktrees of a repository
@@ -178,10 +193,10 @@ DeepSeek account.
   stop it.
 - **Stopping:** one workflow run, one subagent or one command left running can be
   stopped by itself. Stop and closing the chat end them all.
-- **MCP servers:** you add them for an account, by address or by command, in
-  Settings → DeepSeek. They are for chats in Atelier only. DeepSeek
-  Harness cannot sign in to a server, so add the server with a token in its
-  headers. Subagents can use the servers of their chat. A chat waits up to 10
+- **MCP servers:** add them as connectors. DeepSeek Harness cannot sign in to a
+  server, and a connector is signed in by Atelier. Servers that an earlier
+  version of Atelier added to the account still work, and Settings → Connectors →
+  Import moves them. Subagents can use the servers of their chat. A chat waits up to 10
   seconds for its servers, then names the ones that are not connected yet. Their
   tools are added when they connect.
 - **Environment variables:** DeepSeek Harness hides variables with `KEY`, `TOKEN`,
@@ -206,8 +221,9 @@ DeepSeek account.
   address in Settings → Local models.
 - **Program:** none to install. Atelier includes [Goose](https://block.github.io/goose/)
   and updates it.
-- **Not available:** accounts, usage limits, settings files, MCP servers of its
-  own, plugins, and chats begun outside Atelier.
+- **MCP servers:** connectors only.
+- **Not available:** accounts, usage limits, settings files, plugins, and chats
+  begun outside Atelier.
 
 ## Adding a provider
 
@@ -263,7 +279,8 @@ What the methods answer:
 | `usage` | What are its usage windows, and how full is each? |
 | `defaults` | Which model, effort and mode does a new chat get? |
 | `settings` | Which settings files does it read, in which order, and what is on their pages? |
-| `mcp` | How are its MCP servers listed, added, removed and signed in to? |
+| `connectors` | How is its agent told of the servers Atelier serves: in the ACP request, or in its `_meta`? |
+| `mcp` | How are its own MCP servers listed, added, removed and signed in to? Which of them does an account bring to a chat, and how is one left out of a chat? |
 | `plugins` | How are its plugins listed, installed and removed? |
 | `agent_files` | Where does it read instructions, skills, commands and hooks? |
 | `project_code` | Which commands of a repository does its agent run without asking? Atelier asks about them first. |

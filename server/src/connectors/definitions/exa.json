@@ -1,0 +1,18 @@
+{
+  "id": "exa",
+  "name": "Exa",
+  "description": "Search the web and code",
+  "words": ["web", "search"],
+  "server": {"url": "https://mcp.exa.ai/mcp"},
+  "signIn": [
+    {"kind": "none"},
+    {
+      "kind": "key",
+      "label": "API key",
+      "page": "https://dashboard.exa.ai/api-keys",
+      "header": "x-api-key",
+      "prefix": ""
+    }
+  ],
+  "own": {"names": ["exa"], "packages": ["exa-mcp-server"]}
+}
