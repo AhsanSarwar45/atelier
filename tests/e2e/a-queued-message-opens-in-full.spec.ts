@@ -105,7 +105,7 @@ for (const screen of [
       const press = (at: ReturnType<Page['locator']>) => (screen.phone ? at.tap() : at.click());
       const rows = page.getByTestId('queued-message');
       const dialog = page.getByRole('dialog', { name: 'Queued message' });
-      const settled = () => dialog.evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished)));
+      const settled = () => expect.poll(() => dialog.evaluate((node) => node.getAnimations().length)).toBe(0);
       if (BEFORE) {
         await shot('before');
         await command(request, { type: 'session.stop', sessionId: id });
