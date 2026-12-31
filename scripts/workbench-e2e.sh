@@ -32,6 +32,8 @@ export ATELIER_PRESENTATION_MEDIA_DIR="$RUN/presentation-media"
 # Ordinary CLI calls do not carry this marker, even when aimed at this port.
 export ATELIER_PRESENTATION_EPHEMERAL=1
 export BEADS_E2E_URL="http://$BEADS_WEB_HOST:$BEADS_WEB_PORT"
+# The stand-in service that connectors.spec.ts signs in to.
+export ATELIER_CONNECTOR_DEFINITIONS="$ROOT/tests/e2e/fixtures/connectors/definitions"
 # The links test builds its own reporting tree; the real one is never written to.
 export REPORTS_DIR="${REPORTS_DIR:-$ROOT/tests/.workbench-run-links/reporting}"
 

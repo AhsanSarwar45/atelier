@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 /**
- * Three faults on the Plugins and MCP pages.
+ * Three faults on the Plugins and Connectors tabs.
  *
  * 1. The Codex Plugins tab gave up after 10 s: `codex plugin list` downloads
  *    a stale remote catalogue first, which takes minutes. The page now lists
@@ -95,7 +95,7 @@ test('a Codex project has a Plugins tab with the account plugins, fixed', async 
 
 test('a plugin server Claude does not run is marked as a duplicate', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto('/settings?section=claude&tab=mcp');
+  await page.goto('/settings?section=claude&tab=connectors');
   await expect(page.getByTestId('mcp-server-plugin:engineering:slack')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('mcp-duplicate-plugin:engineering:slack')).toHaveText('Duplicate');
   await expect(page.getByTestId('mcp-duplicate-plugin:design:slack')).toHaveCount(0);

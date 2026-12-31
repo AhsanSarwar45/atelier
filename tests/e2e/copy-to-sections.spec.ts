@@ -7,9 +7,9 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
  * Copy to… copies the sections that were ticked, and only those (bw-6ecp.5).
  *
  * It used to copy whichever settings page happened to be open, with no list of
- * what would move and no way to move the two things most worth moving — the
- * account's MCP servers and its plugins. Now the sheet lists every section with
- * a checkbox, and an unticked section is not touched in the target.
+ * what would move and no way to move the account's plugins. Now the sheet lists
+ * every section with a checkbox, and an unticked section is not touched in the
+ * target. Connectors are not a section: one is already on any number of accounts.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/copy-to-sections.spec.ts
  */
@@ -31,7 +31,7 @@ const command = async (request: APIRequestContext, data: Record<string, unknown>
 const account = (provider: string, id: string) => join(process.env.ATELIER_DATA_DIR!, 'profiles', provider, id);
 const text = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
 
-test('a Claude account gives another its defaults and its servers, and leaves the rest alone', async ({ page, request }) => {
+test('a Claude account gives another its defaults, and leaves the rest alone', async ({ page, request }) => {
   // A name no other case uses: every case runs against one instance, and the
   // server refuses a second account of the same provider and name (bw-6ecp.18).
   const { profile } = (await command(request, { type: 'profile.create', provider: 'claude', name: 'Target' })) as { profile: { id: string } };
@@ -47,33 +47,25 @@ test('a Claude account gives another its defaults and its servers, and leaves th
     patch: { 'permissions.defaultMode': 'plan' },
   });
 
-  // Something to copy: a default, and a server.
+  // Something to copy.
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/settings?section=claude&account=system');
   await page.locator('#setting-claude-effortLevel').click();
   await page.getByRole('option', { name: /^Medium/ }).click();
   await expect(page.locator('#setting-claude-effortLevel')).toContainText('Medium');
 
-  await page.goto('/settings?section=claude&tab=mcp&account=system');
-  await page.getByTestId('mcp-add').click();
-  await page.getByTestId('mcp-add-id').fill('copyProbe');
-  await page.getByTestId('mcp-add-command').fill('npx -y @modelcontextprotocol/server-memory');
-  await page.getByTestId('mcp-add-submit').click();
-  await expect(page.getByTestId('mcp-server-copyProbe')).toBeVisible();
-
   // Every section is on the sheet, each with a box of its own.
-  await page.goto('/settings?section=claude&account=system');
   await page.getByTestId('copy-to-accounts-claude').click();
   const sheet = page.getByTestId('copy-to-accounts-dialog');
   await expect(sheet).toBeVisible();
-  for (const section of ['defaults', 'permissions', 'mcp', 'plugins']) {
+  for (const section of ['defaults', 'permissions', 'plugins']) {
     await expect(page.getByTestId(`copy-section-${section}`)).toBeVisible();
   }
+  await expect(page.getByTestId('copy-to-sections')).not.toContainText('Connectors');
   // The page being looked at starts ticked; the others do not.
   await expect(page.getByTestId('copy-section-defaults')).toBeChecked();
   await expect(page.getByTestId('copy-section-permissions')).not.toBeChecked();
 
-  await page.getByTestId('copy-section-mcp').click();
   await page.getByTestId(`copy-to-${id}`).click();
   await page.screenshot({ path: join(results, 'claude-sections.png') });
   await page.getByTestId('copy-to-accounts-confirm').click();
@@ -88,37 +80,24 @@ test('a Claude account gives another its defaults and its servers, and leaves th
   };
   // The ticked page arrived…
   await expect.poll(() => settings().effortLevel).toBe('medium');
-  // …the unticked one was not touched, neither copied nor cleared…
+  // …and the unticked one was not touched, neither copied nor cleared.
   expect((settings().permissions as Record<string, unknown>).defaultMode).toBe('plan');
-  // …and the server is in the file the CLI reads for that account.
-  await expect
-    .poll(() => Object.keys((JSON.parse(text(join(account('claude', id), '.claude.json')) || '{}').mcpServers ?? {}) as object))
-    .toContain('copyProbe');
-
-  // The target now lists it as its own.
-  await page.goto(`/settings?section=claude&tab=mcp&account=${id}`);
-  await expect(page.getByTestId('mcp-server-copyProbe')).toBeVisible();
-  await page.screenshot({ path: join(results, 'claude-target-servers.png') });
 });
 
 test('a Codex account is offered the same sheet, plugins included', async ({ page, request }) => {
   const { profile } = (await command(request, { type: 'profile.create', provider: 'codex', name: 'Target' })) as { profile: { id: string } };
   const id = profile.id;
 
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto('/settings?section=codex&tab=mcp&account=system');
-  await page.getByTestId('mcp-add').click();
-  await page.getByTestId('mcp-add-id').fill('codexProbe');
-  await page.getByTestId('mcp-add-command').fill('npx -y @modelcontextprotocol/server-memory');
-  await page.getByTestId('mcp-add-submit').click();
-  await expect(page.getByTestId('mcp-server-codexProbe')).toBeVisible();
+  // Something to copy.
+  await command(request, { type: 'provider-settings.write', provider: 'codex', scope: 'account', profileId: 'system', layer: 'user', patch: { sandbox_mode: 'read-only' } });
 
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/settings?section=codex&tab=permissions&account=system');
   await page.getByTestId('copy-to-accounts-codex').click();
-  await expect(page.getByTestId('copy-section-mcp')).toBeVisible();
-  // A Codex account has plugins too (bw-anxb.3), so they are offered as well.
+  // A Codex account has plugins too (bw-anxb.3), so they are offered.
   await expect(page.getByTestId('copy-section-plugins')).toBeVisible();
-  // The sheet was opened from the MCP tab, so that is the section already ticked.
-  await expect(page.getByTestId('copy-section-mcp')).toBeChecked();
+  // The section already ticked is the tab the sheet was opened from.
+  await expect(page.getByTestId('copy-section-permissions')).toBeChecked();
   await expect(page.getByTestId('copy-section-defaults')).not.toBeChecked();
 
   await page.getByTestId(`copy-to-${id}`).click();
@@ -126,5 +105,5 @@ test('a Codex account is offered the same sheet, plugins included', async ({ pag
   await page.getByTestId('copy-to-accounts-confirm').click();
   await expect(page.getByTestId('copy-to-accounts-dialog')).toHaveCount(0);
 
-  await expect.poll(() => text(join(account('codex', id), 'config.toml'))).toContain('codexProbe');
+  await expect.poll(() => text(join(account('codex', id), 'config.toml'))).toContain('sandbox_mode = "read-only"');
 });

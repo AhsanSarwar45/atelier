@@ -14,6 +14,8 @@ import { join, resolve, sep } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
+import { addOwnServer } from './fixture-own-server';
+
 const SERVER = process.env.ATELIER_DEEPSEEK_SERVER ?? '';
 const HOME = resolve(process.env.DSH_HOME ?? '');
 const FIRST = 'sk-first-0123456789abcdef';
@@ -433,7 +435,7 @@ test('accounts and settings show it as they show the others', async ({ page, con
   await shoot(page, 'settings-default-agents-phone');
 });
 
-test('its settings page has its defaults, the commands it always allows and its MCP servers', async ({ page }) => {
+test('its settings page has its defaults, the commands it always allows and its MCP servers', async ({ page, request }) => {
   computerHas(FIRST);
   const file = join(HOME, 'atelier/settings.json');
   const saved = () => (existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>) : {});
@@ -454,11 +456,8 @@ test('its settings page has its defaults, the commands it always allows and its 
   await expect.poll(saved).toMatchObject({ allow: { 'workspace-write': ['/work: cargo test'] } });
   await shoot(page, 'settings-page-permissions');
 
-  await section.getByRole('tab', { name: 'MCP servers' }).click();
-  await section.getByTestId('mcp-add').click();
-  await page.getByTestId('mcp-add-id').fill('notes');
-  await page.getByTestId('mcp-add-command').fill('python3 notes.py');
-  await page.getByTestId('mcp-add-submit').click();
+  await addOwnServer(request, { provider: 'deepseek', id: 'notes', config: { command: 'python3', args: ['notes.py'] } });
+  await section.getByRole('tab', { name: 'Connectors' }).click();
   await expect(section.getByTestId('mcp-server-notes')).toBeVisible();
   await shoot(page, 'settings-page-servers');
   await page.setViewportSize(PHONE);

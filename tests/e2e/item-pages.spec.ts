@@ -3,6 +3,8 @@ import { join, resolve } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { addOwnServer } from './fixture-own-server';
+
 /**
  * Every plugin and MCP server row opens a page of its own (bw-moh1k).
  *
@@ -89,14 +91,14 @@ test('a catalogue plugin opens its page, is installed from it, and the installed
   await expect(page).not.toHaveURL(/item=/);
   await expect(page.getByTestId(`plugin-enabled-${TIDY}`)).not.toBeChecked();
 
-  // Off, its servers are not linked; back on, a server it adds opens that server's page on the MCP tab.
+  // Off, its servers are not linked; back on, a server it adds opens that server's page on the Connectors tab.
   await page.getByTestId(`plugin-open-${TIDY}`).click();
-  const servers = page.getByTestId('plugin-page-includes-mcp-servers');
+  const servers = page.getByTestId('plugin-page-includes-connectors');
   await expect(servers.getByRole('button', { name: 'tidy-index' })).toHaveCount(0);
   await on.click();
   await expect(on).toBeChecked({ timeout: 30_000 });
   await servers.getByRole('button', { name: 'tidy-index' }).click();
-  await expect(page).toHaveURL(/tab=mcp/);
+  await expect(page).toHaveURL(/tab=connectors/);
   await expect(page.getByTestId('mcp-dialog').getByTestId('mcp-page-title')).toHaveText('tidy-index', { timeout: 30_000 });
   await expect(page.getByTestId('mcp-page-details')).toContainText('tidy-notes plugin');
   await page.goto('/settings?section=claude&tab=plugins&account=system');
@@ -151,30 +153,14 @@ test('a README with HTML is drawn as GitHub draws it, on a desktop and on a phon
   await page.getByTestId('extension-remove-atelier-fixture').click();
 });
 
-test('a catalogue server and an added server each open a page that says how they run', async ({ page }) => {
+test("an account's own server opens a page that says how it runs", async ({ page, request }) => {
+  await addOwnServer(request, { provider: 'codex', id: 'page-probe', config: { command: 'node', args: ['probe.js', '--quiet'] } });
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto('/settings?section=codex&tab=mcp&account=system');
+  await page.goto('/settings?section=codex&tab=connectors&account=system');
 
-  await page.getByTestId('mcp-browse').click();
-  await page.getByTestId('catalogue-shelf-monitoring').click();
-  await page.getByTestId('catalogue-open-inspektor-gadget').click();
-  const mcpPage = page.getByTestId('mcp-page');
-  await expect(mcpPage).toBeVisible();
-  await expect(page.getByTestId('mcp-page-title')).toHaveText('Inspektor Gadget');
-  await expect(mcpPage).toContainText('Needs Docker');
-  await expect(page.getByTestId('mcp-page-details')).toContainText('Runs');
-  await settled(page, 'mcp-catalogue');
-  await page.screenshot({ path: join(results, 'catalogue-server.png') });
-  await page.getByTestId('item-back').click();
-  await expect(page.getByTestId('catalogue-entry-inspektor-gadget')).toBeVisible();
-  await page.keyboard.press('Escape');
-
-  // A server added manually opens a page with its command and a Remove.
-  await page.getByTestId('mcp-add').click();
-  await page.getByTestId('mcp-add-id').fill('page-probe');
-  await page.getByTestId('mcp-add-command').fill('node probe.js --quiet');
-  await page.getByTestId('mcp-add-submit').click();
+  // Its row opens a page over the list, named in the address, with its command and a Remove.
   await page.getByTestId('mcp-open-page-probe').click();
+  const mcpPage = page.getByTestId('mcp-page');
   await expect(page.getByTestId('mcp-dialog').getByTestId('mcp-page')).toBeVisible();
   await expect(page.getByTestId('mcp-server-page-probe')).toBeAttached();
   await expect(page).toHaveURL(/item=page-probe/);
@@ -202,14 +188,14 @@ test('Codex gets the same pages, and a server that comes with a Codex plugin is 
   await page.getByTestId('plugin-catalogue-search').fill('tidy');
   await page.getByTestId(`plugin-catalogue-open-${TIDY}`).click();
   await expect(page.getByTestId('plugin-page-readme')).toContainText('Sorts your notes by date', { timeout: 30_000 });
-  await expect(page.getByTestId('plugin-page-includes-mcp-servers')).toContainText('tidy-index');
+  await expect(page.getByTestId('plugin-page-includes-connectors')).toContainText('tidy-index');
   await settled(page, 'plugin-catalogue');
   await page.screenshot({ path: join(results, 'codex-catalogue-page.png') });
   await page.getByTestId(`plugin-page-install-${TIDY}`).click();
   await expect(page.getByTestId('plugin-catalogue')).toHaveCount(0, { timeout: 60_000 });
 
-  // The installed plugin's server is on the MCP tab, under its own name.
-  await page.getByTestId('provider-tabs-codex').getByTestId('provider-tab-mcp').click();
+  // The installed plugin's server is on the Connectors tab, under its own name.
+  await page.getByTestId('provider-tabs-codex').getByTestId('provider-tab-connectors').click();
   const row = page.getByTestId('mcp-server-tidy-index');
   await expect(row).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('mcp-source-tidy-index')).toHaveText('tidy-notes plugin');
@@ -225,7 +211,7 @@ test('Codex gets the same pages, and a server that comes with a Codex plugin is 
   await expect(page.getByTestId('plugin-page-title')).toHaveText('Tidy Notes', { timeout: 30_000 });
 
   // Switched off on its page, it stays off when the list is read again.
-  await page.goto('/settings?section=codex&tab=mcp&account=system&item=tidy-index');
+  await page.goto('/settings?section=codex&tab=connectors&account=system&item=tidy-index');
   const on = page.getByTestId('mcp-page-enabled-tidy-index');
   await expect(on).toBeChecked({ timeout: 30_000 });
   await on.click();

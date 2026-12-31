@@ -3,17 +3,18 @@ import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
+import { addOwnServer, localServer } from './fixture-own-server';
+
 /**
- * A server belongs to the account it was added on, and the panel says where
- * the others are (bw-6ecp.2).
+ * A server in an account's own settings belongs to that account, and an import
+ * makes it a connector that another account can have too (bw-6ecp.2).
  *
  * Each account keeps its own servers — the system account in the directory the
  * server booted with, every other in its own profile directory — and a chat is
  * launched pointed at that account's directory, so the agent loads that
- * account's servers and no others. That much was already true, and invisible:
- * a server added on one account was simply absent on the next, with nothing on
- * the screen to say where it had gone. Now the panel names them, and one click
- * puts one where it is wanted.
+ * account's servers and no others. The Connectors tab lists them under "Only on
+ * this account". Imported, one is a connector: every account lists it, with a
+ * switch of its own, and no account's file changes.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/mcp-account.spec.ts
  */
@@ -21,82 +22,70 @@ import { expect, test } from '@playwright/test';
 const results = 'tests/results/mcp-account';
 const claudeDir = process.env.CLAUDE_CONFIG_DIR!;
 const dataDir = process.env.ATELIER_DATA_DIR!;
+// The name is this case's own: every case runs against one instance (bw-6ecp.17).
+const PROBE = 'elsewhereProbe';
 
 test.beforeAll(() => {
   mkdirSync(results, { recursive: true });
 });
 
-/** The servers in one account's own file — the file a chat on it is pointed at. */
-const servers = (file: string): Record<string, { command?: string }> =>
-  existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')).mcpServers ?? {}) : {};
+/** The names of the servers in one account's own file — the file a chat on it is pointed at. */
+const servers = (file: string): string[] => (existsSync(file) ? Object.keys(JSON.parse(readFileSync(file, 'utf8')).mcpServers ?? {}) : []);
 
-test('a server on one account is named on another, and one click puts it there', async ({ page, request }) => {
+test('a server on one account is on no other, until it is imported and switched on there', async ({ page, request }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   // A second Claude account, made without the sign-in that follows adding one on screen.
-  // A name no other case uses: every case runs against one instance, and the
-  // server refuses a second account of the same provider and name (bw-6ecp.18).
+  // A name no other case uses: the server refuses a second account of the same
+  // provider and name (bw-6ecp.18).
   const made = await request.post('/api/workbench/command', { data: { type: 'profile.create', provider: 'claude', name: 'Elsewhere' } });
   expect(made.ok(), await made.text()).toBeTruthy();
   const id = ((await made.json()) as { profile: { id: string } }).profile.id;
-
-  // A server on the System account.
-  await page.goto('/settings?section=claude&tab=mcp');
-  await expect(page.getByTestId('mcp-servers-claude')).toBeVisible();
-  const add = async () => {
-    await page.getByTestId('mcp-add').click();
-    await page.getByTestId('mcp-add-id').fill('elsewhereProbe');
-    await page.getByTestId('mcp-add-command').fill('npx -y @modelcontextprotocol/server-memory');
-    await page.getByTestId('mcp-add-submit').click();
-    await expect(page.getByTestId('mcp-server-elsewhereProbe')).toBeVisible();
-  };
-  await add();
   const systemFile = join(claudeDir, '.claude.json');
-  // A `claude` the app ran to list sessions writes .claude.json back from its
-  // own memory when it exits, dropping a server added meanwhile; add it again.
-  // The name is this case's own: another case on the same instance adds and
-  // removes a server called `memory`, and would empty this file underneath it
-  // (bw-6ecp.17).
+  const otherFile = join(dataDir, 'profiles', 'claude', id, '.claude.json');
+
+  // The System account has it. A `claude` the app ran to list sessions writes
+  // .claude.json back from its own memory when it exits, dropping a server
+  // added meanwhile; add it again.
+  await page.goto('/settings?section=claude&tab=connectors');
   await expect
     .poll(
       async () => {
-        if (servers(systemFile).elsewhereProbe) return true;
+        if (!servers(systemFile).includes(PROBE)) await addOwnServer(request, { provider: 'claude', id: PROBE, config: localServer(PROBE) });
         await page.reload();
-        await expect(page.getByTestId('mcp-add')).toBeVisible();
-        if ((await page.getByTestId('mcp-server-elsewhereProbe').count()) === 0) await add();
-        return Boolean(servers(systemFile).elsewhereProbe);
+        await expect(page.getByTestId('account-connectors')).toBeVisible();
+        return servers(systemFile).includes(PROBE);
       },
       { timeout: 30_000 },
     )
     .toBe(true);
-  // The account that has it is not told about it.
-  await expect(page.getByTestId('mcp-elsewhere-claude')).toHaveCount(0);
+  await expect(page.getByText('Only on this account')).toBeVisible();
+  await expect(page.getByTestId(`mcp-server-${PROBE}`)).toBeVisible();
+  await page.screenshot({ path: join(results, 'desktop-only-on-this-account.png') });
 
-  // On the other account it is not in the list — and it is named, with the
-  // account it belongs to, under a heading that says why it is not available here.
-  await page.goto(`/settings?section=claude&tab=mcp&account=${id}`);
-  await expect(page.getByTestId('mcp-servers-claude')).toBeVisible();
-  await expect(page.getByTestId('mcp-server-elsewhereProbe')).toHaveCount(0);
-  const elsewhere = page.getByTestId('mcp-elsewhere-claude');
-  await expect(elsewhere).toContainText('On another account');
-  await expect(elsewhere).toContainText('not available to a chat on this one');
-  await expect(page.getByTestId('mcp-elsewhere-elsewhereProbe')).toContainText('System');
-  await page.screenshot({ path: join(results, 'desktop-named-on-the-other-account.png') });
+  // The other account does not, neither on its tab nor in its file.
+  await page.goto(`/settings?section=claude&tab=connectors&account=${id}`);
+  const connectors = page.getByTestId('account-connectors');
+  await expect(connectors).toBeVisible();
+  await expect(page.getByText('Loading…')).toHaveCount(0);
+  await expect(page.getByText(PROBE)).toHaveCount(0);
+  expect(servers(otherFile)).not.toContain(PROBE);
 
-  // One click puts it here…
-  await page.getByTestId('mcp-copy-here-elsewhereProbe').click();
-  await expect(page.getByTestId('mcp-server-elsewhereProbe')).toBeVisible();
-  // …and it stops being offered, without the rest of the panel going with it.
-  await expect(page.getByTestId('mcp-copy-here-elsewhereProbe')).toHaveCount(0);
-  await page.screenshot({ path: join(results, 'desktop-added-to-this-account.png') });
+  // Imported from its row, it is a connector of the account that had it…
+  await page.goto('/settings?section=claude&tab=connectors');
+  await page.getByTestId(`mcp-import-${PROBE}`).click();
+  const onAccount = connectors.getByRole('switch', { name: new RegExp(PROBE) });
+  await expect(onAccount).toBeChecked({ timeout: 30_000 });
 
-  // It landed in this account's own file, which is the one a chat on this
-  // account is launched pointed at, and the System account still has its own.
-  const mine = join(dataDir, 'profiles', 'claude', id, '.claude.json');
-  await expect.poll(() => servers(mine).elsewhereProbe?.command, { timeout: 20_000 }).toBe('npx');
-  expect(Object.keys(servers(systemFile))).toContain('elsewhereProbe');
-
-  // Reopened, it is a server of this account like any other, not an offer.
+  // …which the other account lists, off, and one click puts there.
+  await page.goto(`/settings?section=claude&tab=connectors&account=${id}`);
+  await expect(onAccount).not.toBeChecked();
+  await onAccount.click();
+  await expect(onAccount).toBeChecked();
+  await page.screenshot({ path: join(results, 'desktop-on-the-other-account.png') });
   await page.reload();
-  await expect(page.getByTestId('mcp-server-elsewhereProbe')).toBeVisible();
-  await expect(page.getByTestId('mcp-elsewhere-elsewhereProbe')).toHaveCount(0);
+  await expect(onAccount).toBeChecked();
+
+  // The connector is Atelier's: neither account's own file changed.
+  expect(servers(systemFile)).toContain(PROBE);
+  expect(servers(otherFile)).not.toContain(PROBE);
 });

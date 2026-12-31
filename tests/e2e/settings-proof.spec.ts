@@ -32,9 +32,9 @@ for (const size of SIZES) {
     await page.goto('/settings?section=claude');
     await expect(page.getByTestId('provider-settings-claude-defaults')).toBeVisible();
     await page.screenshot({ path: join(results, `${size.name}-settings-claude.png`) });
-    await page.goto('/settings?section=claude&tab=mcp');
-    await expect(page.getByTestId('mcp-servers-claude')).toBeVisible();
-    await page.screenshot({ path: join(results, `${size.name}-settings-mcp.png`) });
+    await page.goto('/settings?section=claude&tab=connectors');
+    await expect(page.getByTestId('account-connectors')).toBeVisible();
+    await page.screenshot({ path: join(results, `${size.name}-settings-connectors.png`) });
     await page.goto('/settings?section=accounts');
     await expect(page.getByTestId('accounts-settings')).toBeVisible();
     await page.screenshot({ path: join(results, `${size.name}-settings-accounts.png`) });

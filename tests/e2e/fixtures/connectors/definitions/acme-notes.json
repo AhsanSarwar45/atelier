@@ -1,0 +1,9 @@
+{
+  "id": "acme-notes",
+  "name": "Acme Notes",
+  "description": "Search and write notes",
+  "words": ["wiki"],
+  "server": { "url": "http://127.0.0.1:3483/mcp" },
+  "signIn": [{ "kind": "oauth" }],
+  "who": { "url": "http://127.0.0.1:3483/userinfo", "name": "/workspace", "address": "/email" }
+}

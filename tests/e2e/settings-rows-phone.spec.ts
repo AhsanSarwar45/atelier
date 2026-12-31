@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { expect, type Locator, test } from '@playwright/test';
 
 /**
- * On a phone, an MCP server or plugin row keeps its name readable: its badges
- * wrap onto their own lines instead of being drawn over the name, over each
- * other and over the row's buttons.
+ * On a phone, an MCP server or plugin row keeps its name readable: what stands
+ * beside the name is not drawn over it, over each other or over the row's
+ * buttons.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/settings-rows-phone.spec.ts
  */
@@ -52,6 +52,25 @@ async function laidOut(row: Locator) {
   });
 }
 
+/**
+ * The same for the row of a server: what overlaps of its name and the parts
+ * beside it, whether the name is cut, and the name's drawn width.
+ */
+async function serverLaidOut(row: Locator) {
+  return row.evaluate((el) => {
+    const name = el.querySelector('p')!;
+    const parts = [name.parentElement!];
+    // The button that opens the row covers all of it, so it stands beside nothing.
+    for (let at = parts[0]; at !== el; at = at.parentElement!) {
+      for (const c of at.parentElement!.children) if (c !== at && getComputedStyle(c).position !== 'absolute') parts.push(c as HTMLElement);
+    }
+    const boxes = parts.map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0);
+    const hit = (a: DOMRect, b: DOMRect) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+    const overlaps = boxes.flatMap((one, i) => boxes.slice(i + 1).filter((other) => hit(one, other))).length;
+    return { overlaps, beside: boxes.length - 1, cut: name.scrollWidth > name.clientWidth, name: name.getBoundingClientRect().width };
+  });
+}
+
 test('MCP server and plugin rows stay readable on a phone', async ({ page, request }) => {
   const repo = mkdtempSync(join(tmpdir(), 'settings-rows-phone-'));
   execFileSync('git', ['init', '-q', '-b', 'main', repo]);
@@ -64,18 +83,20 @@ test('MCP server and plugin rows stay readable on a phone', async ({ page, reque
   const { id } = (await made.json()) as { id: string };
   try {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`/project?id=${id}&settings=claude&ptab=mcp`);
-    const row = page.getByTestId('mcp-server-plugin:engineering:pagerduty');
-    await expect(row).toBeVisible({ timeout: 30_000 });
-    await page.screenshot({ path: join(results, 'phone-mcp.png'), fullPage: true });
-    // Remove is on the server's own page; the row keeps only what a phone needs.
-    await expect(page.getByTestId('mcp-remove-skilltap-workspace')).toBeHidden();
-    for (const testId of ['mcp-server-plugin:engineering:pagerduty', 'mcp-server-skilltap-workspace']) {
-      const shape = await laidOut(page.getByTestId(testId));
+    // An account's own server, and one of the repository.
+    for (const [address, testId, shot] of [
+      ['/settings?section=claude&tab=connectors', 'mcp-server-plugin:engineering:pagerduty', 'phone-account-servers.png'],
+      [`/project?id=${id}&settings=connectors`, 'repository-server-skilltap-workspace', 'phone-repository-servers.png'],
+    ]) {
+      await page.goto(address);
+      const row = page.getByTestId(testId);
+      await expect(row).toBeVisible({ timeout: 30_000 });
+      await page.screenshot({ path: join(results, shot), fullPage: true });
+      const shape = await serverLaidOut(row);
       expect(shape.overlaps, `${testId} overlapping parts`).toBe(0);
+      expect(shape.beside, `${testId} parts beside the name`).toBeGreaterThan(1);
+      expect(shape.cut, `${testId} name is cut`).toBe(false);
       expect(shape.name, `${testId} name width`).toBeGreaterThan(60);
-      // The name and its badges have most of the row; the row's controls are few and small.
-      expect(shape.share, `${testId} share of the row`).toBeGreaterThan(0.65);
     }
 
     await page.goto(`/project?id=${id}&settings=codex&ptab=plugins`);

@@ -1,18 +1,16 @@
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
 /**
- * Servers that come with a plugin or with claude.ai are on the MCP tab
- * (bw-xrffk.1).
+ * Servers that come with a plugin or with claude.ai are on the
+ * account's Connectors tab (bw-xrffk.1).
  *
  * Slack reaches a chat as `plugin:design:slack`, from a plugin claude.ai syncs
  * to the account, and the tab never showed it: it read only the settings
  * files. Now such a server is listed with where it comes from and its sign-in
- * state, and a project switches it off the way `/mcp` does.
+ * state, and is switched off for Atelier's chats. Claude's own files stay.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/mcp-plugin-servers.spec.ts
  */
@@ -45,16 +43,15 @@ test.afterAll(() => {
   rmSync(bucket, { recursive: true, force: true });
 });
 
-test('Slack from a synced plugin and a claude.ai connector are listed, and a project switches Slack off', async ({ page, request }) => {
+test('Slack from a synced plugin and a claude.ai connector are listed, and Slack is switched off', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/settings?section=claude&tab=mcp');
+  await page.goto('/settings?section=claude&tab=connectors');
   const slack = page.getByTestId('mcp-server-plugin:design:slack');
   await expect(slack).toBeVisible();
   await expect(slack).toContainText('slack');
   await expect(page.getByTestId('mcp-source-plugin:design:slack')).toHaveText('design plugin');
   // The run carries the real account's sign-ins, which may hold Slack's.
   await expect(page.getByTestId('mcp-auth-plugin:design:slack')).toHaveText(/Signed in|Not signed in|Sign-in expired/);
-  await expect(page.getByTestId('mcp-login-plugin:design:slack').or(page.getByTestId('mcp-logout-plugin:design:slack'))).toBeVisible();
   // It comes with the plugin, so there is nothing to remove here.
   await expect(page.getByTestId('mcp-remove-plugin:design:slack')).toHaveCount(0);
   const gmail = page.getByTestId('mcp-server-claude.ai Gmail');
@@ -63,29 +60,20 @@ test('Slack from a synced plugin and a claude.ai connector are listed, and a pro
   await expect(page.getByTestId('mcp-auth-claude.ai Gmail')).toHaveText('Signed in');
   await page.screenshot({ path: join(results, 'account.png') });
 
-  // In a project, Slack has a switch, and switching it off is what /mcp writes.
-  const repo = mkdtempSync(join(tmpdir(), 'atelier-mcp-plugin-'));
-  execFileSync('git', ['init', '-q', '-b', 'main', repo]);
-  const made = await request.post('/api/projects', { data: { name: 'mcp-plugin-servers', path: repo } });
-  expect(made.status(), await made.text()).toBe(201);
-  const { id } = (await made.json()) as { id: string };
-  try {
-    await page.goto(`/project?id=${id}&settings=claude&ptab=mcp`);
-    const toggle = page.getByTestId('mcp-enabled-plugin:design:slack');
-    await expect(toggle).toHaveAttribute('data-state', 'checked');
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('data-state', 'unchecked');
-    const disabled = () => {
-      const projects = (readClaudeJson().projects ?? {}) as Record<string, { disabledMcpServers?: string[] }>;
-      return projects[repo]?.disabledMcpServers ?? [];
-    };
-    await expect.poll(disabled).toContain('plugin:design:slack');
-    await page.screenshot({ path: join(results, 'project-off.png') });
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('data-state', 'checked');
-    await expect.poll(disabled).not.toContain('plugin:design:slack');
-  } finally {
-    await request.delete(`/api/projects/${id}`);
-    rmSync(repo, { recursive: true, force: true });
-  }
+  // Its page has the way in, or out.
+  await page.getByTestId('mcp-open-plugin:design:slack').click();
+  await expect(page.getByTestId('mcp-page-login-plugin:design:slack').or(page.getByTestId('mcp-page-logout-plugin:design:slack'))).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Switched off, it stays off, and nothing is written for Claude itself.
+  const toggle = page.getByTestId('mcp-enabled-plugin:design:slack');
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await page.reload();
+  await expect(toggle).not.toBeChecked();
+  expect(JSON.stringify(readClaudeJson())).not.toContain('plugin:design:slack');
+  await page.screenshot({ path: join(results, 'off.png') });
+  await toggle.click();
+  await expect(toggle).toBeChecked();
 });

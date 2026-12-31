@@ -81,9 +81,15 @@ async function chatWith(page: Page, widgets: ChatWidget[], printedBy?: string) {
       const frame = JSON.parse(text) as { tag?: string; scope?: string };
       if (frame.scope !== CHAT) ws.send(message);
     });
-    if (new URL(ws.url()).searchParams.get('chat') === CHAT) {
-      setTimeout(() => ws.send(JSON.stringify({ tag: 'chat.snapshot', scope: CHAT, data: JSON.stringify(view) })), 200);
-    }
+    const history = () => setTimeout(() => ws.send(JSON.stringify({ tag: 'chat.snapshot', scope: CHAT, data: JSON.stringify(view) })), 200);
+    // An open socket is told which chat to follow; a new one has it in its address.
+    ws.onMessage((message) => {
+      const asked = JSON.parse(String(message)) as { request?: number; chat?: string };
+      if (asked.chat !== CHAT) return server.send(message);
+      ws.send(JSON.stringify({ tag: 'chat.selected', data: String(asked.request) }));
+      history();
+    });
+    if (new URL(ws.url()).searchParams.get('chat') === CHAT) history();
   });
   const row = { sessionId: CHAT, externalId: CHAT, provider: 'claude', title: 'App controls', name: 'App controls', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: folder!, runningElsewhere: false, externalSession: null };
   await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => {
@@ -136,10 +142,10 @@ test('an MCP server that needs sign-in is signed in from the chat, and the contr
   await mcp.screenshot({ path: join(results, 'mcp-not-signed-in.png') });
 
   const opened = context.waitForEvent('page', { timeout: 15_000 }).catch(() => null);
-  await mcp.getByRole('button', { name: 'Sign in' }).click();
+  const said = page.getByText(/Sign-in opened in the browser|Couldn’t sign in/).first();
+  await mcp.getByRole('button', { name: `Sign in to ${SERVER}` }).click();
   // The app's own sign-in ran: either the provider's page opened, or the app said why it could not.
-  const popup = await opened;
-  if (!popup) await expect(page.getByText(/Sign-in opened in the browser|Couldn't finish/)).toBeVisible();
+  const popup = await Promise.race([opened, said.waitFor({ timeout: 15_000 }).then(() => null)]);
   await popup?.close();
 
   // The provider finishes the sign-in by writing its token; the control reads it back.
@@ -156,7 +162,7 @@ test('the control an agent\'s command prints is drawn in the chat without being 
   await chatWith(page, [controls[0]!], `atelier mcp login ${SERVER} --provider claude`);
   const mcp = control(page, 'mcp.server');
   await expect(mcp.getByText('Not signed in')).toBeVisible();
-  await expect(mcp.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  await expect(mcp.getByRole('button', { name: `Sign in to ${SERVER}` })).toBeVisible();
   await mcp.screenshot({ path: join(results, 'mcp-from-command.png') });
   await page.screenshot({ path: join(results, 'chat-command-control-after.png') });
 });
@@ -165,7 +171,7 @@ test('Open in settings goes to the control\'s own page', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await chatWith(page, controls);
   await control(page, 'mcp.server').getByRole('link', { name: 'Open in settings' }).click();
-  await expect(page).toHaveURL(new RegExp(`/settings\\?section=claude&tab=mcp&item=${SERVER}`));
+  await expect(page).toHaveURL(new RegExp(`/settings\\?section=claude&tab=connectors&item=${SERVER}`));
   await expect(page.getByTestId(`mcp-server-${SERVER}`)).toBeVisible();
 });
 
@@ -173,7 +179,7 @@ test('a setting changed in the chat is the setting the settings page shows', asy
   await page.setViewportSize({ width: 1280, height: 900 });
   const before = await (await request.get('/api/settings/new-chat')).json();
   await chatWith(page, controls);
-  const group = control(page, 'setting').getByTestId('settings-group-new-chat');
+  const group = control(page, 'setting').getByTestId('settings-page');
   await expect(group).toBeVisible();
   const toggle = group.getByRole('switch').first();
   const was = await toggle.getAttribute('aria-checked');
@@ -189,18 +195,23 @@ test('the controls are worked from the keyboard', async ({ page }) => {
   await chatWith(page, controls);
   const mcp = control(page, 'mcp.server');
   await expect(mcp.getByText('Not signed in')).toBeVisible();
-  await mcp.getByRole('button', { name: 'Sign in' }).focus();
+  await mcp.getByRole('button', { name: `Sign in to ${SERVER}` }).focus();
+  await page.keyboard.press('Tab');
+  await expect(mcp.getByRole('button', { name: `Remove ${SERVER}` })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(mcp.getByRole('switch')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(mcp.getByRole('link', { name: 'Open in settings' })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/settings\?section=claude&tab=mcp/);
+  await expect(page).toHaveURL(/\/settings\?section=claude&tab=connectors/);
 });
 
 for (const [name, size] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1440, height: 900 }]] as const) {
   test(`nothing in a control overflows on a ${name}`, async ({ page }) => {
     await page.setViewportSize(size);
     await chatWith(page, controls);
-    await expect(control(page, 'mcp.server').getByText('Not signed in')).toBeVisible();
+    // A phone shows the button alone, a wide screen the words beside it.
+    await expect(control(page, 'mcp.server').getByRole('button', { name: `Sign in to ${SERVER}` })).toBeVisible();
     for (const id of ['mcp.server', 'setting', 'section.appearance']) {
       const frame = control(page, id);
       await expect(frame).toBeVisible();

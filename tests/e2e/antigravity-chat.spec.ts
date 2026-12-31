@@ -438,9 +438,12 @@ test('one subagent is stopped, and the chat shows its context window and the usa
 });
 
 test('an MCP server is signed in to and out of', async ({ page }) => {
-  await page.goto('/settings?section=antigravity&tab=mcp');
-  const signIn = page.getByTestId('mcp-login-notes');
-  await signIn.click({ timeout: 60_000 });
+  await page.goto('/settings?section=antigravity&tab=connectors');
+  // Its CLI does not say that a server needs a sign-in, so signing in and out is on the page of the server.
+  await page.getByTestId('mcp-open-notes').click({ timeout: 60_000 });
+  const about = page.getByTestId('mcp-dialog');
+  const signIn = about.getByTestId('mcp-page-login-notes');
+  await signIn.click();
   const dialog = page.getByTestId('mcp-signin-dialog');
   await expect(dialog.getByTestId('account-signin-url')).toHaveAttribute('data-url', /^https:\/\/sign-in\.example\//, { timeout: 30_000 });
   const code = dialog.getByTestId('account-signin-code');
@@ -459,15 +462,12 @@ test('an MCP server is signed in to and out of', async ({ page }) => {
   await page.setViewportSize(DESKTOP);
   drop('login.wait');
   await expect(dialog).toBeHidden({ timeout: 30_000 });
-  await expect(page.getByTestId('mcp-auth-notes')).toContainText(/signed in/i);
+  await expect(page.getByTestId('mcp-server-notes').getByTestId('mcp-auth-notes')).toHaveText('Signed in');
   await shoot(page, 'mcp-signed-in');
-  await page.getByTestId('mcp-logout-notes').click();
-  await expect(signIn).toBeVisible({ timeout: 30_000 });
+  await about.getByTestId('mcp-page-logout-notes').click();
 
-  // Opened over the page of the server, Escape closes the sign-in alone.
-  await page.getByTestId('mcp-open-notes').click();
-  const about = page.getByTestId('mcp-dialog');
-  await about.getByRole('button', { name: 'Sign in' }).click();
+  // Escape closes the sign-in alone.
+  await signIn.click({ timeout: 30_000 });
   await expect(dialog.getByTestId('account-signin-url')).toBeVisible({ timeout: 30_000 });
   await shoot(page, 'mcp-dialog-over-page');
   await page.keyboard.press('Escape');

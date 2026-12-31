@@ -62,18 +62,19 @@ test('reads provider files, edits one in place and creates a missing one', async
 
   // A well-known file that is not there is offered, and one press makes it.
   expect(existsSync(join(codex, 'AGENTS.md'))).toBe(false);
-  await page.getByTestId('agent-file-create-AGENTS.md').click();
+  const ofChatGPT = page.locator('section').filter({ has: page.getByRole('heading', { name: 'ChatGPT', exact: true }) });
+  await ofChatGPT.getByTestId('agent-file-create-AGENTS.md').click();
   await expect.poll(() => existsSync(join(codex, 'AGENTS.md'))).toBe(true);
-  await expect(page.getByTestId('agent-file-AGENTS.md')).toBeVisible();
+  await expect(ofChatGPT.getByTestId('agent-file-AGENTS.md')).toBeVisible();
 });
 
 test('a provider has no Files tab; its files are under Agent files', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/settings?section=claude');
-  await expect(page.getByTestId('provider-tab-mcp')).toBeVisible();
+  await expect(page.getByTestId('provider-tab-connectors')).toBeVisible();
   await expect(page.getByTestId('provider-tab-files')).toHaveCount(0);
   await page.goto('/settings?section=codex');
-  await expect(page.getByTestId('provider-tab-mcp')).toBeVisible();
+  await expect(page.getByTestId('provider-tab-connectors')).toBeVisible();
   await expect(page.getByTestId('provider-tab-files')).toHaveCount(0);
 });
 
