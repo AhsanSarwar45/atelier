@@ -5,7 +5,7 @@
 use axum::{
     body::Body,
     extract::{Path, Query},
-    http::{header, HeaderMap, StatusCode},
+    http::{header, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
@@ -111,30 +111,19 @@ pub struct FsExistsManyBody {
 /// The most paths one question may carry.
 const EXISTS_AT_ONCE: usize = 500;
 
-fn media_origin_allowed(headers: &HeaderMap) -> bool {
-    let Some(origin) = headers.get(header::ORIGIN).and_then(|value| value.to_str().ok()) else {
-        return true;
-    };
-    let Ok(url) = reqwest::Url::parse(origin) else { return false };
-    matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "::1"))
-}
-
 /// GET /api/fs/media?path=/some/video.webm
 ///
 /// Streams the file rather than reading it whole, and answers a `Range`
 /// request with 206 and a `Content-Range`. A `<video>` cannot be seeked
 /// otherwise, and Safari refuses to play a source at all when its first
 /// range request comes back 200 with the entire file (bw-g3o3.2).
+///
+/// Cross-origin and DNS-rebinding protection is enforced once at the `/api`
+/// layer by `local_host::require_local_host`.
 pub async fn media(
-    headers: HeaderMap,
     range: Option<TypedHeader<Range>>,
     Query(params): Query<FsExistsParams>,
 ) -> Response {
-    // Unlike the metadata-only filesystem routes, this returns file bytes.
-    // Refuse a web page in another origin before resolving its requested path.
-    if !media_origin_allowed(&headers) {
-        return (StatusCode::FORBIDDEN, "Cross-origin media reads are not allowed").into_response();
-    }
     let path = PathBuf::from(&params.path);
     if let Err(e) = validate_readable_path(&path) {
         return (StatusCode::FORBIDDEN, e).into_response();
@@ -976,10 +965,10 @@ pub async fn duplicate_path(Json(body): Json<FsPathBody>) -> Response {
 }
 
 /// GET /api/presentation-assets/:asset
-pub async fn presentation_asset(headers: HeaderMap, Path(asset): Path<String>) -> Response {
-    if !media_origin_allowed(&headers) {
-        return (StatusCode::FORBIDDEN, "Cross-origin media reads are not allowed").into_response();
-    }
+///
+/// Cross-origin and DNS-rebinding protection is enforced once at the `/api`
+/// layer by `local_host::require_local_host`.
+pub async fn presentation_asset(Path(asset): Path<String>) -> Response {
     if !valid_presentation_asset(&asset) {
         return (StatusCode::BAD_REQUEST, format!("Invalid {PRESENTATION_ASSET}")).into_response();
     }
@@ -1892,6 +1881,7 @@ pub async fn find(Query(params): Query<FsFindParams>) -> impl IntoResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::http::HeaderMap;
 
     use tower::ServiceExt;
 
@@ -2408,13 +2398,9 @@ mod tests {
 
     #[test]
     fn media_bytes_are_only_read_for_the_local_app() {
-        let mut local = HeaderMap::new();
-        local.insert(header::ORIGIN, "http://127.0.0.1:3008".parse().unwrap());
-        assert!(media_origin_allowed(&local));
-
-        let mut foreign = HeaderMap::new();
-        foreign.insert(header::ORIGIN, "https://evil.example".parse().unwrap());
-        assert!(!media_origin_allowed(&foreign));
+        assert!(crate::local_host::origin_is_local("http://127.0.0.1:3008"));
+        assert!(crate::local_host::origin_is_local("http://nobara.local:3008"));
+        assert!(!crate::local_host::origin_is_local("https://evil.example"));
     }
 
     #[test]

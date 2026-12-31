@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 use axum::{
     extract::{Query, State},
     http::StatusCode,
-    middleware,
     routing::{get, post},
     Json, Router,
 };
@@ -327,7 +326,6 @@ pub fn storage_routes(state: StorageState) -> Router {
         .route("/storage/archived/delete", post(delete_archive))
         .route("/storage/unused", post(delete_unused))
         .route("/storage/compact", post(compact))
-        .layer(middleware::from_fn(crate::local_host::require_local_host))
         .with_state(state)
 }
 

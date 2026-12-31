@@ -10,7 +10,6 @@ use std::time::Duration;
 use axum::{
     extract::{Query, State},
     http::StatusCode,
-    middleware,
     response::sse::{Event, KeepAlive, Sse},
     routing::{get, post},
     Json, Router,
@@ -183,14 +182,11 @@ pub fn push_routes() -> Router<AppState> {
         .route("/push/key", get(key))
         .route("/push/subscribe", post(subscribe).delete(unsubscribe))
         .route("/push/test", post(test))
-        .layer(middleware::from_fn(crate::local_host::require_local_host))
 }
 
 /// The Android app's connection, which reads the chats as well.
 pub fn phone_routes() -> Router<WorkbenchState> {
-    Router::new()
-        .route("/push/listen", get(listen))
-        .layer(middleware::from_fn(crate::local_host::require_local_host))
+    Router::new().route("/push/listen", get(listen))
 }
 
 #[cfg(test)]

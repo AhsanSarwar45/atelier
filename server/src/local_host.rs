@@ -79,7 +79,10 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use std::net::IpAddr;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex, OnceLock,
+};
 use std::time::{Duration, Instant};
 
 /// The names this machine answers to besides `localhost` and its addresses.
@@ -176,34 +179,41 @@ fn bare_host(host: &str) -> Option<String> {
     Some(name.trim_end_matches('.').to_ascii_lowercase())
 }
 
-/// Whether a caller claiming this host is talking to this machine.
-pub fn host_is_local(host: &str) -> bool {
-    answers_to(host, &on_the_tailnet())
+/// The host configured via `ATELIER_PUBLIC_URL` / `BEADS_WEB_PUBLIC_URL`,
+/// normalized with [`bare_host`]. Read once at process startup.
+fn published_host() -> Option<&'static str> {
+    static PUBLISHED: OnceLock<Option<String>> = OnceLock::new();
+    PUBLISHED
+        .get_or_init(|| {
+            crate::reachable::published_url()
+                .as_deref()
+                .and_then(published_host_from)
+        })
+        .as_deref()
 }
 
-/// The rule itself, given what this machine is on the tailnet.
-///
-/// Split out from `host_is_local` so every case below is decided by a value a
-/// test can hand it, rather than by whatever daemon happens to be running on
-/// the machine the tests are run on.
-fn answers_to(host: &str, tailnet: &crate::remote::OnTheTailnet) -> bool {
-    let Some(name) = bare_host(host) else {
-        return false;
-    };
+/// Extract and normalize the host from a published URL such as
+/// `https://board.example.com:8443/app`.
+fn published_host_from(url: &str) -> Option<String> {
+    let (_, rest) = url.split_once("://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    bare_host(authority)
+}
 
+/// Whether `name` (already normalized by [`bare_host`]) is a local, LAN, own
+/// hostname, or explicitly configured published host. Zero I/O and zero locks.
+fn is_plain_local(name: &str, published: Option<&str>) -> bool {
     if let Ok(address) = name.parse::<IpAddr>() {
         if address_is_local(address) {
             return true;
         }
-        // A tailnet address is in the carrier-grade range, which is neither
-        // private nor loopback, so it reaches here. Only the addresses this
-        // machine was itself handed are admitted — the range as a whole
-        // belongs to every other machine on every other tailnet too.
-        return tailnet
-            .addresses
-            .iter()
-            .filter_map(|own| own.parse::<IpAddr>().ok())
-            .any(|own| own == address);
+        return published
+            .and_then(|host| host.parse::<IpAddr>().ok())
+            .is_some_and(|own| canonical_ip(own) == canonical_ip(address));
+    }
+
+    if published == Some(name) {
+        return true;
     }
 
     if name == "localhost" || name.ends_with(".localhost") {
@@ -217,15 +227,109 @@ fn answers_to(host: &str, tailnet: &crate::remote::OnTheTailnet) -> bool {
         return true;
     }
 
-    if own_names().contains(&name) {
-        return true;
+    own_names().contains(&name.to_string())
+}
+
+fn canonical_ip(address: IpAddr) -> IpAddr {
+    match address {
+        IpAddr::V6(six) => six.to_canonical(),
+        other => other,
+    }
+}
+
+/// Whether `name` (already normalized by [`bare_host`]) matches this machine's
+/// tailnet name or assigned tailnet IP addresses.
+fn is_tailnet_host(name: &str, tailnet: &crate::remote::OnTheTailnet) -> bool {
+    if let Ok(address) = name.parse::<IpAddr>() {
+        // A tailnet address is in the carrier-grade range, which is neither
+        // private nor loopback, so it reaches here. Only the addresses this
+        // machine was itself handed are admitted — the range as a whole
+        // belongs to every other machine on every other tailnet too.
+        return tailnet
+            .addresses
+            .iter()
+            .filter_map(|own| own.parse::<IpAddr>().ok())
+            .any(|own| own == address);
     }
 
     // The one name a phone coming in over Tailscale states. `.ts.net` is not
     // allowed as a suffix: every tailnet in the world is under it, and a name
     // in somebody else's is exactly the name this module exists to refuse. The
     // machine's own name, and nothing else beside it.
-    tailnet.name.as_deref() == Some(name.as_str())
+    tailnet.name.as_deref() == Some(name)
+}
+
+/// Whether a caller claiming this host is talking to this machine.
+///
+/// Fast-paths loopback, private/link-local IPs, `.local`, own hostnames, and
+/// `ATELIER_PUBLIC_URL` without touching the tailnet cache or spawning any
+/// subprocess. Only consults the non-blocking tailnet cache when needed.
+pub fn host_is_local(host: &str) -> bool {
+    let Some(name) = bare_host(host) else {
+        return false;
+    };
+    if is_plain_local(&name, published_host()) {
+        return true;
+    }
+    let tailnet = cached_tailnet();
+    is_tailnet_host(&name, &tailnet)
+}
+
+/// Async version of [`host_is_local`] used by [`require_local_host`]: fast-paths
+/// plain local hosts with zero I/O, and if a tailnet check misses a cold/stale
+/// cache it refreshes `tailscale status` via `spawn_blocking` without holding
+/// the cache mutex across the subprocess.
+async fn host_is_local_async(host: &str) -> bool {
+    let Some(name) = bare_host(host) else {
+        return false;
+    };
+    if is_plain_local(&name, published_host()) {
+        return true;
+    }
+    let (tailnet, stale) = read_tailnet_cache();
+    if is_tailnet_host(&name, &tailnet) {
+        if stale {
+            spawn_tailnet_refresh();
+        }
+        return true;
+    }
+    if !stale {
+        return false;
+    }
+    // Cold or stale cache on an unrecognized host: serialize concurrent
+    // refreshes with an async mutex (never blocking a Tokio worker) and run
+    // `tailscale status` on the blocking pool.
+    static ASYNC_REFRESH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _turn = ASYNC_REFRESH.lock().await;
+    let (rechecked, still_stale) = read_tailnet_cache();
+    if is_tailnet_host(&name, &rechecked) {
+        return true;
+    }
+    if !still_stale {
+        return false;
+    }
+    let refreshed = tokio::task::spawn_blocking(refresh_tailnet_now)
+        .await
+        .unwrap_or(rechecked);
+    is_tailnet_host(&name, &refreshed)
+}
+
+/// The rule itself, given what this machine is on the tailnet and any
+/// configured published URL host.
+///
+/// Split out from `host_is_local` so every case below is decided by values a
+/// test can hand it, rather than by whatever daemon or environment happens to
+/// be running on the machine the tests are run on.
+#[cfg(test)]
+fn answers_to(
+    host: &str,
+    tailnet: &crate::remote::OnTheTailnet,
+    published: Option<&str>,
+) -> bool {
+    let Some(name) = bare_host(host) else {
+        return false;
+    };
+    is_plain_local(&name, published) || is_tailnet_host(&name, tailnet)
 }
 
 /// How long this machine's tailnet identity is trusted before asking again.
@@ -236,25 +340,57 @@ fn answers_to(host: &str, tailnet: &crate::remote::OnTheTailnet) -> bool {
 /// startup would be missing for as long as the app stayed up.
 const TAILNET_IS_FRESH_FOR: Duration = Duration::from_secs(10);
 
-/// What this machine is on the tailnet, asked of the daemon at most every
-/// {@link TAILNET_IS_FRESH_FOR}.
-fn on_the_tailnet() -> crate::remote::OnTheTailnet {
-    static KNOWN: OnceLock<Mutex<Option<(Instant, crate::remote::OnTheTailnet)>>> = OnceLock::new();
-    let known = KNOWN.get_or_init(|| Mutex::new(None));
-    let mut cached = match known.lock() {
-        Ok(cached) => cached,
-        // A panic in another request's read must not take the guard down with
-        // it; the safe answer is the one that admits nothing extra.
-        Err(_) => return crate::remote::OnTheTailnet::default(),
+static TAILNET_CACHE: OnceLock<Mutex<Option<(Instant, crate::remote::OnTheTailnet)>>> =
+    OnceLock::new();
+static TAILNET_REFRESHING: AtomicBool = AtomicBool::new(false);
+
+fn tailnet_slot() -> &'static Mutex<Option<(Instant, crate::remote::OnTheTailnet)>> {
+    TAILNET_CACHE.get_or_init(|| Mutex::new(None))
+}
+
+fn read_tailnet_cache() -> (crate::remote::OnTheTailnet, bool) {
+    let guard = match tailnet_slot().lock() {
+        Ok(guard) => guard,
+        Err(_) => return (crate::remote::OnTheTailnet::default(), false),
     };
-    if let Some((read, ref what)) = *cached {
-        if read.elapsed() < TAILNET_IS_FRESH_FOR {
-            return what.clone();
-        }
+    match *guard {
+        Some((read, ref what)) => (what.clone(), read.elapsed() >= TAILNET_IS_FRESH_FOR),
+        None => (crate::remote::OnTheTailnet::default(), true),
     }
+}
+
+fn refresh_tailnet_now() -> crate::remote::OnTheTailnet {
     let now = crate::remote::on_the_tailnet();
-    *cached = Some((Instant::now(), now.clone()));
+    if let Ok(mut guard) = tailnet_slot().lock() {
+        *guard = Some((Instant::now(), now.clone()));
+    }
     now
+}
+
+fn spawn_tailnet_refresh() {
+    if TAILNET_REFRESHING
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("atelier-tailnet-refresh".to_string())
+        .spawn(|| {
+            let _ = std::panic::catch_unwind(refresh_tailnet_now);
+            TAILNET_REFRESHING.store(false, Ordering::Release);
+        });
+}
+
+/// Non-blocking cache read used by synchronous callers such as the CORS origin
+/// predicate. Returns the last known tailnet state immediately and kicks off a
+/// background refresh when stale.
+fn cached_tailnet() -> crate::remote::OnTheTailnet {
+    let (tailnet, stale) = read_tailnet_cache();
+    if stale {
+        spawn_tailnet_refresh();
+    }
+    tailnet
 }
 
 /// Whether the page a caller says it is acting for was served by this machine.
@@ -265,9 +401,16 @@ fn on_the_tailnet() -> crate::remote::OnTheTailnet {
 /// Anything that is not that shape is refused, which is also how the literal
 /// `null` a sandboxed frame or a `data:` URL sends is answered: it has no `://`
 /// to split on, and an origin that names no place is not this machine.
-fn origin_is_local(origin: &str) -> bool {
+pub fn origin_is_local(origin: &str) -> bool {
     match origin.split_once("://") {
         Some((_scheme, authority)) => host_is_local(authority),
+        None => false,
+    }
+}
+
+async fn origin_is_local_async(origin: &str) -> bool {
+    match origin.split_once("://") {
+        Some((_scheme, authority)) => host_is_local_async(authority).await,
         None => false,
     }
 }
@@ -290,9 +433,10 @@ fn address_is_local(address: IpAddr) -> bool {
 
 /// Turns away anything that is not talking to this machine, before it is served.
 ///
-/// Laid over the terminal routes and nothing else. The rest of this server hands
-/// out board cards and chat transcripts; the terminal hands out a shell, and it
-/// is the only thing here worth this refusal.
+/// Applied across `/api` by default in `app.rs` (and kept directly on
+/// `terminal::routes::router` as defense in depth) so DNS rebinding and
+/// cross-origin pages cannot reach agent commands, file writes, git actions,
+/// settings, or terminal shells.
 ///
 /// A missing `Host` is a refusal too. Every browser sends one and HTTP/1.1
 /// requires it, so its absence means the caller is not the kind of client this
@@ -305,14 +449,14 @@ pub async fn require_local_host(request: Request<Body>, next: Next) -> Response 
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default();
 
-    if !host_is_local(claimed) {
+    if !host_is_local_async(claimed).await {
         tracing::warn!(
             host = %claimed,
-            "Rejected terminal request with an unrecognized Host header"
+            "Rejected API request with an unrecognized Host header"
         );
         return (
             StatusCode::FORBIDDEN,
-            "Terminal access is only allowed from this machine.",
+            "Access is only allowed from this machine.",
         )
             .into_response();
     }
@@ -325,14 +469,14 @@ pub async fn require_local_host(request: Request<Body>, next: Next) -> Response 
         // A header that is not even text names nothing, so it is refused with
         // the rest rather than skipped.
         let stated = stated.to_str().unwrap_or_default();
-        if !origin_is_local(stated) {
+        if !origin_is_local_async(stated).await {
             tracing::warn!(
                 origin = %stated,
-                "refused a terminal request made on behalf of a page this machine did not serve"
+                "Refused an API request made on behalf of a page this machine did not serve"
             );
             return (
                 StatusCode::FORBIDDEN,
-                "Terminal requests must come from this app's origin.",
+                "Requests must come from this app's origin.",
             )
                 .into_response();
         }
@@ -414,7 +558,7 @@ mod tests {
             "100.70.11.94:3008",
             "[fd7a:115c:a1e0::1701:b5e]:3008",
         ] {
-            assert!(answers_to(host, &this_machine()), "should have accepted {host}");
+            assert!(answers_to(host, &this_machine(), None), "should have accepted {host}");
         }
     }
 
@@ -432,7 +576,7 @@ mod tests {
             "100.70.11.95",
             "100.64.0.1:3008",
         ] {
-            assert!(!answers_to(host, &this_machine()), "should have refused {host}");
+            assert!(!answers_to(host, &this_machine(), None), "should have refused {host}");
         }
     }
 
@@ -441,10 +585,50 @@ mod tests {
         // Tailscale not installed, stopped, or signed out: the name is nobody's
         // here, and the rest of the allowlist still stands.
         let nowhere = crate::remote::OnTheTailnet::default();
-        assert!(!answers_to("nobara.tail58b026.ts.net", &nowhere));
-        assert!(!answers_to("100.70.11.94", &nowhere));
-        assert!(answers_to("nobara.local", &nowhere), "the LAN rule is untouched");
-        assert!(answers_to("127.0.0.1:3008", &nowhere), "loopback is untouched");
+        assert!(!answers_to("nobara.tail58b026.ts.net", &nowhere, None));
+        assert!(!answers_to("100.70.11.94", &nowhere, None));
+        assert!(answers_to("nobara.local", &nowhere, None), "the LAN rule is untouched");
+        assert!(answers_to("127.0.0.1:3008", &nowhere, None), "loopback is untouched");
+    }
+
+    #[test]
+    fn accepts_the_exact_configured_published_url_host_and_refuses_others() {
+        let nowhere = crate::remote::OnTheTailnet::default();
+        let published = published_host_from("https://board.example.com:8443/atelier");
+        assert_eq!(published.as_deref(), Some("board.example.com"));
+
+        for host in [
+            "board.example.com",
+            "BOARD.EXAMPLE.COM:443",
+            "board.example.com.",
+        ] {
+            assert!(
+                answers_to(host, &nowhere, published.as_deref()),
+                "configured ATELIER_PUBLIC_URL host must be accepted: {host}"
+            );
+        }
+        for host in [
+            "other.example.com",
+            "sub.board.example.com",
+            "board.example.com.evil.com",
+        ] {
+            assert!(
+                !answers_to(host, &nowhere, published.as_deref()),
+                "other public hosts must still be refused: {host}"
+            );
+        }
+
+        let published_v4 = published_host_from("https://203.0.113.5:8443");
+        assert_eq!(published_v4.as_deref(), Some("203.0.113.5"));
+        assert!(answers_to("203.0.113.5", &nowhere, published_v4.as_deref()));
+        assert!(answers_to("203.0.113.5:8443", &nowhere, published_v4.as_deref()));
+        assert!(!answers_to("203.0.113.6", &nowhere, published_v4.as_deref()));
+
+        let published_v6 = published_host_from("https://[2001:db8::1]:8443/app");
+        assert_eq!(published_v6.as_deref(), Some("2001:db8::1"));
+        assert!(answers_to("[2001:db8::1]:8443", &nowhere, published_v6.as_deref()));
+        assert!(answers_to("[2001:db8:0:0::1]:8443", &nowhere, published_v6.as_deref()));
+        assert!(!answers_to("[2001:db8::2]:8443", &nowhere, published_v6.as_deref()));
     }
 
     #[test]

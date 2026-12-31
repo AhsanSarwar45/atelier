@@ -11,7 +11,6 @@ use std::sync::Arc;
 use axum::{
     extract::State,
     http::StatusCode,
-    middleware,
     response::{IntoResponse, Response},
     routing::get,
     Extension, Json, Router,
@@ -118,9 +117,7 @@ fn unreadable(what: &str, why: impl std::fmt::Display) -> Refusal {
 
 /// `GET`/`PUT /api/settings/commit-message`, from this computer only.
 pub fn commit_message_settings_routes() -> Router<AppState> {
-    Router::new()
-        .route("/settings/commit-message", get(read).put(write))
-        .layer(middleware::from_fn(crate::local_host::require_local_host))
+    Router::new().route("/settings/commit-message", get(read).put(write))
 }
 
 /// Request body for writing a message.

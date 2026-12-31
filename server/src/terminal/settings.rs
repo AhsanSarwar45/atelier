@@ -36,7 +36,6 @@
 use axum::{
     extract::State,
     http::StatusCode,
-    middleware,
     routing::get,
     Json, Router,
 };
@@ -174,9 +173,7 @@ fn unreadable(what: &str, why: impl std::fmt::Display) -> Refusal {
 /// the reason `terminal/routes.rs` gives: whoever mounts these gets the refusal
 /// whether they were thinking about it or not.
 pub fn settings_routes() -> Router<AppState> {
-    Router::new()
-        .route("/settings/terminal", get(read_terminal).put(write_terminal))
-        .layer(middleware::from_fn(crate::local_host::require_local_host))
+    Router::new().route("/settings/terminal", get(read_terminal).put(write_terminal))
 }
 
 #[cfg(test)]

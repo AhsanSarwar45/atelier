@@ -37,7 +37,6 @@
 use axum::{
     extract::State,
     http::StatusCode,
-    middleware,
     routing::{get, post},
     Json, Router,
 };
@@ -293,7 +292,6 @@ pub fn new_chat_routes() -> Router<AppState> {
     Router::new()
         .route("/settings/new-chat", get(read).put(write))
         .route("/settings/new-chat/migration", post(migrate))
-        .layer(middleware::from_fn(crate::local_host::require_local_host))
 }
 
 #[cfg(test)]

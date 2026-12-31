@@ -905,7 +905,7 @@ pub fn router(state: WorkbenchState) -> Router {
         .route("/present", post(present))
         .route("/screen-check", post(screen_check))
         .route("/command", post(command))
-        .route("/agent", post(agent::handle).layer(axum::middleware::from_fn(crate::local_host::require_local_host)))
+        .route("/agent", post(agent::handle))
         .route("/attachment", post(attachment))
         .route("/tasks", get(tasks::list))
         .route("/tasks/:project/:number", get(tasks::detail))

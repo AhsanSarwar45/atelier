@@ -12,7 +12,7 @@
 //! and takes it back, and a newer release notifies again regardless — a skip
 //! names one version, not the idea of updating.
 
-use axum::{extract::State, http::StatusCode, middleware, routing::get, Json, Router};
+use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
 use serde::{Deserialize, Serialize};
 
 use crate::routes::projects::AppState;
@@ -103,9 +103,7 @@ fn unreadable(what: &str, why: impl std::fmt::Display) -> Refusal {
 
 /// The routes, behind the guard the settings next door wear.
 pub fn update_settings_routes() -> Router<AppState> {
-    Router::new()
-        .route("/settings/update", get(read).put(write))
-        .layer(middleware::from_fn(crate::local_host::require_local_host))
+    Router::new().route("/settings/update", get(read).put(write))
 }
 
 #[cfg(test)]
