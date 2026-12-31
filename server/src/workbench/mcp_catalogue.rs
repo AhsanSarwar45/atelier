@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::Value;
 
 const BUNDLED: &str = include_str!("../../assets/mcp-catalogue.json");
 
@@ -428,37 +428,10 @@ pub fn identify(command: Option<&str>, args: &[String], url: Option<&str>) -> Op
     by_launch().get(&launch_key(command, args, url)?)
 }
 
-/// The entry as a server's configuration, ready for `mcp.add`. The provider's
-/// adapter writes it the way the provider's own file has it.
-pub fn config(entry: &Entry, supplied: &Map<String, Value>) -> Map<String, Value> {
-    let mut config = Map::new();
-    if entry.transport == "http" {
-        config.insert("url".to_string(), json!(entry.url.clone().unwrap_or_default()));
-    } else {
-        config.insert(
-            "command".to_string(),
-            json!(entry.command.clone().unwrap_or_default()),
-        );
-        config.insert("args".to_string(), json!(entry.args));
-    }
-    let mut env: Map<String, Value> = entry
-        .env
-        .iter()
-        .map(|(k, v)| (k.clone(), json!(v)))
-        .collect();
-    for (name, value) in supplied {
-        if value.as_str().is_some_and(|v| !v.trim().is_empty()) {
-            env.insert(name.clone(), value.clone());
-        }
-    }
-    if !env.is_empty() {
-        config.insert("env".to_string(), Value::Object(env));
-    }
-    config
-}
-
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
@@ -504,38 +477,6 @@ mod tests {
         let shelves = categories(&it.entries);
         assert!(shelves.len() > 4);
         assert!(shelves[0].count >= shelves[1].count);
-    }
-
-    #[test]
-    fn native_workbench_catalogue_entry_becomes_a_configuration() {
-        let entry = Entry {
-            id: "notion".to_string(),
-            transport: "stdio".to_string(),
-            command: Some("docker".to_string()),
-            args: vec!["run".to_string(), "-i".to_string()],
-            env: HashMap::from([("FIXED".to_string(), "1".to_string())]),
-            ..Entry::default()
-        };
-        let mut supplied = Map::new();
-        supplied.insert("TOKEN".to_string(), json!("ntn_x"));
-        supplied.insert("BLANK".to_string(), json!("  "));
-
-        let written = config(&entry, &supplied);
-        assert_eq!(written["command"], json!("docker"));
-        assert_eq!(written["args"], json!(["run", "-i"]));
-        assert_eq!(written["env"]["TOKEN"], json!("ntn_x"));
-        assert_eq!(written["env"]["FIXED"], json!("1"));
-        // A box the user left empty is not written as an empty variable.
-        assert!(written["env"].get("BLANK").is_none());
-        // How a file names the kind of server is its provider's own.
-        assert!(written.get("type").is_none());
-
-        let remote = Entry {
-            transport: "http".to_string(),
-            url: Some("https://x.test/mcp".to_string()),
-            ..Entry::default()
-        };
-        assert_eq!(Value::Object(config(&remote, &Map::new())), json!({"url": "https://x.test/mcp"}));
     }
 
     #[test]

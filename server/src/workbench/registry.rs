@@ -2259,7 +2259,6 @@ impl WorkbenchRegistry {
                 | CommandKind::PluginInstallFromCatalogue
                 | CommandKind::MarketplaceRemove
                 | CommandKind::McpAdd
-                | CommandKind::McpAddFromCatalogue
                 | CommandKind::McpRemove
                 | CommandKind::McpSetEnabled
         ) {
@@ -2317,7 +2316,6 @@ impl WorkbenchRegistry {
             CommandKind::ProviderSettingsRead | CommandKind::ProviderSettingsWrite => cli.settings().or_refuse().map(drop),
             CommandKind::McpList
             | CommandKind::McpAdd
-            | CommandKind::McpAddFromCatalogue
             | CommandKind::McpRemove
             | CommandKind::McpSetEnabled => cli.mcp().or_refuse().map(drop),
             CommandKind::McpLogin
@@ -2475,17 +2473,6 @@ impl WorkbenchRegistry {
                 let search = Self::maybe(command, "search");
                 let listing = mcp_catalogue::browse(search).await;
                 serde_json::to_value(listing).map_err(|e| e.to_string())
-            }
-            CommandKind::McpAddFromCatalogue => {
-                let (cli, site) = self.site(command)?;
-                let entry: mcp_catalogue::Entry =
-                    serde_json::from_value(command.at("entry").clone())
-                        .map_err(|e| format!("entry is not a catalogue entry: {e}"))?;
-                let id = Self::maybe(command, "id").unwrap_or(&entry.id);
-                let supplied = command.at("env").as_object().cloned().unwrap_or_default();
-                let config = mcp_catalogue::config(&entry, &supplied);
-                let listing = mcp_servers::add(cli, &site, Self::field(command, "source")?, id, &config)?;
-                self.mcp_answer(cli, &site, command, listing)
             }
             CommandKind::ConnectorsList
             | CommandKind::ConnectorsDetail

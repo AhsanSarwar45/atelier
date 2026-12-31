@@ -21,9 +21,10 @@ pub trait Mcp: Send + Sync {
     /// The servers someone added there, read from files only.
     fn defined(&self, site: &Site) -> Result<Vec<Server>, String>;
     /// Every server the account itself brings to a chat there, read from files
-    /// only: its own, those of its plugins and those of its sign-in. In a
-    /// project, one that is switched off for the project is off here. The
-    /// sign-in is given where a file tells it.
+    /// only: its own, those of its plugins and those of its sign-in, and not
+    /// the repository's. In a project, one that is switched off for the
+    /// project is off here. Whether the user is signed in to it is given where
+    /// a file tells it.
     fn brought(&self, site: &Site) -> Result<Vec<Server>, String>;
     /// The `_meta` that makes one chat start without these servers, whatever
     /// the provider's files say. None when one of them cannot be left out.

@@ -46,7 +46,6 @@ wire_kinds!(CommandKind {
     AgentFilesDelete => "agent-files.delete",
     McpCatalogue => "mcp.catalogue",
     McpDetail => "mcp.detail",
-    McpAddFromCatalogue => "mcp.add-from-catalogue",
     McpList => "mcp.list",
     ConnectorsList => "connectors.list",
     ConnectorsDetail => "connectors.detail",

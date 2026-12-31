@@ -1384,7 +1384,6 @@ export type WbpCommand =
   | { type: 'agent-files.delete'; path: string; projectPath?: string; profileId?: string }
   | ({ type: 'provider-settings.read'; provider: Provider } & SettingsScope)
   | { type: 'mcp.catalogue'; search?: string }
-  | ({ type: 'mcp.add-from-catalogue'; provider: Provider; source: McpSource; entry: McpCatalogueEntry; id?: string; env?: Record<string, string> } & SettingsScope)
   | ({ type: 'mcp.list'; provider: Provider } & SettingsScope)
   | { type: 'sudo.status'; id: string }
   // With a challenge instead of an assertion, the user approves with their
