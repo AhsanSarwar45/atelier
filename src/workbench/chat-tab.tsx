@@ -10,7 +10,7 @@
 import { Fragment, memo, useCallback, useContext, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 
 import { AlertTriangle, AppWindow, ArrowDown, Ban, ArrowUp, Check, CheckCheck, Circle, ChevronDown, ChevronRight, Clock3, FileDiff, Folder, FolderGit2, Gauge, GitBranch, GitCommitHorizontal, ListChecks, ListFilter, MessageSquare, MoreHorizontal, PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Plus, SlidersHorizontal, Square, Star, UserRound, Users, Workflow, X } from 'lucide-react';
 
@@ -43,6 +43,7 @@ import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { Spinner } from '@/components/ui/spinner';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip } from '@/components/ui/tooltip';
+import { useRouter } from '@/hooks/use-router';
 import { useShutOnNavigation } from '@/hooks/use-shut-on-navigation';
 import { useSteadyCallback } from '@/hooks/use-steady-callback';
 import { useStickToBottom } from '@/hooks/use-stick-to-bottom';
@@ -55,6 +56,7 @@ import type { MentionPlace } from '@/lib/api';
 import { hueFor } from '@/lib/hue';
 import { animateAction, motionAllowed, prepareExit } from '@/lib/interaction-motion';
 import { isPhoneScreen, usePhoneScreen } from '@/lib/screen-width';
+import { confirmMove, pushAddress } from '@/lib/unsaved';
 import { cn } from '@/lib/utils';
 import { useWindowEdge } from '@/lib/window-edges';
 import { accountLabel } from '@/workbench/account-name';
@@ -88,7 +90,7 @@ import {
   writeUnsentImages,
   writeUnsentLine,
 } from '@/workbench/drafts';
-import { DrawnTranscript } from '@/workbench/drawn-transcript';
+import { DrawnTranscript, useUsedControls } from '@/workbench/drawn-transcript';
 import { FileDropTarget } from '@/workbench/file-drop';
 import { KindFilter, NothingShowing } from '@/workbench/filter-tree';
 import type { SubagentRow } from '@/workbench/fold';
@@ -1406,6 +1408,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   useLayoutEffect(() => {
     if (picked && whereFrom(new URLSearchParams(window.location.search)).chat === addressed) setPicked(null);
   }, [picked, addressed]);
+  const chatAddress = useCallback((id: string | null) => addressWith(params, { tab: 'chat', chat: id, message: null }), [params]);
   // `null` is a real address here: it is the chat screen with no chat on it,
   // which is where a launch that failed has to put them back.
   const open = useCallback(
@@ -1413,11 +1416,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     // project.txt before committing the new query, even for a cached chat.
     // Next's native history integration updates useSearchParams without that
     // round trip and keeps Back/Forward and copied chat addresses working.
-    (id: string | null) => {
-      if (!host) setPicked({ id });
-      window.history.pushState(null, '', addressWith(params, { tab: 'chat', chat: id, message: null }));
-    },
-    [params, host],
+    (id: string | null) => pushAddress(chatAddress(id), () => { if (!host) setPicked({ id }); }),
+    [chatAddress, host],
   );
   /**
    * The chat a click is making, while the server is still making it: the agent
@@ -1604,6 +1604,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     ...loadedView, ...ahead.view, loading: false,
     menu: { ...loadedView.menu, models: ahead.models, efforts: ahead.efforts, permissionModes: ahead.modes?.map((mode) => mode.id) ?? [] },
   } : loadedView), [fresh, loadedView, ahead.view, ahead.models, ahead.efforts, ahead.modes]);
+  const controls = useUsedControls(sessionId, view.snapshotSeq);
   // The name, the selected row and the message input are drawn first; the
   // transcript follows in a render that a further click can interrupt.
   const transcriptReady = useDeferredValue(sessionId) === sessionId;
@@ -1637,7 +1638,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   );
   // A checklist row opens that task's detail in the Tasks tab; Back returns here.
   const openTask = useCallback(
-    (number: number) => window.history.pushState(null, '', addressWith(params, { tab: 'tasks', task: number, message: null })),
+    (number: number) => pushAddress(addressWith(params, { tab: 'tasks', task: number, message: null })),
     [params],
   );
   // A follow-up's "Create task" writes into this chat's composer.
@@ -2004,14 +2005,14 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
    * The chat list's handlers, memoized so the list does not re-render while
    * this screen re-renders for every token an agent streams (bw-4slk).
    */
-  const openFromList = useCallback((id: string) => {
+  const openFromList = useCallback((id: string) => confirmMove(chatAddress(id), () => {
     setRailOpen(false);
     // A phone shows one thing at a time, and a chat picked from the list is
     // the thing asked for, so the diff steps aside for it. A wide screen keeps
     // the diff beside it, now showing the picked chat's own checkout.
     if (phone) closeDiff();
     open(id);
-  }, [open, phone, closeDiff]);
+  }), [chatAddress, open, phone, closeDiff]);
   /**
    * Fork a chat and open the fork. The server copies the transcript, so this
    * works the same while the chat is working. A message of the user goes into
@@ -3131,11 +3132,12 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
               // A place that is not yet a place cannot start a chat, and the
               // picker is already saying why underneath it.
               disabled={starting !== null || !newProviderAvailable || whereMissing !== null}
-              onClick={() => {
+              // The address of any chat but this one.
+              onClick={() => confirmMove(chatAddress('new'), () => {
                 setShowing(null);
                 setRailOpen(false);
                 void start(newProvider, newWhere, newProviderHasAccounts ? newAccount : undefined);
-              }}
+              })}
             >
               {starting ? 'Starting…' : 'Start chat'}
             </Button>
@@ -4036,7 +4038,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           <DrawnTranscript
             /* Scroll anchors and pending history requests belong to one snapshot.
                Live updates and unchanged reconnects keep the same virtualizer. */
-            key={`${sessionId}:${view.snapshotSeq}`}
+            key={`${sessionId}:${controls.snapshot}`}
+            used={controls.used}
             rows={drawn}
             loadedItems={view.items.length}
             primaryItems={view.items.filter((item) => !fromSubagent(item)).length}

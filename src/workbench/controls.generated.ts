@@ -122,7 +122,7 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
         "optional": true
       }
     ],
-    "link": "/project?id={project}&settings=connectors&pitem={provider}/{id}",
+    "link": "/project?id={project}&settings=connectors&pitem={provider}/{id}+{account}",
     "example": {
       "provider": "{provider}",
       "project": "PROJECT_ID",

@@ -8,10 +8,12 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 
+import { useRouter } from '@/hooks/use-router';
 import { useSteadyCallback } from '@/hooks/use-steady-callback';
 import { useHandheldScreen } from '@/lib/screen-width';
+import { pushAddress } from '@/lib/unsaved';
 import { cn } from '@/lib/utils';
 import { useAppIcons } from '@/sift/app-icons';
 import { useSift } from '@/sift/enabled';
@@ -129,12 +131,13 @@ function Window({ onCover }: { /** Told whether an open video hides the page of 
   /** In place of the open video, so that Back from the videos is the page it was opened over. */
   const toVideos = useSteadyCallback(() => router.replace(at(LISTS, lists.current)));
   const expand = useSteadyCallback(() => {
-    // The entry is for Back, which brings the video down.
+    // The entry is for Back, which brings the video down. The page stays.
+    // eslint-disable-next-line no-restricted-properties
     window.history.pushState(null, '', onLists ? `${VIDEO}?${kept}` : undefined);
     setOver(!onLists);
   });
   const show = useSteadyCallback((next: string) => {
-    if (onVideo) window.history.pushState(null, '', `${VIDEO}?${next}`);
+    if (onVideo) pushAddress(`${VIDEO}?${next}`);
     else setKept(next);
   });
   const change = useSteadyCallback<Parameters<ChangeAddress>, void>((edit) => {

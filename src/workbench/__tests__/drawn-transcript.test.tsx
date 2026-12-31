@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mentions } from '@/components/markdown-body';
 import { useStickToBottom, type StickToBottom } from '@/hooks/use-stick-to-bottom';
 import { widgetBlock, type ChatWidget } from '@/workbench/chat-widgets';
-import { DrawnTranscript, OVERSCAN, SCREENFUL } from '@/workbench/drawn-transcript';
+import { DrawnTranscript, OVERSCAN, SCREENFUL, useUsedControls } from '@/workbench/drawn-transcript';
 import type { LookableImage } from '@/workbench/protocol';
 import type { DrawnRow } from '@/workbench/system-messages';
 
@@ -44,6 +44,7 @@ function chat(given: {
   onOlder?: (() => Promise<{ added: number; hasOlder: boolean }>) | null;
 } = {}) {
   const pane = createRef<HTMLDivElement>();
+  const used = new Set<string>();
   let currentRows = given.rows ?? rows(400);
   let currentLoaded = given.loadedItems ?? currentRows.length;
   let currentSession = given.sessionId ?? 's';
@@ -61,6 +62,7 @@ function chat(given: {
         toTheEnd={given.stick?.toTheEnd ?? NOWHERE}
         stand={given.stick?.stand ?? STAND}
         onAdjusted={given.stick?.onAdjusted}
+        used={used}
       />
     </div>
   );
@@ -602,5 +604,19 @@ describe('transcript row resizing', () => {
     const before = rowOffset(box, 'm-7');
     resize(16, 240);
     expect(rowOffset(box, 'm-7')).toBe(before);
+  });
+});
+
+describe('the controls of the open chat', () => {
+  it('are drawn anew from each snapshot until the user has used one, and in the next chat', () => {
+    const { result, rerender } = renderHook(({ chat, seq }: { chat: string; seq: number }) => useUsedControls(chat, seq), { initialProps: { chat: 'a', seq: 1 } });
+    rerender({ chat: 'a', seq: 5 });
+    expect(result.current.snapshot).toBe(5);
+    result.current.used.add('message:m-1');
+    // The agent reconnects.
+    rerender({ chat: 'a', seq: 9 });
+    expect(result.current).toEqual({ used: new Set(['message:m-1']), snapshot: 5, sessionId: 'a' });
+    rerender({ chat: 'b', seq: 2 });
+    expect(result.current).toEqual({ used: new Set(), snapshot: 2, sessionId: 'b' });
   });
 });

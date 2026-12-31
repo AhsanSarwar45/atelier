@@ -33,7 +33,7 @@ const claudeSettings = () => JSON.parse(readFileSync(join(claudeDir, 'settings.j
 test('the unsandboxed-retry setting writes the boolean Claude Code reads', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/settings?section=claude&tab=permissions');
-  const control = page.locator('#setting-claude-sandbox-allowUnsandboxedCommands');
+  const control = page.locator('[id$="-setting-claude-sandbox-allowUnsandboxedCommands"]');
   await expect(control).toBeVisible();
   // Not "retry" or "forbid", neither of which Claude Code accepts.
   await control.click();
@@ -56,7 +56,7 @@ test('the Codex model list is the one its CLI reports, not a list of the app\'s 
   const offered = catalog.models.filter((model) => model.visibility === 'list');
   expect(offered.length).toBeGreaterThan(0);
   await page.goto('/settings?section=codex');
-  const control = page.locator('#setting-codex-model');
+  const control = page.locator('[id$="-setting-codex-model"]');
   for (const model of offered) {
     await expect(async () => {
       await control.click();
@@ -74,7 +74,7 @@ test('the Codex model list is the one its CLI reports, not a list of the app\'s 
   await page.screenshot({ path: join(results, 'desktop-codex-models.png') });
   await page.keyboard.press('Escape');
   // Its efforts are the CLI's too, not a list of the app's own.
-  await page.locator('#setting-codex-model_reasoning_effort').click();
+  await page.locator('[id$="-setting-codex-model_reasoning_effort"]').click();
   await expect(page.getByRole('option', { name: 'Provider default' })).toBeVisible();
   await expect.poll(async () => page.getByRole('option').count(), { timeout: 30_000 }).toBeGreaterThan(1);
   await page.waitForFunction(() => document.getAnimations().length === 0);
@@ -84,7 +84,7 @@ test('the Codex model list is the one its CLI reports, not a list of the app\'s 
 test('the two modes a project file cannot enable are offered only on the account', async ({ page, request }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/settings?section=claude&tab=permissions');
-  await page.locator('#setting-claude-permissions-defaultMode').click();
+  await page.locator('[id$="-setting-claude-permissions-defaultMode"]').click();
   await expect(page.getByRole('option', { name: /^Auto/ })).toBeVisible();
   await expect(page.getByRole('option', { name: /^Bypass/ })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -95,7 +95,7 @@ test('the two modes a project file cannot enable are offered only on the account
   expect(made.status(), await made.text()).toBe(201);
   const { id } = (await made.json()) as { id: string };
   await page.goto(`/project?id=${id}&settings=claude&ptab=permissions`);
-  await page.locator('#setting-claude-permissions-defaultMode').click();
+  await page.locator('[id$="-setting-claude-permissions-defaultMode"]').click();
   // Claude Code ignores these two from a project or local file, without a word.
   await expect(page.getByRole('option', { name: /^Auto/ })).toHaveCount(0);
   await expect(page.getByRole('option', { name: /^Bypass/ })).toHaveCount(0);
@@ -108,7 +108,7 @@ test('the two modes a project file cannot enable are offered only on the account
 test('a mistyped environment line refuses rather than emptying the variables', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/settings?section=claude');
-  const env = page.locator('#setting-claude-env');
+  const env = page.locator('[id$="-setting-claude-env"]');
   await env.fill('FOO=1\nBAR=2');
   await env.blur();
   await expect.poll(() => claudeSettings().env).toEqual({ FOO: '1', BAR: '2' });
@@ -117,7 +117,7 @@ test('a mistyped environment line refuses rather than emptying the variables', a
   // nothing but typos wrote `{}` over everything that was there.
   await env.fill('FOO=1\nBAR');
   await env.blur();
-  await expect(page.getByTestId('setting-claude-env-wrong')).toContainText('Use NAME=value');
+  await expect(page.getByTestId('setting-env').getByTestId('setting-wrong')).toContainText('Use NAME=value');
   expect(claudeSettings().env).toEqual({ FOO: '1', BAR: '2' });
   await page.screenshot({ path: join(results, 'desktop-claude-env-refused.png') });
 
@@ -130,7 +130,7 @@ test('a mistyped environment line refuses rather than emptying the variables', a
 test('transcripts can be kept for longer than the limit this screen invented', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/settings?section=claude');
-  const days = page.locator('#setting-claude-cleanupPeriodDays');
+  const days = page.locator('[id$="-setting-claude-cleanupPeriodDays"]');
   await expect(days).toHaveAttribute('min', '1');
   // Claude Code documents a minimum of 1 and no maximum.
   await expect(days).not.toHaveAttribute('max', /./);
@@ -146,14 +146,14 @@ test('an approval policy written as a table is shown, not flattened', async ({ p
   await page.goto('/settings?section=codex&tab=permissions');
   const policy = page.getByTestId('setting-approval_policy');
   await expect(policy).toBeVisible();
-  await expect(page.getByTestId('setting-codex-approval_policy-table')).toContainText('granular');
+  await expect(page.getByTestId('setting-approval_policy').getByTestId('setting-table')).toContainText('granular');
   // Reading the page does not rewrite it.
   expect(readFileSync(join(codexHome, 'config.toml'), 'utf8')).toContain('[approval_policy.granular]');
   await page.screenshot({ path: join(results, 'desktop-codex-granular.png') });
 
   // Replacing it is a deliberate click, and then the choice writes as usual.
-  await page.getByTestId('setting-codex-approval_policy-replace').click();
-  await page.locator('#setting-codex-approval_policy').click();
+  await page.getByTestId('setting-approval_policy').getByTestId('setting-replace').click();
+  await page.locator('[id$="-setting-codex-approval_policy"]').click();
   await page.getByRole('option', { name: 'Never' }).click();
   await expect.poll(() => readFileSync(join(codexHome, 'config.toml'), 'utf8')).toContain('approval_policy = "never"');
 });

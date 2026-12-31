@@ -13,11 +13,12 @@
 
 import { Suspense, useCallback, useEffect, useMemo } from 'react';
 
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 
 import { useAppPage } from '@/components/settings/app-page';
 import { changedAddress, movedAddress } from '@/components/settings/settings-map';
 import { SettingsScreen } from '@/components/settings/settings-screen';
+import { useRouter } from '@/hooks/use-router';
 import { stepsOut } from '@/lib/address';
 
 function Settings() {

@@ -443,16 +443,16 @@ test('its settings page has its defaults, the commands it always allows and its 
   await expect(page.getByTestId('settings-section-claude')).toBeVisible({ timeout: 60_000 });
   await shoot(page, 'settings-page');
   const section = page.getByTestId('provider-section-deepseek');
-  await section.locator('#setting-deepseek-permission').click();
+  await section.locator('[id$="-setting-deepseek-permission"]').click();
   await page.getByRole('option', { name: 'Full access' }).click();
   await expect.poll(saved).toMatchObject({ permission: 'danger-full-access' });
-  await section.locator('#setting-deepseek-permission').click();
+  await section.locator('[id$="-setting-deepseek-permission"]').click();
   await page.getByRole('option', { name: 'Read only' }).click();
   await expect.poll(saved).toMatchObject({ permission: 'read-only' });
 
   await section.getByRole('tab', { name: 'Permissions' }).click();
-  await section.locator('#setting-deepseek-allow-workspace-write').fill('/work: cargo test');
-  await section.locator('#setting-deepseek-allow-workspace-write').blur();
+  await section.locator('[id$="-setting-deepseek-allow-workspace-write"]').fill('/work: cargo test');
+  await section.locator('[id$="-setting-deepseek-allow-workspace-write"]').blur();
   await expect.poll(saved).toMatchObject({ allow: { 'workspace-write': ['/work: cargo test'] } });
   await shoot(page, 'settings-page-permissions');
 

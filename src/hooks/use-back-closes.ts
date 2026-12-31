@@ -19,6 +19,7 @@ export function useBackCloses(onBack: () => boolean): () => void {
   const leaving = useRef(false);
   useEffect(() => {
     // Next keeps the page's own state in the entry, and needs it in this one.
+    // eslint-disable-next-line no-restricted-properties -- the address stays the same
     const enter = () => window.history.pushState(window.history.state, '');
     // Once: React runs an effect twice while the app is developed.
     if (!entered.current) enter();

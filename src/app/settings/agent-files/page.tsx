@@ -6,9 +6,9 @@
 
 import { useEffect } from 'react';
 
-import { useRouter } from 'next/navigation';
 
 import { settingsHref } from '@/components/settings/settings-map';
+import { useRouter } from '@/hooks/use-router';
 
 export default function AgentFilesPage() {
   const router = useRouter();

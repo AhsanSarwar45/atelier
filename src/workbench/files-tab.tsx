@@ -32,13 +32,14 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 
 import { PanelLeft, PanelRight, PanelRightClose, Search } from 'lucide-react';
 
 import { TabLead, TabTrail, ToolButton } from '@/components/shell';
 import { Picker } from '@/components/ui/picker';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
+import { useRouter } from '@/hooks/use-router';
 import { useShutOnNavigation } from '@/hooks/use-shut-on-navigation';
 import { addressWith } from '@/lib/address';
 import * as api from '@/lib/api';

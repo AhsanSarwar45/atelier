@@ -46,8 +46,9 @@ import {
   type ReactNode,
 } from 'react';
 
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 
+import { useRouter } from '@/hooks/use-router';
 import { addressWith } from '@/lib/address';
 import * as api from '@/lib/api';
 import { openLocalPath } from '@/workbench/open-local-path';

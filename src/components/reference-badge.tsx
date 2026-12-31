@@ -19,7 +19,7 @@
  */
 'use client';
 
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 
 
 import { FileDiff, GitMerge, Grid2x2Plus, Grid3x3, ListChecks, ListPlus, MessageSquare, ScanSearch, Sparkles } from 'lucide-react';
@@ -28,6 +28,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
+import { useRouter } from '@/hooks/use-router';
 import { addressWith, lineFrom } from '@/lib/address';
 import { classesFor, type Tone } from '@/lib/state-styles';
 import { cn } from '@/lib/utils';

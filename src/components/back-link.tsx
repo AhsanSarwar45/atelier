@@ -18,12 +18,13 @@
 import { useCallback, type MouseEvent } from 'react';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 
 import { ArrowLeft } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { somewhereBehind } from '@/lib/address';
+import { useRouter } from '@/hooks/use-router';
+import { addressBehind, somewhereBehind } from '@/lib/address';
+import { confirmMove } from '@/lib/unsaved';
 import { cn } from '@/lib/utils';
 
 export function BackLink({
@@ -50,13 +51,12 @@ export function BackLink({
   const stepBack = useCallback(
     (e: MouseEvent<HTMLAnchorElement>) => {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      const n = typeof steps === 'function' ? steps() : steps;
-      if (n < 1 || !somewhereBehind()) return;
       e.preventDefault();
-      if (n === 1) router.back();
-      else window.history.go(-n);
+      const n = typeof steps === 'function' ? steps() : steps;
+      if (n < 1 || !somewhereBehind()) router.push(href);
+      else confirmMove(addressBehind(n) ?? href, () => (n === 1 ? router.back() : window.history.go(-n)));
     },
-    [router, steps],
+    [router, steps, href],
   );
   return (
     // Ink named from the app's own text scale: the quiet button style is written
@@ -75,7 +75,7 @@ export function BackLink({
       className={cn('shrink-0 text-t-tertiary hover:bg-surface-overlay hover:text-t-primary', className)}
       asChild
     >
-      <Link href={href} data-testid={rest['data-testid'] ?? 'back-arrow'} onClick={stepBack}>
+      <Link href={href} data-testid={rest['data-testid'] ?? 'back-arrow'} onClick={stepBack} data-asks-itself="">
         <ArrowLeft className="h-4 w-4 opacity-100" />
         <span className="sr-only">{label}</span>
       </Link>

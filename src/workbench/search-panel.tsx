@@ -15,9 +15,9 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
-import { useRouter } from 'next/navigation';
 
 import { Badge } from '@/components/ui/badge';
+import { useRouter } from '@/hooks/use-router';
 import * as api from '@/lib/api';
 import { Excerpt, Heading, PLACE, TITLE } from '@/search/parts';
 import { Marked, Search } from '@/search/search';

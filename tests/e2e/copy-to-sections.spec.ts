@@ -50,9 +50,9 @@ test('a Claude account gives another its defaults, and leaves the rest alone', a
   // Something to copy.
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/settings?section=claude&account=system');
-  await page.locator('#setting-claude-effortLevel').click();
+  await page.locator('[id$="-setting-claude-effortLevel"]').click();
   await page.getByRole('option', { name: /^Medium/ }).click();
-  await expect(page.locator('#setting-claude-effortLevel')).toContainText('Medium');
+  await expect(page.locator('[id$="-setting-claude-effortLevel"]')).toContainText('Medium');
 
   // Every section is on the sheet, each with a box of its own.
   await page.getByTestId('copy-to-accounts-claude').click();

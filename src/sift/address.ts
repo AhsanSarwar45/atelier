@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { usePathname, useSearchParams } from 'next/navigation';
 
+import { pushAddress } from '@/lib/unsaved';
 import { drawnAlready, openedByName } from '@/sift/list';
 import { LISTS, VIDEO } from '@/sift/paths';
 
@@ -63,8 +64,7 @@ export function useAddress() {
   const open = useCallback((next: Partial<Address>) => {
     openedByName();
     const whole = read(new URLSearchParams(hrefOf(next).split('?')[1]));
-    setAddress(whole);
-    window.history.pushState(null, '', hrefOf(whole));
+    pushAddress(hrefOf(whole), () => setAddress(whole));
   }, []);
   /** Another choice in the same section. */
   const choose = useCallback((change: Partial<Address>) => {

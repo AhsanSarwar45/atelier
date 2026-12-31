@@ -19,23 +19,20 @@ import { useFieldIds } from '@/hooks/use-field-ids';
 import { tasks as tasksApi, type TasksSetting, type TasksSettingName, type TasksSwitchState } from '@/lib/api';
 import { failure } from '@/workbench/grids/cell-detail';
 
-const SETTINGS: Array<{ name: TasksSettingName; label: string; id: string; description: string }> = [
+const SETTINGS: Array<{ name: TasksSettingName; label: string; description: string }> = [
   {
     name: 'enabled',
     label: 'Use tasks',
-    id: 'use-tasks',
     description: "Tasks, proposals and coverage grids. When disabled, chats don't receive task instructions and the Tasks tab is hidden. Open chats update automatically.",
   },
   {
     name: 'approval',
     label: 'Require approval',
-    id: 'require-approval',
     description: 'Agents ask you before they create a task. When disabled, they create and start the tasks they need. Open chats update automatically.',
   },
   {
     name: 'merge',
     label: 'Require merge',
-    id: 'require-merge',
     description: 'A task with commits is done only once they are merged into the target branch. Agents merge before done, or after you approve.',
   },
 ];
@@ -84,6 +81,7 @@ function MergeBranch({ state, projectId, save }: {
 }
 
 export function TasksSwitch({ projectId }: { projectId?: string | null }) {
+  const fieldId = useFieldIds();
   const [state, setState] = useState<TasksSwitchState | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
 
@@ -118,7 +116,8 @@ export function TasksSwitch({ projectId }: { projectId?: string | null }) {
 
   return (
     <SettingsGroup data-testid="tasks-switch">
-      {SETTINGS.map(({ name, label, id, description }) => {
+      {SETTINGS.map(({ name, label, description }) => {
+        const id = fieldId(name);
         const setting = pick(state, name);
         if (!projectId) {
           return (

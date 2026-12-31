@@ -9,8 +9,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
-import { useRouter } from 'next/navigation';
 
+import { useRouter } from '@/hooks/use-router';
 import { request } from '@/lib/api';
 
 /** What the app is called wherever it is named beside Atelier itself. */

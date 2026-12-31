@@ -28,7 +28,7 @@ export function McpServerControl({ provider, id, account }: { provider: Provider
 
 /** A server of a project's own files, or one of the account that is off there. */
 export function ProjectServerControl({ provider, project: projectId, id, account }: { provider: Provider; project: string; id: string; account?: string }) {
-  const { project, error, refetch } = useProject(projectId);
+  const { project, error, refetch } = useProject(projectId, { aside: true });
   if (error) return <ReadFailed what="Couldn’t load the project." why={error.message} onRetry={() => void refetch()} />;
   if (!project) return <Spinner label="Loading…" size="sm" />;
   return <RepositoryServers projectId={project.id} place={project.name} folder={project.localPath || project.path} only={{ provider, id, profileId: account }} />;

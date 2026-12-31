@@ -24,6 +24,22 @@ export const SCREENFUL = 40;
 /** Rows just outside the viewport, mounted before they are seen. */
 export const OVERSCAN = 8;
 
+/** The rows of a chat whose control the user has used, by key. */
+type UsedRows = Set<string>;
+
+/**
+ * The controls of the open chat, and the snapshot it is drawn from. The chat
+ * is drawn anew from each new snapshot, which a reconnect can bring, until the
+ * user has used a control: it holds what it was given, such as typed text, an
+ * open tab or a sign-in that is waiting for the browser.
+ */
+export function useUsedControls(sessionId: string | null, snapshotSeq: number | null): { used: UsedRows; snapshot: number | null } {
+  const kept = useRef({ sessionId, used: new Set<string>(), snapshot: snapshotSeq });
+  if (kept.current.sessionId !== sessionId) kept.current = { sessionId, used: new Set(), snapshot: snapshotSeq };
+  if (kept.current.used.size === 0) kept.current.snapshot = snapshotSeq;
+  return kept.current;
+}
+
 interface DrawnTranscriptProps {
   rows: DrawnRow[];
   loadedItems: number;
@@ -41,6 +57,8 @@ interface DrawnTranscriptProps {
   toTheEnd: StickToBottom['toTheEnd'];
   stand: StickToBottom['stand'];
   onAdjusted?: StickToBottom['onAdjusted'];
+  /** These rows stay mounted out of view. */
+  used: UsedRows;
 }
 
 const rowKey = (row: DrawnRow): string => row.row === 'machine'
@@ -145,6 +163,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
   toTheEnd,
   stand,
   onAdjusted,
+  used,
 }: DrawnTranscriptProps) {
   const loading = useRef(false);
   const historyRequest = useRef(0);
@@ -189,13 +208,6 @@ export const DrawnTranscript = memo(function DrawnTranscript({
     onAdjusted?.(box.scrollTop);
   };
 
-  /**
-   * The rows whose control the user has used. They stay mounted out of view,
-   * because a control holds what it was given: typed text, an open tab, a
-   * sign-in that is waiting for the browser.
-   */
-  const used = useRef(new Set<string>());
-
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => pane.current,
@@ -220,8 +232,8 @@ export const DrawnTranscript = memo(function DrawnTranscript({
     overscan: OVERSCAN,
     rangeExtractor: (range) => {
       const seen = defaultRangeExtractor(range);
-      if (!used.current.size) return seen;
-      const kept = rows.flatMap((row, index) => (used.current.has(rowKey(row)) ? index : []));
+      if (!used.size) return seen;
+      const kept = rows.flatMap((row, index) => (used.has(rowKey(row)) ? index : []));
       return [...new Set([...seen, ...kept])].sort((a, b) => a - b);
     },
     initialMeasurementsCache: heights.get(sessionId),
@@ -488,7 +500,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
         const row = rows[item.index]!;
         // Also heard from the dialogs a control opens, which are its children to React.
         const touched = (event: SyntheticEvent<HTMLElement>) => {
-          if (event.currentTarget.querySelector('[data-control]')) used.current.add(rowKey(row));
+          if (event.currentTarget.querySelector('[data-control]')) used.add(rowKey(row));
         };
         return (
           <div

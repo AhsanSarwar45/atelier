@@ -23,6 +23,8 @@ const SettingsPageControl = dynamic(() => import('@/workbench/controls/settings-
 function controlLink(widget: ControlWidget, control: AppControl | undefined): string {
   return (control?.link ?? '/settings')
     .replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(widget.params?.[name] ?? ''))
+    // A parameter that was not named.
+    .replace(/\+(?=&|$)/g, '')
     .replace(/[?&]\w+=(?=&|$)/g, '')
     .replace(/^([^?]*)&/, '$1?');
 }

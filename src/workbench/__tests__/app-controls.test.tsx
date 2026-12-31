@@ -60,6 +60,12 @@ describe('control widgets', () => {
     expect(await screen.findByRole('link', { name: 'Open in settings' })).toHaveAttribute('href', href);
   });
 
+  it.each([[undefined, 'claude/linear'], ['work', 'claude/linear work']])('links a project\'s server to its page, for the account %s', async (account, item) => {
+    render(<ChatWidgetView widget={{ type: 'control', control: 'mcp.project-server', params: { provider: 'claude', project: 'p1', id: 'linear', ...(account && { account }) } }} />);
+    const link = await screen.findByRole('link', { name: 'Open in settings' });
+    expect(new URL(link.getAttribute('href')!, 'http://x').searchParams.get('pitem')).toBe(item);
+  });
+
   it('shows an MCP server that needs sign-in, and Sign in starts the app\'s sign-in', async () => {
     answer = (body) => body.type === 'mcp.list' ? server('notSignedIn') : { url: 'https://auth.example.test/authorize' };
     render(<ChatWidgetView widget={mcp} />);

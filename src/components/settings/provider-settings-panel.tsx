@@ -39,6 +39,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
+import { useFieldIds } from '@/hooks/use-field-ids';
 import { cn } from '@/lib/utils';
 import { savedModel, type ProviderDefaultsReply } from '@/workbench/model-rows';
 import type { Provider } from '@/workbench/protocol';
@@ -127,11 +128,11 @@ function ChoiceControl({
     return (
       <div className="flex items-center gap-2">
         <Tooltip label={JSON.stringify(table)}>
-          <Badge variant="secondary" size="sm" data-testid={`${id}-table`}>
+          <Badge variant="secondary" size="sm" data-testid="setting-table">
             {control.table} — set in the file
           </Badge>
         </Tooltip>
-        <Button variant="outline" size="sm" onClick={() => setReplacing(true)} data-testid={`${id}-replace`}>
+        <Button variant="outline" size="sm" onClick={() => setReplacing(true)} data-testid="setting-replace">
           Replace…
         </Button>
       </div>
@@ -298,7 +299,7 @@ function LinesControl({
         spellCheck={false}
       />
       {wrong && (
-        <p className="text-xs text-danger" role="alert" data-testid={`${id}-wrong`}>
+        <p className="text-xs text-danger" role="alert" data-testid="setting-wrong">
           {wrong}
         </p>
       )}
@@ -398,6 +399,7 @@ export function ProviderSettingsPanel({
   const [attempt, setAttempt] = useState(0);
   const scopeKey = JSON.stringify(scope);
   const drawn = useMemo(() => schema.pages.find((p) => p.id === page), [schema, page]);
+  const fieldId = useFieldIds();
   const hasDefaults = drawn?.groups.some((group) => group.settings.some((def) => def.default)) ?? false;
 
   useEffect(() => {
@@ -469,7 +471,7 @@ export function ProviderSettingsPanel({
               const own = def.default ? (defaults && SAVED[def.default](defaults)) : target ? getPath(target.value, def.key) : undefined;
               const inForce = effective(view, schema.layers, def.key);
               const elsewhere = inForce.layer !== null && inForce.layer.id !== layer;
-              const id = `setting-${provider}-${def.key.replace(/\W+/g, '-')}`;
+              const id = fieldId(`setting-${provider}-${def.key.replace(/\W+/g, '-')}`);
               const unset = elsewhere ? `Inherited (${valueName(def.control, inForce.value)})` : providerDefault(def.default === 'model' && !own ? defaults?.defaultModel?.displayName : undefined);
               const wide = def.control.kind === 'list' || def.control.kind === 'map';
               return (

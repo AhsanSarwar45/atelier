@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 
 import { EllipsisVertical, Folder, Home, ListTodo, MessageSquare } from 'lucide-react';
 
@@ -18,9 +18,11 @@ import { Overlay } from '@/components/ui/overlay';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useProject } from '@/hooks/use-project';
+import { useRouter } from '@/hooks/use-router';
 import { useTasksOn } from '@/hooks/use-tasks-on';
 import { useTheme } from '@/hooks/use-theme';
 import { addressWith, showGrids, showTask, stepsOut, whereFrom } from '@/lib/address';
+import { forgetUnsaved } from '@/lib/unsaved';
 import { projectDir } from '@/lib/utils';
 import { SearchOpener } from '@/search/opener';
 import { WorkbenchStatus } from '@/workbench/globals';
@@ -346,7 +348,10 @@ function ProjectTabs() {
             backHref={addressWith(params, { settings: null, ptab: null, pitem: null, connector: null, find: null })}
             backSteps={() => stepsOut((url) => !url.searchParams.has('settings'), settingsPushes.current)}
             onUpdated={refetch}
-            onGone={() => router.push('/')}
+            onGone={(how) => {
+              if (how === 'deleted') forgetUnsaved();
+              router.push('/');
+            }}
           />
         </Overlay>
       )}

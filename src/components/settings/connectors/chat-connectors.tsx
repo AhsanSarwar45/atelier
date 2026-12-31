@@ -36,8 +36,8 @@ function serverHref({ provider, profileId }: ConnectorAccount, server: string): 
 }
 
 /** The page of a server of the project, or of one kept out of it. */
-function projectServerHref(projectId: string, provider: string, server: string): string {
-  return `/project?${new URLSearchParams({ id: projectId, settings: 'connectors', pitem: `${provider}/${server}` })}`;
+function projectServerHref(projectId: string, { provider, profileId }: ConnectorAccount, server: string): string {
+  return `/project?${new URLSearchParams({ id: projectId, settings: 'connectors', pitem: `${provider}/${server} ${profileId}` })}`;
 }
 
 interface ChatConnectorsProps {
@@ -97,7 +97,7 @@ function Connectors({ sessionId, projectId, shown, state, account }: ChatConnect
     if (id !== null) return connectorHref(id);
     if (!account || server === null) return undefined;
     if (!ofProject) return serverHref(account, server);
-    return projectId === null ? undefined : projectServerHref(projectId, account.provider, server);
+    return projectId === null ? undefined : projectServerHref(projectId, account, server);
   };
   const row = (c: ChatConnector, at: number, has: boolean) => {
     const connector = list?.connectors.find((one) => one.id === c.id);

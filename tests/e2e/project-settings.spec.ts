@@ -40,7 +40,7 @@ test('a section opens from the project bar and a provider setting lands in the p
     await page.getByTestId('settings-section-claude').click();
     await expect(page).toHaveURL(/settings=claude/);
     await expect(page.getByTestId('provider-settings-claude-defaults')).toBeVisible();
-    await page.locator('#setting-claude-effortLevel').click();
+    await page.locator('[id$="-setting-claude-effortLevel"]').click();
     await page.getByRole('option', { name: /^Low/ }).click();
     await expect.poll(() => existsSync(join(repo, '.claude', 'settings.json'))).toBe(true);
     expect(JSON.parse(readFileSync(join(repo, '.claude', 'settings.json'), 'utf8')).effortLevel).toBe('low');
@@ -50,7 +50,7 @@ test('a section opens from the project bar and a provider setting lands in the p
     await page.getByRole('option', { name: /Only me/ }).click();
     await page.getByTestId('provider-tab-permissions').click();
     await expect(page).toHaveURL(/ptab=permissions/);
-    await page.locator('#setting-claude-permissions-defaultMode').click();
+    await page.locator('[id$="-setting-claude-permissions-defaultMode"]').click();
     await page.getByRole('option', { name: /^Plan/ }).click();
     await expect.poll(() => existsSync(join(repo, '.claude', 'settings.local.json'))).toBe(true);
     expect(JSON.parse(readFileSync(join(repo, '.claude', 'settings.local.json'), 'utf8')).permissions.defaultMode).toBe('plan');
@@ -58,7 +58,7 @@ test('a section opens from the project bar and a provider setting lands in the p
 
     await page.getByTestId('settings-section-codex').click();
     await expect(page.getByTestId('provider-settings-codex-defaults')).toBeVisible();
-    await page.locator('#setting-codex-model_reasoning_effort').click();
+    await page.locator('[id$="-setting-codex-model_reasoning_effort"]').click();
     await page.getByRole('option', { name: /^Low/ }).click();
     await expect.poll(() => existsSync(join(repo, '.codex', 'config.toml'))).toBe(true);
     expect(readFileSync(join(repo, '.codex', 'config.toml'), 'utf8')).toMatch(/model_reasoning_effort = "low"/);

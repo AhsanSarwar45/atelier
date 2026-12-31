@@ -8,7 +8,6 @@
 
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from 'react';
 
-import { useRouter } from 'next/navigation';
 
 import { useAppPage } from '@/components/settings/app-page';
 import { useProjectPage, type ProjectPageProps } from '@/components/settings/project-page';
@@ -19,6 +18,8 @@ import { UnsavedChanges, useConfirmDiscard } from '@/components/settings/unsaved
 import { Button } from '@/components/ui/button';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { useProject, type ProjectWithTags } from '@/hooks/use-project';
+import { useRouter } from '@/hooks/use-router';
+import { forgetUnsaved } from '@/lib/unsaved';
 import { cn } from '@/lib/utils';
 import { ChatPlaceContext } from '@/workbench/chat-place';
 import { SYSTEM_PROFILE } from '@/workbench/protocol';
@@ -161,7 +162,10 @@ function ProjectPage({ at }: At) {
   const gone: ProjectPageProps['onGone'] = (how) => {
     if (how !== 'deleted') void refetch();
     // The chat went with its project.
-    else if (id === chat?.projectId) router.push('/');
+    else if (id === chat?.projectId) {
+      forgetUnsaved();
+      router.push('/');
+    }
     else setDeleted(project?.name ?? '');
   };
   if (deleted !== null) return <p className="text-sm text-t-tertiary">{deleted} was deleted</p>;

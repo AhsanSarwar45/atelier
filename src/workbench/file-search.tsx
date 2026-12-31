@@ -13,8 +13,9 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 
+import { useRouter } from '@/hooks/use-router';
 import { addressWith } from '@/lib/address';
 import * as api from '@/lib/api';
 import { Heading, PLACE } from '@/search/parts';

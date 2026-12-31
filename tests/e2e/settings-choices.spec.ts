@@ -21,7 +21,7 @@ test.beforeAll(() => {
 test('language is chosen from a list, and output styles are in Agent guidance', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/settings?section=claude');
-  await page.locator('#setting-claude-language').click();
+  await page.locator('[id$="-setting-claude-language"]').click();
   await page.getByRole('option', { name: 'Japanese' }).click();
   await expect.poll(() => JSON.parse(readFileSync(join(claudeDir, 'settings.json'), 'utf8')).language).toBe('Japanese');
 

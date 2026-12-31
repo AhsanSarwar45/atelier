@@ -11,7 +11,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { useRouter } from 'next/navigation';
 
 import { ArrowLeft, BookMarked, GitMerge, Plus, Save, Trash2 } from 'lucide-react';
 
@@ -25,6 +24,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { useFieldIds } from '@/hooks/use-field-ids';
+import { useRouter } from '@/hooks/use-router';
 import { addressWith } from '@/lib/address';
 import { request } from '@/lib/api';
 import { LedgerEntries, type LedgerEntry } from '@/workbench/ledger-view';
@@ -151,7 +151,7 @@ function TopicPage({ projectId, topic, topics, onChanged, onBack }: {
 }) {
   const fieldId = useFieldIds();
   const router = useRouter();
-  const { confirmLeave, confirmNavigate } = useConfirmDiscard();
+  const { confirmLeave } = useConfirmDiscard();
   const start = { name: topic?.name ?? '', slug: topic?.slug ?? '', summary: topic?.summary ?? '' };
   const [draft, setDraft] = useState(start);
   // A new topic's ID follows its name until it is typed manually.
@@ -207,7 +207,7 @@ function TopicPage({ projectId, topic, topics, onChanged, onBack }: {
   }
 
   function openChat(chat: string) {
-    confirmNavigate(() => router.push(addressWith(new URLSearchParams({ id: projectId }), { tab: 'chat', chat })));
+    router.push(addressWith(new URLSearchParams({ id: projectId }), { tab: 'chat', chat }));
   }
 
   const mergeName = others.find((t) => t.slug === into)?.name ?? '';

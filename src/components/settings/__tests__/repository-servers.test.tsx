@@ -99,6 +99,41 @@ it('lets an account’s own server into the project, and keeps its row to take i
   await waitFor(() => expect(calls('mcp.set-enabled')[1]).toEqual({ ...said, enabled: false }));
 });
 
+it('keeps the row of an account’s own server that is taken out again before the list is read', async () => {
+  const off = server({ id: 'notes', name: 'notes', source: 'user', file: 'Account', on: false, switchable: false, ofAccount: true, accounts: [account('work', null)] });
+  listed = [off];
+  draw();
+  fireEvent.click(await screen.findByTestId('repository-switch-notes'));
+  listed = [];
+  await waitFor(() => expect(calls('mcp.set-enabled')).toHaveLength(1));
+  window.dispatchEvent(new Event('focus'));
+  await waitFor(() => expect(calls('connectors.repository')).toHaveLength(2));
+  await waitFor(() => expect(screen.getByTestId('repository-switch-notes')).toBeEnabled());
+  fireEvent.click(screen.getByTestId('repository-switch-notes'));
+  await waitFor(() => expect(calls('mcp.set-enabled')).toHaveLength(2));
+  expect(screen.getByTestId('repository-switch-notes')).not.toBeChecked();
+});
+
+it('still says what replaces a server after its switch is refused', async () => {
+  listed = [server({ on: false, replacedBy: { id: 'c1', name: 'Docs · Acme' } })];
+  refused = 'connectors.repository.switch';
+  draw();
+  fireEvent.click(await screen.findByTestId('repository-switch-docs'));
+  await waitFor(() => expect(calls('connectors.repository.switch')).toHaveLength(1));
+  expect(await screen.findByText('Replaced by Docs · Acme')).toBeVisible();
+});
+
+it.each([
+  ['of the account the address names', 'made-up/notes home', 'home'],
+  ['of the repository', 'made-up/docs work', '.mcp.json'],
+  ['of the repository, for an account that does not read it', 'made-up/docs gone', '.mcp.json'],
+])('opens the page of a server %s', async (_which, item, has) => {
+  const own = (profileId: string) => server({ id: 'notes', name: 'notes', source: 'user', file: 'Account', on: false, ofAccount: true, accounts: [account(profileId, 'notSignedIn')] });
+  listed = [server({ accounts: [account('work', 'signedIn')] }), own('work'), own('home')];
+  render(<RepositoryServers projectId="p1" place="Keystone" folder="/dev/keystone" item={item} onItem={() => {}} />);
+  expect(await screen.findByTestId('repository-dialog')).toHaveTextContent(has);
+});
+
 it('shows a chat its own server and its own account alone', async () => {
   listed = [server({ accounts: [account('work', 'signedIn'), account('home', 'notSignedIn')] }), server({ id: 'other', name: 'other' })];
   draw({ provider: 'made-up', id: 'docs', profileId: 'work' });

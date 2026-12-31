@@ -33,9 +33,32 @@
         "varsIgnorePattern": "^_",
         "caughtErrorsIgnorePattern": "^_"
       }
+    ],
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "next/navigation",
+            "importNames": ["useRouter"],
+            "message": "Use useRouter from @/hooks/use-router. It asks before text typed on a settings page is lost."
+          }
+        ]
+      }
+    ],
+    "no-restricted-properties": [
+      "error",
+      {
+        "property": "pushState",
+        "message": "Use pushAddress from @/lib/unsaved. It asks before text typed on a settings page is lost."
+      }
     ]
   },
   "overrides": [
+    {
+      "files": ["**/__tests__/**", "tests/**"],
+      "rules": { "no-restricted-imports": "off", "no-restricted-properties": "off" }
+    },
     {
       "files": ["src/components/settings/**/*.tsx", "src/workbench/*-settings.tsx", "src/sift/settings*.tsx"],
       "excludedFiles": ["**/__tests__/**", "src/components/settings/settings-search.tsx"],

@@ -177,6 +177,12 @@ export function somewhereBehind(): boolean {
   return window.history.length > 1;
 }
 
+/** The address `steps` entries behind this one. Null where the browser does not tell. */
+export function addressBehind(steps: number): string | null {
+  const nav = (window as { navigation?: { currentEntry?: { index: number }; entries(): { url: string | null }[] } }).navigation;
+  return nav?.currentEntry ? nav.entries()[nav.currentEntry.index - steps]?.url ?? null : null;
+}
+
 /**
  * How many entries back the nearest one that `leaves` says is outside a
  * screen is — the arrow that closes a screen drawn over the address steps over

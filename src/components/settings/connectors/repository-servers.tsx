@@ -31,6 +31,16 @@ import { sendCommand } from '@/workbench/use-session';
 const itemOf = (s: RepositoryServer) => `${s.provider}/${s.id}`;
 /** One of an account's own is a row for each account. */
 const keyOf = (s: RepositoryServer) => [itemOf(s), s.source, ...(s.ofAccount ? s.accounts.map((a) => a.profileId) : [])].join(' ');
+/** The server an address names. A chat's link has the account but not where the server is from. */
+function openedOf(servers: RepositoryServer[], opened: string): RepositoryServer | undefined {
+  const [item] = opened.split(' ');
+  return (
+    servers.find((s) => keyOf(s) === opened) ??
+    servers.find((s) => s.accounts.some((a) => `${itemOf(s)} ${a.profileId}` === opened)) ??
+    servers.find((s) => itemOf(s) === item && !s.ofAccount) ??
+    servers.find((s) => itemOf(s) === opened)
+  );
+}
 const lacksSignIn = (a: RepositoryServerAccount) => a.auth !== null && a.auth !== 'signedIn' && a.actions.includes('signIn');
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -73,10 +83,16 @@ function useServers(projectId: string) {
     };
   }, [again]);
 
-  const draw = (server: RepositoryServer, on: boolean) => {
+  const draw = (server: RepositoryServer, on: boolean, replacedBy: RepositoryServer['replacedBy'] = null) => {
     const key = keyOf(server);
-    if (server.ofAccount) setLetIn((was) => [...was.filter((s) => keyOf(s) !== key), ...(on ? [{ ...server, on }] : [])]);
-    setListed((was) => was && was.map((s) => (keyOf(s) === key ? { ...s, on, replacedBy: null } : s)));
+    const now = { ...server, on, replacedBy };
+    if (server.ofAccount) setLetIn((was) => [...was.filter((s) => keyOf(s) !== key), ...(on ? [now] : [])]);
+    setListed((was) => {
+      if (!was) return was;
+      if (was.some((s) => keyOf(s) === key)) return was.map((s) => (keyOf(s) === key ? { ...s, on, replacedBy } : s));
+      // One that was let in is in the list again only when it is next read.
+      return on ? was : [...was, now];
+    });
   };
   const kept = letIn.filter((s) => !listed?.some((other) => keyOf(other) === keyOf(s)));
   return { servers: listed && [...listed, ...kept], unread, again, draw };
@@ -94,7 +110,7 @@ export function RepositoryServers({
   /** The project's name. */
   place: string;
   folder: string;
-  /** The server whose page is open: `provider/id`. */
+  /** The server whose page is open: `provider/id`, then a space and an account when it is one account's. */
   item?: string | null;
   onItem?: (item: string | null) => void;
   only?: OnlyServer;
@@ -134,7 +150,7 @@ export function RepositoryServers({
         if (server.ofAccount) await sendCommand({ type: 'mcp.set-enabled', ...whereOf(server, server.accounts[0]!), source, id, enabled: on });
         else await sendCommand({ type: 'connectors.repository.switch', projectId, provider, source, id, on });
       } catch (e) {
-        draw(server, !on);
+        draw(server, !on, server.replacedBy);
         throw e;
       }
     });
@@ -229,7 +245,7 @@ export function RepositoryServers({
   };
 
   const shown = servers.filter(isOnly);
-  const open = opened === null ? undefined : servers.find((s) => keyOf(s) === opened) ?? servers.find((s) => itemOf(s) === opened);
+  const open = opened === null ? undefined : openedOf(servers, opened);
   const dialogs = (
     <>
       <ItemDialog open={!!open} onClose={() => setOpened(null)} title={open?.name ?? 'MCP server'} testId="repository-dialog">

@@ -434,6 +434,7 @@ function StageCard({ stage, number, last, stages, completions, describe, picked,
   onRemove: () => void;
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: stage.id });
+  const fieldId = useFieldIds();
   const kind = kindOf(stage.kind);
   const Icon = kind.icon;
   const name = stage.name.trim() || `stage ${number}`;
@@ -525,7 +526,7 @@ function StageCard({ stage, number, last, stages, completions, describe, picked,
             <div className="flex flex-wrap gap-x-5 gap-y-2">
               {AUTO.map(({ key, label }) => {
                 const auto = stage.auto ?? NO_AUTO;
-                const control = `stage-${stage.id}-auto-${key}`;
+                const control = fieldId(`auto-${key}`);
                 return (
                   <div key={key} className="flex items-center gap-2">
                     <Switch id={control} checked={auto[key]} onCheckedChange={(on) => onChange({ auto: { ...auto, [key]: on } })} />

@@ -291,7 +291,7 @@ fn controls(providers: &Providers) -> Vec<Value> {
             "summary": "Sign in to an MCP server that one project has, sign out, or enable or disable it",
             "keywords": ["repository mcp server", "project mcp server", "mcp.json"],
             "params": [mcp, param("project", None), param("id", None), optional_param("account")],
-            "link": "/project?id={project}&settings=connectors&pitem={provider}/{id}",
+            "link": "/project?id={project}&settings=connectors&pitem={provider}/{id}+{account}",
             "example": { "provider": with_mcp, "project": "PROJECT_ID", "id": "linear", "account": "system" },
             "actions": [
                 action("list", "List", "agent", "atelier connector list --provider PROVIDER"),
@@ -464,6 +464,11 @@ pub fn link(id: &str, params: &Map<String, Value>) -> Option<String> {
         link = link.replace(&format!("{{{name}}}"), &encoded);
     }
     // An optional param left out leaves its query part out, not a placeholder.
+    // After a `+` it is only the end of one. A filled-in value has neither sign.
+    while let Some(at) = link.find("+{") {
+        let end = link[at..].find('}').map_or(link.len(), |close| at + close + 1);
+        link.replace_range(at..end, "");
+    }
     Some(match link.split_once('?') {
         Some((path, query)) => {
             let kept: Vec<&str> = query.split('&').filter(|part| !part.contains('{')).collect();
@@ -507,6 +512,8 @@ mod tests {
         let given = params(&[("provider", "claude"), ("id", "linear")]);
         assert!(widget("mcp.server", &given).is_ok());
         assert_eq!(link("mcp.server", &given).unwrap(), "/settings?section=claude&tab=connectors&item=linear");
+        let given = params(&[("provider", "claude"), ("project", "p1"), ("id", "linear")]);
+        assert_eq!(link("mcp.project-server", &given).unwrap(), "/project?id=p1&settings=connectors&pitem=claude/linear");
         // A required param is still required.
         assert!(widget("mcp.server", &params(&[("provider", "claude")])).is_err());
     }
