@@ -154,8 +154,14 @@ pub fn open_chats() -> Vec<(Place, Plan)> {
 
 /// What the agent of a chat was started with, while it runs.
 pub fn given(session: &str) -> Option<Plan> {
+    open_chat(session).map(|(_, plan)| plan)
+}
+
+/// A chat with an agent, and what that was started with.
+pub fn open_chat(session: &str) -> Option<(Place, Plan)> {
     let chats = open();
-    chats.values().filter(|chat| chat.place.session == session).max_by_key(|chat| chat.order).map(|chat| chat.plan.clone())
+    let newest = chats.values().filter(|chat| chat.place.session == session).max_by_key(|chat| chat.order)?;
+    Some((newest.place.clone(), newest.plan.clone()))
 }
 
 /// Whether a tool only reads: its server says so, or the definition does for a

@@ -2249,6 +2249,9 @@ impl WorkbenchRegistry {
         if command.kind == CommandKind::PromptSend {
             self.move_for_task(command).await?;
         }
+        if let (CommandKind::PromptSend | CommandKind::PromptPush, Some(id)) = (command.kind, id) {
+            self.catch_up(id).await;
+        }
         let result = self.execute_inner(command).await;
         // These change which MCP servers a provider's agents load.
         if matches!(

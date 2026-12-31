@@ -94,8 +94,13 @@ pub fn start(place: &Place) -> Plan {
 
 /// The open chats that were started with something else than they get now.
 pub fn changed(saved: &Saved, world: &World) -> Vec<String> {
-    let differs = |(place, given): (Place, Plan)| (plan(saved, world, &place) != given).then_some(place.session);
-    gateway::open_chats().into_iter().filter_map(differs).collect()
+    let open = gateway::open_chats().into_iter();
+    open.filter(|(place, given)| plan(saved, world, place) != *given).map(|(place, _)| place.session).collect()
+}
+
+/// Whether this one was.
+pub fn is_behind(saved: &Saved, world: &World, session: &str) -> bool {
+    gateway::open_chat(session).is_some_and(|(place, given)| plan(saved, world, &place) != given)
 }
 
 /// `connectors.chat`.

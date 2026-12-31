@@ -37,8 +37,22 @@ impl WorkbenchRegistry {
     /// Bring a chat onto what it gets now. One that is working answers at once,
     /// and reconnects by itself when its turn ends.
     pub(crate) async fn reconnect(&self, id: &str) {
+        let Ok(world) = self.world() else { return };
+        let chat = id.to_string();
+        let behind = tokio::task::spawn_blocking(move || store::read().is_ok_and(|saved| chat::is_behind(&saved, &world, &chat)));
+        if !behind.await.unwrap_or(false) {
+            return;
+        }
         if let Err(error) = self.reload(id, true, true).await {
             tracing::warn!(%id, %error, "Could not reconnect a chat to its connectors");
+        }
+    }
+
+    /// Before a chat reads a message. With many chats open, the last change can
+    /// still be on its way to this one.
+    pub(super) async fn catch_up(&self, id: &str) {
+        if !store::is_followed() {
+            self.reconnect(id).await;
         }
     }
 

@@ -1,6 +1,7 @@
 //! Run the real chat and settings routes. The provider reads its configuration
 //! when it attaches and reports the loaded context through window_now.
 use atelier::routes::workbench::{router, WorkbenchState};
+use atelier::connectors::{chat, gateway};
 use atelier::workbench::{
     actor::ChatDb,
     library, session_policy,
@@ -15,7 +16,7 @@ use std::{fs, future::Future, path::PathBuf, sync::Arc, time::Duration};
 use tower::ServiceExt;
 
 struct Provider(PathBuf);
-struct Connection(Value);
+struct Connection(Value, gateway::Opened);
 
 impl SessionFactory for Provider {
     fn launch<'a>(&'a self, db: ChatDb, command: &'a Command) -> LaunchFuture<'a> {
@@ -26,7 +27,10 @@ impl SessionFactory for Provider {
                 .unwrap_or_else(|| self.0.clone());
             let read = |name| fs::read(account.join(name)).ok()
                 .and_then(|b| serde_json::from_slice::<Value>(&b).ok()).unwrap_or_default();
+            let place = chat::Place::of(&session);
+            let plan = chat::start(&place);
             let context = json!({
+                "chrome": plan.chrome,
                 "connection": uuid::Uuid::new_v4().to_string(),
                 "thread": session.external_id,
                 "guidance": session_policy::build(std::path::Path::new(&session.cwd))?,
@@ -35,10 +39,14 @@ impl SessionFactory for Provider {
                 "signedIn": read(".credentials.json")["mcpOAuth"]["notes"]["accessToken"].is_string(),
                 "prompts": [],
             });
+            // Long enough to write to one of several chats while they start.
+            if id.starts_with("slow") {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
             Ok(LaunchedSession {
                 session_id: id,
                 reply: json!(session),
-                driver: Some(Box::new(Connection(context))),
+                driver: Some(Box::new(Connection(context, gateway::start(place, plan)?))),
             })
         })
     }
@@ -191,6 +199,26 @@ fn reload_keeps_the_conversation() {
         f.command(json!({"type":"session.reload", "sessionId":"one"})).await;
         let current = f.wait_for(|c| c["connection"] != original["connection"]).await;
         assert_eq!(current["prompts"], json!([]), "an idle chat must stay idle");
+    });
+}
+
+#[test]
+fn a_message_reaches_the_agent_with_the_connectors_the_chat_gets_now() {
+    isolated(|f| async move {
+        let chats = ["slow-1", "slow-2", "slow-3", "slow-4", "slow-5", "slow-6"];
+        for chat in chats {
+            f.open(chat, None).await;
+        }
+        atelier::routes::workbench::watch_connectors(f.state.clone());
+        tokio::task::yield_now().await;
+        f.command(json!({"type":"connectors.set-account", "id":"chrome", "provider":"claude", "profileId":"system", "projects":null})).await;
+        for chat in chats {
+            f.command(json!({"type":"prompt.send", "sessionId":chat, "text":"Hello"})).await;
+        }
+        for chat in chats {
+            let context = f.context(chat).await;
+            assert_eq!((&context["chrome"], context["prompts"].as_array().map(Vec::len)), (&json!(false), Some(1)), "{chat}");
+        }
     });
 }
 
