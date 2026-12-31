@@ -37,28 +37,20 @@ test("a Claude Code account's own server is listed, and removed from .claude.jso
   await page.goto('/settings?section=claude&tab=connectors');
   const file = join(claudeDir, '.claude.json');
   const inFile = () => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).mcpServers?.memory : undefined);
-  // A `claude` the app ran to list sessions writes .claude.json back from its
-  // own memory when it exits, dropping a server added meanwhile; add it again.
-  await expect.poll(async () => {
+  const server = page.getByTestId('mcp-server-memory');
+  // `claude mcp list`, which the app runs to see what Claude loads, writes the
+  // file of a new account back from its own memory. That can drop a server
+  // added meanwhile, or put back one removed meanwhile: then start over.
+  await expect(async () => {
     if (!inFile()) await addOwnServer(request, { provider: 'claude', id: 'memory', config: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-memory'] } });
     await page.reload();
-    await expect(page.getByTestId('mcp-server-memory')).toBeVisible();
-    return Boolean(inFile());
-  }, { timeout: 30_000 }).toBe(true);
-  await expect(page.getByTestId('mcp-source-memory')).toHaveText('Claude settings');
-  await page.screenshot({ path: join(results, 'desktop-claude-mcp.png') });
-
-  await page.getByTestId('mcp-remove-memory').click();
-  await expect(page.getByTestId('mcp-server-memory')).toHaveCount(0);
-  // …and the same rewrite can put a removed server back; remove it again.
-  await expect.poll(async () => {
-    if (!inFile()) return true;
-    await page.reload();
-    await expect(page.getByTestId('account-connectors')).toBeVisible();
-    await page.getByTestId('mcp-remove-memory').click();
-    await expect(page.getByTestId('mcp-server-memory')).toHaveCount(0);
-    return !inFile();
-  }, { timeout: 30_000 }).toBe(true);
+    await expect(server).toBeVisible();
+    await expect(page.getByTestId('mcp-source-memory')).toHaveText('Claude settings');
+    await page.screenshot({ path: join(results, 'desktop-claude-mcp.png') });
+    await page.getByTestId('mcp-remove-memory').click({ timeout: 2_000 });
+    await expect(server).toHaveCount(0);
+    expect(inFile()).toBeUndefined();
+  }).toPass({ timeout: 25_000 });
 });
 
 test('a remote Claude Code server says whether the CLI holds a sign-in for it', async ({ page, request }) => {
