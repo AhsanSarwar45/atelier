@@ -25,9 +25,9 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { prepareExit } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import { lookOf, opens } from '@/workbench/attachment-look';
+import { useThumbnailSource } from '@/workbench/attachment-motion';
 import { attachmentSrc } from '@/workbench/attachment-store';
 import { useArrival } from '@/workbench/chat-motion';
-import { useThumbnailSource } from '@/workbench/image-motion';
 import type { ImagePayload } from '@/workbench/protocol';
 import { StoredImage } from '@/workbench/stored-image';
 
@@ -143,7 +143,7 @@ export function AttachmentTile({ file, onOpen, onRemove }: AttachmentTileProps) 
           data-file-kind={kind}
           data-look={look}
           aria-label={file.alt}
-          onClickCapture={look === 'image' ? rememberThumbnail : undefined}
+          onClickCapture={rememberThumbnail}
           onClick={press}
           disabled={!openable}
           className={cn(SQUARE, 'relative block p-0', openable ? 'cursor-zoom-in' : 'cursor-default')}

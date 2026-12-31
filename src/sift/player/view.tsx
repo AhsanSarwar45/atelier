@@ -193,7 +193,7 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull, flo
             floats && 'visible fixed inset-0 z-20 !size-full !transform-none !transition-none',
           )}
         >
-          <div className={cn('absolute inset-0', floats && 'bg-black')} style={full && light !== 1 ? { filter: `brightness(${light})` } : undefined}>
+          <div data-player-media="" className={cn('absolute inset-0', floats && 'bg-black')} style={full && light !== 1 ? { filter: `brightness(${light})` } : undefined}>
             {poster && (listening || !drawn) && !substitute && (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={poster} alt="" referrerPolicy="no-referrer" className={cn('absolute inset-0 size-full object-contain', listening && 'opacity-40')} />

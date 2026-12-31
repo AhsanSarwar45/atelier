@@ -359,7 +359,7 @@ export const Controls = memo(function Controls({ player, card, chapters, segment
               </MediaButton>
             )}
             {!full && (
-              <MediaButton label="Theater" keys="T" aria-pressed={theater} className="hidden lg:inline-flex" onClick={() => player.setTheater(!theater)}>
+              <MediaButton data-player-layout="theater" label="Theater" keys="T" aria-pressed={theater} className="hidden lg:inline-flex" onClick={() => player.setTheater(!theater)}>
                 <RectangleHorizontal />
               </MediaButton>
             )}
