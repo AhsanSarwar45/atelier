@@ -3,12 +3,11 @@ name: atelier-devices
 description: Windows, navigation, sync and notifications.
 ---
 
-# Device actions
+# Devices
 
-Select a device and window with `atelier device list` and `atelier device windows DEVICE`.
-Use the returned IDs. For example, `atelier device open DEVICE --window WINDOW --chat CHAT`.
-
-A queued action may still be offline. Check `atelier device pending DEVICE`,
-then `atelier device acknowledgements DEVICE` for the request ID.
-Verify the result with `atelier device screen DEVICE`. Respect private drafts.
-Use `atelier notification list` to inspect notifications before changing delivery.
+- IDs: `atelier device list`, `atelier device windows DEVICE`. Open:
+  `atelier device open DEVICE --window WINDOW --chat CHAT`.
+- An action may be queued for an offline device. Check
+  `atelier device pending DEVICE` and `atelier device acknowledgements DEVICE`,
+  then verify with `atelier device screen DEVICE`.
+- Respect private drafts.

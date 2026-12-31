@@ -660,16 +660,14 @@ pub fn write_with_source(
 /// the agent creates and starts the task it needs instead of proposing it
 /// and waiting (docs/tasks.md, "Require approval").
 fn without_approval(rules: &str) -> String {
-    const ASK: &str = "write only the
-  check files, run `atelier task propose`, and stop. The user answers
-  **Create task** (start it), **Work without a task**,
-  **Cancel** (remove the check files) or **Request changes** with a note
-  (revise and propose again). A new proposal replaces a waiting one.";
-    const CREATE: &str = "write the
-  check files, run `atelier task create`, then start it. The user has
-  turned approval off, so do not propose and wait.";
-    const REFUSED: &str = " `create` is refused unless the user's latest
-  message has `@task`.";
+    const ASK: &str = "write only the check
+  files, run `atelier task propose`, and stop. The user answers **Create task**
+  (start it), **Work without a task**, **Cancel** (remove the check files) or
+  **Request changes** (revise, propose again).";
+    const CREATE: &str = "write the check
+  files, run `atelier task create`, then start it. Do not propose and wait.";
+    const REFUSED: &str = "
+  `create` is refused unless the user's latest message has `@task`.";
     debug_assert!(rules.contains(ASK) && rules.contains(REFUSED), "the Tasks rules no longer say what without_approval replaces");
     rules.replace(ASK, CREATE).replace(REFUSED, "")
 }
@@ -683,23 +681,21 @@ fn with_merge(rules: &str, branch: Option<&str>) -> String {
         Some(branch) => format!("`{branch}`"),
         None => "the repository's default branch (origin/HEAD, else main, else master)".to_string(),
     };
-    const DONE: &str = "refuses while any fails, and shows the user added skips and deleted
-   tests.";
+    const DONE: &str = "refuses while any fails, and shows the user added skips and deleted tests.";
     const APPROVED: &str = "- **Owner approved task #N**: it is finished. Leave its commits and branch;
   merging is the user's call, with `@merge`.";
     debug_assert!(rules.contains(DONE) && rules.contains(APPROVED), "the Tasks rules no longer say what with_merge replaces");
     let done = format!(
         "{DONE}
-6. **Require merge** is on: a task with commits is done only once every
-   commit is in {target}. Before `done` (or, for a type the user reviews,
-   after their approval), merge your branch into it the way the refusal
-   says: merge {target} into your branch, never rebase, re-run the tests,
+5. **Require merge** is on: a task with commits is done only once they are in
+   {target}. Before `done` (for a type the user reviews, after their approval)
+   merge {target} into your branch, never rebase, re-run the tests,
    fast-forward the target, never push. Then run `done` again."
     );
     let approved = format!(
         "- **Owner approved task #N**: with its commits already in {target}, it
-  is finished. Otherwise it is back in progress: Require merge is on, so
-  follow the merge steps the message gives, then run `atelier task done N`."
+  is finished. Otherwise follow the merge steps the message gives, then run
+  `atelier task done N`."
     );
     rules.replace(DONE, &done).replace(APPROVED, &approved)
 }
@@ -1121,9 +1117,10 @@ impl Snapshot {
         let connection = include_str!("../../../machinery/skills/atelier/connection.md");
         let mut pieces = vec![connection.trim().replace("{revision}", &self.revision)];
         if let Ok(data) = data_dir() {
-            pieces.push(format!("Read-only workers without tools or shell may read available items in {}.", data.join("library-snapshots").join(format!("{}.json", self.revision)).display()));
+            pieces.push(format!("Without tools or a shell, read items in {}.", data.join("library-snapshots").join(format!("{}.json", self.revision)).display()));
         }
         let pattern = regex::Regex::new(r"\{\{([a-z0-9-]+)\}\}").expect("constant regex");
+        let mut skills = vec![];
         for row in &self.items {
             if row.state == "available" {
                 if row.item.kind != Kind::Skill {
@@ -1140,14 +1137,15 @@ impl Snapshot {
                         row.source, row.item.name, content
                     ));
                 } else if row.item.automatic {
-                    pieces.push(format!(
-                        "Available skill {}: {}. {}",
-                        row.item.id, row.item.name, row.item.description
-                    ));
+                    let says = if row.item.description.is_empty() { &row.item.name } else { &row.item.description };
+                    skills.push(format!("Available skill {}: {says}", row.item.id));
                 }
             } else if row.state == "unavailable" {
                 pieces.push(format!("{} is active but unavailable: missing requirement {}. Do not assume its requirements are installed.", row.item.name, row.missing.join(", ")));
             }
+        }
+        if !skills.is_empty() {
+            pieces.push(skills.join("\n"));
         }
         pieces.join("\n\n")
     }
@@ -1482,7 +1480,7 @@ mod tests {
         let (data, root) = fixture();
         let snap = resolve(data.path(), Some(root.path())).unwrap();
         let guidance = snap.guidance();
-        assert!(guidance.contains("Available skill atelier-reference: Atelier reference."));
+        assert!(guidance.contains("Available skill atelier-reference: Widgets, diagrams"));
         // The schemas and recipes stay out of what every session carries.
         assert!(!guidance.contains("### Explainers"));
         assert!(!guidance.contains("### Browser recipes"));

@@ -9,19 +9,17 @@ const instructions = [readFileSync('machinery/skills/atelier/SKILL.md', 'utf8')]
 const reference = readFileSync('machinery/skills/atelier-reference/SKILL.md', 'utf8');
 
 describe('agent chat widget instructions', () => {
-  it.each(instructions)('teaches both when to use widgets and when prose is better', (text) => {
-    expect(text).toContain('atelier-widget');
-    for (const kind of ['metrics', 'bar', 'line', 'progress', 'timeline', 'table', 'explainer']) expect(text).toContain(kind);
-    expect(text).toMatch(/do not (use|decorate)/i);
-    expect(text).toMatch(/one fact|short list/i);
+  it.each(instructions)('says when a visual beats text and where the kinds are taught', (text) => {
+    expect(text).toMatch(/only when clearer than text/i);
+    expect(text).toContain('`atelier-reference`');
+    for (const kind of ['metrics', 'bar', 'line', 'progress', 'timeline', 'table', 'explainer']) expect(reference).toContain(`\`${kind}\``);
   });
 
   it.each(instructions)('requires the validated presenter instead of hand-authored syntax', (text) => {
-    expect(text).toContain('Atelier presenter');
+    expect(text).toContain('atelier tool present widget');
     // The chat draws what the presenter printed; a paste was the step agents
     // skipped (bw-yh4nu).
-    expect(text).toMatch(/do not copy its stdout/i);
-    expect(text).toMatch(/never hand-author/i);
+    expect(text).toMatch(/never copy presenter output, write widget fences/i);
   });
 
   it('keeps every canonical JSON input valid against the presenter contract', () => {

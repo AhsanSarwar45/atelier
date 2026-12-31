@@ -1,24 +1,12 @@
-# Computed rendering models
+# Rendering models
 
-Use `kind: "render"` when the user needs to change a numerical parameter and
-inspect its effect on actual image buffers. Use `scene` for a narrated geometric
-illustration. A render artifact evaluates a bounded numerical model; it is not
-a game engine, a GPU benchmark, or an arbitrary shader host.
-
-Atelier supplies 2–4 synchronized image panes, one frame timeline, Play/Pause,
-Replay, parameter sliders, and a pixel inspector. Clicking a pane selects the
-same pixel in every pane. Arrow keys move selection; X/Y inputs also work.
-The inspector shows every buffer at that coordinate in both the current and
-previous frame, and can display buffers not used by the comparison panes.
-Changing a parameter pauses playback and recomputes all frames from the initial
-conditions. Reset parameters restores defaults and frame 0. Reduced motion
-keeps manual frame selection available and disables automatic playback.
+`kind: "render"` evaluates a bounded numerical model into 2–4 synchronized panes with
+sliders, a timeline and a pixel inspector. It is not a GPU benchmark or a shader host.
 
 ## Contract
 
-Use `version: 1`, `kind: "render"`, `title` and optional `description` (1,000
-characters). Explain the question, units, assumptions and omissions. The scene's
-pixel grid is illustrative unless you have supplied a validated physical model.
+`version: 1`, `kind`, `title`, optional `description` (1,000 characters): question, units,
+assumptions, omissions.
 
 - `width`, `height`: integers 1–64. Pixel coordinates start at (0,0), top left.
 - `frames`: integer 1–60; frame indices start at 0.
@@ -45,16 +33,11 @@ Numeric literals, parameter bounds and display ranges must be finite and have
 absolute value at most 1,000,000. Unknown fields and null optional fields fail
 validation. Every buffer and view needs a unique ID in its own list.
 
-The display normalizes to its declared range and clips to [0,1]. **Raw buffer
-values are never clipped to the display range.** Inspector-only buffers without
-a declared view use a range expanded from [0,1] to include the current frame's
-values; read the displayed range before comparing their colors across frames.
+Values outside `range` are clipped only on screen, never in the buffer.
 
 ## Expressions
 
-An expression is a number, a variable name, or an operation array. Variables are
-parameter IDs plus `x`, `y`, `width`, `height`, and `frame`. No code strings,
-network access, dynamic imports, loops, assignment, or executable callbacks.
+A number, a variable (parameter IDs, `x`, `y`, `width`, `height`, `frame`) or an array:
 
 | Form | Meaning |
 |---|---|
@@ -70,50 +53,21 @@ network access, dynamic imports, loops, assignment, or executable callbacks.
 | `["sample",buffer,channel,x,y,"current"]` | Read an earlier buffer this frame |
 | `["sample",buffer,channel,x,y,"previous"]` | Read any buffer one frame earlier |
 
-Samples use nearest-neighbor coordinates: floor(coordinate + 0.5), clamped to
-image edges. At frame 0, a previous-frame read returns that buffer's `initial`
-channel value. Current-frame forward/self references are rejected, so there is
-no dependency cycle within a frame. Previous-frame references may target any
-buffer, including the same buffer. To detect out-of-bounds reprojection,
-explicitly test coordinates before sampling; clamping does not make history
-valid. This engine does not implement bilinear filtering implicitly.
+- Samples are nearest-neighbour: floor(coordinate + 0.5), clamped to the edges. Test
+  bounds yourself before reprojecting. No implicit bilinear filter.
+- `"current"` reads only earlier buffers; `"previous"` reads any, and `initial` at
+  frame 0.
+- Buffers are float32. Division by zero, nonfinite results or magnitudes over 1e12
+  report an error.
+- Limits: depth 12, 512 nodes in all buffers,
+  width × height × frames × nodes ≤ 6,000,000, 10 seconds.
 
-Buffers store IEEE float32 values after each pass; expression arithmetic uses
-JavaScript numbers. Division by zero, invalid square roots, nonfinite results,
-or intermediate magnitudes over 1e12 report an error instead of drawing a
-misleading image. Float precision and sampling are part of the model: do not
-claim equivalence with a particular GPU implementation without comparison.
+## Examples
 
-Limits: expression nesting depth 12, at most 512 expression nodes across all
-buffers, and width × height × frames × nodes ≤ 6,000,000. Computation runs in a
-worker; parameter changes and unmount cancel the old worker. A 10-second
-watchdog stops a stalled computation. Reduce model size if a limit is hit.
+- `references/render-taa.json`: temporal accumulation with depth rejection. At frame 1,
+  pixel (4,8), red is ≈0.777 without rejection and ≈0.08 with it. Not full TAA.
+- `references/render-filter.json`: separable blur and unsharp mask. At (11,8), amount 1
+  gives ≈1.033333.
 
-## Examples and checks
-
-Read the complete JSON examples using the skill resource reader:
-
-- `references/render-taa.json`: moving foreground, color, depth, motion vectors,
-  reprojected history, validity mask, unchecked accumulation and depth-rejected
-  accumulation. Compare both outputs at the same frame. At frame 1, pixel
-  (4,8), default parameters give red ≈0.777 without rejection and ≈0.08 with
-  rejection. Raising the depth threshold to 1 admits stale history. This is
-  a computed temporal resolve demonstration, **not full TAA**: it omits jitter,
-  reconstruction filters, neighborhood clipping, and a 3D rasterizer.
-- `references/render-filter.json`: three-tap horizontal and vertical sampling,
-  followed by unsharp masking. At (11,8), amount 1 gives ≈1.033333, which clips
-  in the displayed image but remains visible numerically. This independently
-  exercises the same model contract without temporal accumulation.
-
-Save one JSON object and run `atelier tool present artifact --file FILE`.
-Do not paste presenter output. Before presenting a new model, check a small
-case with known numbers; an image alone cannot establish numerical accuracy.
-Use fixed display ranges for side-by-side comparisons, label every buffer and
-parameter, and say which real algorithm details the demonstration omits.
-
-## Primary references
-
-- [Yang, Liu and Salvi: A Survey of Temporal Antialiasing Techniques](https://research.nvidia.com/labs/rtr/publication/yang2020survey/): accumulation and history validation are separate parts of TAA.
-- [MDN transferable objects](https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Transferable_objects): transfer worker-owned buffer storage instead of copying it.
-- [MDN Worker.terminate](https://developer.mozilla.org/en-US/docs/Web/API/Worker/terminate): immediately stop an obsolete computation.
-- [W3C CSS Color 4 conversion code](https://www.w3.org/TR/css-color-4/#color-conversion-code): linear RGB to sRGB display transfer.
+Check a small case with known numbers before presenting. Label every buffer and
+parameter. Say what the model omits.

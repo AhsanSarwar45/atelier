@@ -1253,7 +1253,7 @@ pub fn context(sections: &[(Topic, Vec<Value>)]) -> String {
         return String::new();
     }
     format!(
-        "What this work's ledger holds. Before trying, measuring or deciding something, search it with `atelier tool ledger search SLUG WORDS`; `atelier tool ledger context` prints every entry in full. Do not repeat a settled entry without a reason; retry an unexplained one only to find out why. Record what you try, measure, decide and find with `atelier tool ledger add`: `atelier tool ledger fields TYPE` lists the fields each type takes, and the atelier-ledger skill explains them.\n\n{}",
+        "Search the ledger before trying, measuring or deciding something: `atelier tool ledger search SLUG WORDS`. Do not repeat a settled entry without a reason; retry an unexplained one only to find out why. Record results with `atelier tool ledger add`; `atelier tool ledger fields TYPE` lists its fields. See `atelier-ledger`.\n\n{}",
         parts.join("\n\n")
     )
 }
