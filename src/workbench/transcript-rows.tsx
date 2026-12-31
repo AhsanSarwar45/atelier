@@ -1286,7 +1286,7 @@ function AttachmentChip({ image, onLook }: { image: ImagePayload; onLook: OnLook
 const RICH_BLOCK = /```(atelier-widget|atelier-image-compare)\s*\n([\s\S]*?)\n```/g;
 
 /** Keeps a rich block where it was written instead of hoisting every visual above the prose. */
-function RichMessageContent({ item, mentions, onLook, box, head, stamp, stampWidth }: {
+export function RichMessageContent({ item, mentions, onLook, box, head, stamp, stampWidth }: {
   item: Extract<TranscriptItem, { kind: 'message' }>;
   mentions: Mentions;
   onLook: OnLook;
@@ -1295,9 +1295,9 @@ function RichMessageContent({ item, mentions, onLook, box, head, stamp, stampWid
   /** What heads the first box: the message's attachments, if any. */
   head: ReactNode;
   /** The corner timestamp (or touch menu trigger), placed once at the end. */
-  stamp: ReactNode;
+  stamp?: ReactNode;
   /** Reserved inline width on the last line of prose for `stamp`. */
-  stampWidth: string;
+  stampWidth?: string;
 }) {
   // Each part is words, drawn in a message box, or a widget, drawn on its own.
   const parts: Array<{ words: boolean; node: ReactNode }> = [];

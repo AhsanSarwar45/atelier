@@ -38,6 +38,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Panel } from '@/components/ui/panel';
 import { ReadFailed } from '@/components/ui/read-failed';
+import { accountLabel } from '@/workbench/account-name';
 import { signedInWords } from '@/workbench/account-standing';
 import { NO_DEFAULTS, readNewChatDefaults, saveNewChatProfile, type NewChatDefaults } from '@/workbench/new-chat-defaults';
 import type { Provider, ProfileChoice, ProfileStanding } from '@/workbench/protocol';
@@ -236,13 +237,13 @@ export function AccountsSettings() {
                 {group.profiles.map((profile) => (
                   <li
                     key={profile.id}
-                    className="flex items-center gap-3 px-3 py-2"
+                    className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 px-3 py-3 sm:flex sm:items-center sm:gap-3 sm:py-2"
                     data-testid={`account-${provider}-${profile.id}`}
                   >
                     <Button
                       variant="ghost"
                       size="sm"
-                      aria-label={`Use ${profile.name} for new chats`}
+                      aria-label={`Use ${accountLabel(profile)} for new chats`}
                       aria-pressed={(defaults.profiles[provider] ?? 'system') === profile.id}
                       disabled={busy !== null}
                       onClick={() => void star(provider, profile.id)}
@@ -266,58 +267,63 @@ export function AccountsSettings() {
                           data-testid={`account-rename-input-${provider}-${profile.id}`}
                         />
                       ) : (
-                        <p className="flex items-center gap-1 truncate text-sm text-t-primary">
-                          <span className="truncate">{profile.name}</span>
+                        <p className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-sm text-t-primary">
+                          <span
+                            className="min-w-0 break-words"
+                            data-testid={`account-name-${provider}-${profile.id}`}
+                          >
+                            {accountLabel(profile)}
+                          </span>
                           {(defaults.profiles[provider] ?? 'system') === profile.id && (
                             <Badge variant="secondary" size="sm">
                               Default
                             </Badge>
                           )}
-                          {!profile.system && (
-                            <Button
-                              variant="ghost"
-                              size="2xs"
-                              mode="icon"
-                              aria-label={`Rename ${profile.name}`}
-                              className="text-t-muted"
-                              onClick={() => setRenaming({ provider, id: profile.id, name: profile.name })}
-                              data-testid={`account-rename-${provider}-${profile.id}`}
-                            >
-                              <Pencil className="h-3 w-3" />
-                            </Button>
-                          )}
+                          <Button
+                            variant="ghost"
+                            size="2xs"
+                            mode="icon"
+                            aria-label={`Rename ${accountLabel(profile)}`}
+                            className="text-t-muted"
+                            onClick={() => setRenaming({ provider, id: profile.id, name: profile.name })}
+                            data-testid={`account-rename-${provider}-${profile.id}`}
+                          >
+                            <Pencil className="h-3 w-3" />
+                          </Button>
                         </p>
                       )}
                       <p className="break-words text-xs text-t-muted" data-testid={`account-standing-${provider}-${profile.id}`}>
                         {standingWords(group.standing[profile.id])}
                       </p>
                     </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={busy !== null || signing.busy}
-                      onClick={() => void signIn(provider, profile)}
-                      data-testid={`account-signin-${provider}-${profile.id}`}
-                    >
-                      <LogIn className="mr-1 h-3.5 w-3.5" />
-                      {group.standing[profile.id]?.signedIn ? 'Sign in again' : 'Sign in'}
-                    </Button>
-                    {/* The system account is the directory the server booted
-                        with. Removing it would delete the login somebody made in
-                        a terminal, which this screen did not make and does not
-                        get to discard. */}
-                    {!profile.system && (
+                    <div className="col-start-2 flex flex-wrap items-center gap-2 sm:col-start-auto sm:flex-nowrap">
                       <Button
-                        variant="ghost"
+                        variant="outline"
                         size="sm"
-                        disabled={busy !== null}
-                        aria-label={`Remove ${profile.name}`}
-                        onClick={() => void remove(provider, profile)}
-                        data-testid={`account-remove-${provider}-${profile.id}`}
+                        disabled={busy !== null || signing.busy}
+                        onClick={() => void signIn(provider, profile)}
+                        data-testid={`account-signin-${provider}-${profile.id}`}
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <LogIn className="mr-1 h-3.5 w-3.5" />
+                        {group.standing[profile.id]?.signedIn ? 'Sign in again' : 'Sign in'}
                       </Button>
-                    )}
+                      {/* The system account is the directory the server booted
+                          with. Removing it would delete the login somebody made in
+                          a terminal, which this screen did not make and does not
+                          get to discard. */}
+                      {!profile.system && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={busy !== null}
+                          aria-label={`Remove ${accountLabel(profile)}`}
+                          onClick={() => void remove(provider, profile)}
+                          data-testid={`account-remove-${provider}-${profile.id}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                    </div>
                   </li>
                 ))}
   </ul>

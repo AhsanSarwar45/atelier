@@ -11,6 +11,7 @@
 import { useEffect, useState } from 'react';
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { accountLabel } from '@/workbench/account-name';
 import { SignedOutMark, useStanding } from '@/workbench/account-standing';
 import { SYSTEM_PROFILE, type ProfileChoice, type Provider } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
@@ -62,7 +63,7 @@ export function AccountPicker({
         {profiles.map((p) => (
           <SelectItem key={p.id} value={p.id}>
             <span className="flex items-center gap-2">
-              {p.name}
+              {accountLabel(p)}
               <SignedOutMark standing={standing?.[p.id]} />
             </span>
           </SelectItem>

@@ -29,6 +29,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
+import { accountLabel } from '@/workbench/account-name';
 import { forgetStanding, signedInWords } from '@/workbench/account-standing';
 import { inSentence } from '@/workbench/plan-usage';
 import type { Provider, ProfileChoice, SignInProgress } from '@/workbench/protocol';
@@ -184,7 +185,7 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
     <Dialog open={signing !== null} onOpenChange={(open) => !open && close()}>
       <DialogContent data-testid="account-signin-dialog">
         <DialogHeader>
-          <DialogTitle>{signing ? `Sign in to ${signing.profile.name}` : 'Sign in'}</DialogTitle>
+          <DialogTitle>{signing ? `Sign in to ${accountLabel(signing.profile)}` : 'Sign in'}</DialogTitle>
           {/* Said to a screen reader and not drawn: the buttons below are
               the instruction, and a sentence repeating them is reading
               material on a screen that is meant to be used. */}
@@ -377,8 +378,8 @@ export function ChatSignIn(): ReactNode {
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-t-primary" data-testid="chat-signin-said">
           {outcome === 'signed-in'
-            ? `Signed in to ${profile.name}.`
-            : `The ${name} account “${profile.name}” is signed out. Sign in again to continue.`}
+            ? `Signed in to ${accountLabel(profile)}.`
+            : `The ${name} account “${accountLabel(profile)}” is signed out. Sign in again to continue.`}
         </span>
         {outcome !== 'signed-in' && (
           <Button
@@ -390,7 +391,7 @@ export function ChatSignIn(): ReactNode {
             data-testid="chat-signin-button"
           >
             <LogIn className="mr-1 h-3.5 w-3.5" />
-            Sign in to {profile.name}
+            Sign in to {accountLabel(profile)}
           </Button>
         )}
       </div>

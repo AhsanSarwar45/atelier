@@ -18,6 +18,7 @@ import {
   DropdownMenuSubTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { accountLabel } from '@/workbench/account-name';
 import { modelName } from '@/workbench/model-names';
 import { SYSTEM_PROFILE, type Provider, type EffortChoice, type ModelChoice, type ProfileChoice } from '@/workbench/protocol';
 import { providersThatCan, useProviders, type ModelMaker, type ProviderInfo } from '@/workbench/providers';
@@ -36,7 +37,7 @@ export function accountOptions(accounts: Partial<Record<Provider, ProfileChoice[
     for (const profile of listed) {
       options.push({
         value: `${provider}:${profile.id}`,
-        label: listed.length > 1 ? `${name} · ${profile.name}` : name,
+        label: listed.length > 1 ? `${name} · ${accountLabel(profile)}` : name,
         provider,
         profileId: profile.id,
       });

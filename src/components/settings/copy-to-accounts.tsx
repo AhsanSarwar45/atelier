@@ -27,6 +27,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
+import { accountLabel } from '@/workbench/account-name';
 import { SignedOutMark, useStanding } from '@/workbench/account-standing';
 import type { ExtensionKind, ExtensionList, ProfileChoice, Provider } from '@/workbench/protocol';
 import type { ProviderInfo } from '@/workbench/provider-list';
@@ -183,7 +184,7 @@ export function CopyToAccounts({ provider, schema, from, profiles, page }: { pro
                       data-testid={`copy-to-${p.id}`}
                     />
                     <label htmlFor={`copy-to-${p.id}`} className="flex flex-1 cursor-pointer items-center gap-2 text-sm text-t-primary">
-                      {p.name}
+                      {accountLabel(p)}
                       <SignedOutMark standing={standing?.[p.id]} />
                     </label>
                   </li>
