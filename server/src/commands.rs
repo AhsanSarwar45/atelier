@@ -244,6 +244,7 @@ pub const ORIGINAL: &[Spec] = &[
     agent(CONNECTORS, "connector list", "[WORDS] [--provider PROVIDER] [--account ID] [--project ID] [--json]", "List the connectors and MCP servers this chat has, those that need the user first, and the services the user can connect", "atelier connector list calendar", "read"),
     agent(CONNECTORS, "connector show", "NAME|ADDRESS|COMMAND", "Show the user a connector or an MCP server in the chat, to connect it, sign in or turn it on", "atelier connector show slack", "read"),
     agent(CONNECTORS, "connector add", "NAME (--input FILE | --data JSON)", "Show the user an MCP server to connect, from its JSON configuration", "atelier connector add notes --data '{\"url\":\"https://notes.example/mcp\"}'", "read"),
+    agent(CONNECTORS, "connector import", "NAME [--provider PROVIDER] [--account ID]", "Make a connector of an MCP server that an account has of its own, and show it to the user", "atelier connector import codegraph", "write"),
     agent(CONNECTORS, "connector login", "NAME", "Show the user the sign-in for a connector", "atelier connector login slack", "read"),
     agent(CONNECTORS, "connector reconnect", "NAME", "Show the user the sign-in for a connector again", "atelier connector reconnect slack", "read"),
     agent(CONNECTORS, "connector enable", "NAME", "Show the user the switch that gives this chat a connector", "atelier connector enable slack", "read"),
@@ -254,6 +255,7 @@ pub const ORIGINAL: &[Spec] = &[
     agent(CONNECTORS, "connector disable", "NAME [--all-projects | --project ID] [--provider PROVIDER] [--account ID]", "Turn a connector off for this account in this project, or in all its projects", "atelier connector disable slack", "write"),
     agent(CONNECTORS, "connector cancel", "NAME", "Cancel a connector's pending sign-in", "atelier connector cancel slack", "write"),
     agent(CONNECTORS, "mcp list", "[WORDS] [--provider PROVIDER] [--account ID] [--project ID] [--json]", "The same as connector list", "atelier mcp list", "read"),
+    agent(CONNECTORS, "mcp add", "ID (--input FILE | --data JSON)", "The same as connector add", "atelier mcp add notes --data '{\"url\":\"https://notes.example/mcp\"}'", "read"),
     agent(CONNECTORS, "mcp login", "ID [--provider PROVIDER] [--account ID]", "Show the user the sign-in for a connector or an MCP server", "atelier mcp login linear", "read"),
     agent(CONNECTORS, "mcp logout", "ID [--provider PROVIDER] [--account ID]", "Show the user the sign-out for a connector or an MCP server", "atelier mcp logout linear", "read"),
     agent(CONNECTORS, "plugin list", "[--provider PROVIDER] [--account ID] [--json]", "List an account's plugins and whether each is enabled", "atelier plugin list", "read"),
@@ -421,7 +423,6 @@ pub const EXTRA: &[Spec] = &[
     agent(REFERENCE, "presentation videos", "[--chat ID] [--before SEQ]", "List videos presented in a chat", "atelier presentation videos", "read"),
     agent(REFERENCE, "presentation artifacts", "[--chat ID] [--before SEQ]", "List artifact presentations in a chat", "atelier presentation artifacts", "read"),
     agent(CHATS, "mention resolve", "NAME [--limit N]", "Resolve a mention to a project file or chat", "atelier mention resolve @README.md", "read"),
-    agent(CONNECTORS, "mcp add", "ID --source SOURCE (--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--project ID]", "Add an MCP server to an account's or a project's own configuration", "atelier mcp add ID --source SOURCE --input server.json", "write"),
     agent(CONNECTORS, "mcp remove", "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]", "Remove an MCP server from an account's or a project's own configuration", "atelier mcp remove ID --source SOURCE", "delete"),
     agent(CONNECTORS, "mcp enable", "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]", "Enable an account's own MCP server", "atelier mcp enable ID --source SOURCE", "write"),
     agent(CONNECTORS, "mcp disable", "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]", "Disable an account's own MCP server", "atelier mcp disable ID --source SOURCE", "write"),
@@ -800,8 +801,8 @@ pub(crate) fn permissions(path: &str) -> Vec<&'static str> {
 pub(crate) fn shows_a_control(path: &str) -> bool {
     matches!(
         path,
-        "app show" | "mcp login" | "mcp logout" | "plugin show"
-            | "connector show" | "connector add" | "connector login" | "connector reconnect" | "connector enable"
+        "app show" | "mcp add" | "mcp login" | "mcp logout" | "plugin show"
+            | "connector show" | "connector add" | "connector import" | "connector login" | "connector reconnect" | "connector enable"
             | "connector logout" | "connector remove"
     )
 }

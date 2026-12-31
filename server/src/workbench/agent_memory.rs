@@ -254,14 +254,15 @@ pub fn remove(data: &Path, scope: Scope, root: Option<&Path>, id: &str, expected
 /// The index a chat receives for one scope, or None when it holds nothing.
 /// Like a provider's own memory index, only one line per memory rides in
 /// the instructions; the agent reads a body when its description is relevant,
-/// so a large store costs a chat almost nothing. The path lets a worker
+/// so a large store costs a chat almost nothing. The folder lets a worker
 /// without a shell read the body with its file tools.
 pub fn render(scope: Scope, stored: &[Stored]) -> Option<String> {
     if stored.is_empty() {
         return None;
     }
+    let folder = stored[0].path.parent().unwrap_or(Path::new("")).display();
     let mut out = format!(
-        "{} memory index ({} {}), saved with `atelier tool memory`. Read a memory before relying on it or when its description bears on the task: `atelier tool memory show ID --scope {}`, or read its file. Bodies are read live, so they may be newer than this list. Facts were true when saved; verify a named file, function or flag, and edit or remove an entry that is wrong or stale.\n",
+        "{} memory index ({} {}). Read one before relying on it: `atelier tool memory show ID --scope {}` or `{folder}/ID.md`. Verify what it names. Edit or remove a wrong one.\n",
         match scope { Scope::Global => "Global", Scope::Project => "Project" },
         stored.len(),
         if stored.len() == 1 { "entry" } else { "entries" },
@@ -269,7 +270,7 @@ pub fn render(scope: Scope, stored: &[Stored]) -> Option<String> {
     );
     for one in stored {
         let m = &one.memory;
-        out.push_str(&format!("\n- {} ({}): {} — {}", m.id, m.kind, m.description, one.path.display()));
+        out.push_str(&format!("\n- {} ({}): {}", m.id, m.kind, m.description));
     }
     Some(out)
 }
@@ -508,7 +509,7 @@ mod tests {
         assert_eq!(problems.len(), 1);
     }
     #[test]
-    fn a_chat_receives_an_index_of_descriptions_and_paths_not_the_bodies() {
+    fn a_chat_receives_an_index_of_descriptions_and_the_folder_not_the_bodies() {
         let data = tempfile::tempdir().unwrap();
         for id in ["a", "b"] {
             save(data.path(), Scope::Global, None, None, None, &memory(id, &format!("SECRET-BODY-{id}"))).unwrap();
@@ -516,7 +517,8 @@ mod tests {
         let (stored, _) = list_scope(data.path(), Scope::Global, None).unwrap();
         let text = render(Scope::Global, &stored).unwrap();
         assert!(text.contains("Global memory index (2 entries)"));
-        assert!(text.contains(&format!("- a (feedback): About a — {}", data.path().join("memory/a.md").display())));
+        assert!(text.lines().any(|line| line == "- a (feedback): About a"));
+        assert!(text.contains(&format!("`{}/ID.md`", data.path().join("memory").display())));
         assert!(text.contains("atelier tool memory show ID --scope global"));
         assert!(!text.contains("SECRET-BODY"));
         assert!(render(Scope::Global, &[]).is_none());

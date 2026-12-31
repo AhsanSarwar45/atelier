@@ -4407,6 +4407,31 @@ export const ATELIER_COMMANDS = [
     "recovery": "atelier connector add --help"
   },
   {
+    "path": "connector import",
+    "args": "NAME [--provider PROVIDER] [--account ID]",
+    "summary": "Make a connector of an MCP server that an account has of its own, and show it to the user",
+    "example": "atelier connector import codegraph",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "NAME [--provider PROVIDER] [--account ID]",
+    "outputs": {
+      "resource": "connector",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier connector import --help"
+  },
+  {
     "path": "connector login",
     "args": "NAME",
     "summary": "Show the user the sign-in for a connector",
@@ -4655,6 +4680,31 @@ export const ATELIER_COMMANDS = [
       "2": "invalid arguments"
     },
     "recovery": "atelier mcp list --help"
+  },
+  {
+    "path": "mcp add",
+    "args": "ID (--input FILE | --data JSON)",
+    "summary": "The same as connector add",
+    "example": "atelier mcp add notes --data '{\"url\":\"https://notes.example/mcp\"}'",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-connectors",
+    "json": true,
+    "inputs": "ID (--input FILE | --data JSON)",
+    "outputs": {
+      "resource": "mcp",
+      "effect": "read",
+      "format": "json"
+    },
+    "permissions": [
+      "plugin.install"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier mcp add --help"
   },
   {
     "path": "mcp login",
@@ -8780,31 +8830,6 @@ export const ATELIER_COMMANDS = [
       "2": "invalid arguments"
     },
     "recovery": "atelier mention resolve --help"
-  },
-  {
-    "path": "mcp add",
-    "args": "ID --source SOURCE (--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--project ID]",
-    "summary": "Add an MCP server to an account's or a project's own configuration",
-    "example": "atelier mcp add ID --source SOURCE --input server.json --json",
-    "effect": "write",
-    "audience": "agent",
-    "guide": "atelier-connectors",
-    "json": true,
-    "inputs": "ID --source SOURCE (--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--project ID]",
-    "outputs": {
-      "resource": "mcp",
-      "effect": "write",
-      "format": "json"
-    },
-    "permissions": [
-      "plugin.install"
-    ],
-    "exitCodes": {
-      "0": "success",
-      "1": "operation failed",
-      "2": "invalid arguments"
-    },
-    "recovery": "atelier mcp add --help"
   },
   {
     "path": "mcp remove",

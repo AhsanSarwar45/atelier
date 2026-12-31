@@ -13,8 +13,9 @@ import { addOwnServer, localServer } from './fixture-own-server';
  * server booted with, every other in its own profile directory — and a chat is
  * launched pointed at that account's directory, so the agent loads that
  * account's servers and no others. The Connectors tab lists them under "Only on
- * this account". Imported, one is a connector: every account lists it, with a
- * switch of its own, and no account's file changes.
+ * this account". Used in other accounts, one is a connector: every account lists
+ * it, with a switch of its own, the account's own copy is not listed until the
+ * connector is disconnected, and no account's file changes.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/mcp-account.spec.ts
  */
@@ -32,7 +33,7 @@ test.beforeAll(() => {
 /** The names of the servers in one account's own file — the file a chat on it is pointed at. */
 const servers = (file: string): string[] => (existsSync(file) ? Object.keys(JSON.parse(readFileSync(file, 'utf8')).mcpServers ?? {}) : []);
 
-test('a server on one account is on no other, until it is imported and switched on there', async ({ page, request }) => {
+test('a server on one account is on no other, until it is used in other accounts', async ({ page, request }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   // A second Claude account, made without the sign-in that follows adding one on screen.
   // A name no other case uses: the server refuses a second account of the same
@@ -70,22 +71,41 @@ test('a server on one account is on no other, until it is imported and switched 
   await expect(page.getByText(PROBE)).toHaveCount(0);
   expect(servers(otherFile)).not.toContain(PROBE);
 
-  // Imported from its row, it is a connector of the account that had it…
+  // Used in other accounts, it is a connector, on the account that had it. Its
+  // sheet opens, where the other account is one tick.
   await page.goto('/settings?section=claude&tab=connectors');
-  await page.getByTestId(`mcp-import-${PROBE}`).click();
-  const onAccount = connectors.getByRole('switch', { name: new RegExp(PROBE) });
-  await expect(onAccount).toBeChecked({ timeout: 30_000 });
+  const own = page.getByTestId(`mcp-server-${PROBE}`);
+  await page.getByTestId(`mcp-share-${PROBE}`).click();
+  const sheet = page.getByRole('dialog', { name: PROBE });
+  await expect(sheet.getByRole('checkbox', { name: 'Claude System' })).toBeChecked({ timeout: 30_000 });
+  const elsewhere = sheet.getByRole('checkbox', { name: 'Claude Elsewhere' });
+  await expect(elsewhere).not.toBeChecked();
+  await elsewhere.click();
+  await expect(elsewhere).toBeChecked();
+  await page.screenshot({ path: join(results, 'desktop-use-in-other-accounts.png') });
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
 
-  // …which the other account lists, off, and one click puts there.
+  // The connector stands for the account's own copy, which is not listed.
+  const onAccount = connectors.getByRole('switch', { name: new RegExp(PROBE) });
+  await expect(onAccount).toBeChecked();
+  await expect(own).toHaveCount(0);
+  await page.screenshot({ path: join(results, 'desktop-one-row.png') });
+
+  // The other account has it too.
   await page.goto(`/settings?section=claude&tab=connectors&account=${id}`);
-  await expect(onAccount).not.toBeChecked();
-  await onAccount.click();
   await expect(onAccount).toBeChecked();
   await page.screenshot({ path: join(results, 'desktop-on-the-other-account.png') });
-  await page.reload();
-  await expect(onAccount).toBeChecked();
 
   // The connector is Atelier's: neither account's own file changed.
   expect(servers(systemFile)).toContain(PROBE);
   expect(servers(otherFile)).not.toContain(PROBE);
+
+  // Disconnected, the account's own copy is back.
+  await page.goto('/settings?section=claude&tab=connectors');
+  await connectors.getByRole('button', { name: `Open ${PROBE}` }).click();
+  await sheet.getByTestId('connector-disconnect').click();
+  await page.getByTestId('connector-disconnect-confirm').getByTestId('connector-disconnect-yes').click();
+  await expect(own).toBeVisible();
+  await expect(onAccount).toHaveCount(0);
 });

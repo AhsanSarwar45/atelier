@@ -2,7 +2,8 @@
  * The MCP servers of a project that are not connectors: the ones its own files
  * define, for the provider that reads the file, and the ones an account has
  * that its provider keeps out of this project. Each account signs in to a
- * server of the repository for itself.
+ * server of the repository for itself. One that a connector stands for is not
+ * listed.
  */
 'use client';
 
@@ -83,13 +84,13 @@ function useServers(projectId: string) {
     };
   }, [again]);
 
-  const draw = (server: RepositoryServer, on: boolean, replacedBy: RepositoryServer['replacedBy'] = null) => {
+  const draw = (server: RepositoryServer, on: boolean) => {
     const key = keyOf(server);
-    const now = { ...server, on, replacedBy };
+    const now = { ...server, on };
     if (server.ofAccount) setLetIn((was) => [...was.filter((s) => keyOf(s) !== key), ...(on ? [now] : [])]);
     setListed((was) => {
       if (!was) return was;
-      if (was.some((s) => keyOf(s) === key)) return was.map((s) => (keyOf(s) === key ? { ...s, on, replacedBy } : s));
+      if (was.some((s) => keyOf(s) === key)) return was.map((s) => (keyOf(s) === key ? { ...s, on } : s));
       // One that was let in is in the list again only when it is next read.
       return on ? was : [...was, now];
     });
@@ -150,7 +151,7 @@ export function RepositoryServers({
         if (server.ofAccount) await sendCommand({ type: 'mcp.set-enabled', ...whereOf(server, server.accounts[0]!), source, id, enabled: on });
         else await sendCommand({ type: 'connectors.repository.switch', projectId, provider, source, id, on });
       } catch (e) {
-        draw(server, !on, server.replacedBy);
+        draw(server, !on);
         throw e;
       }
     });
@@ -177,7 +178,6 @@ export function RepositoryServers({
 
   /** What the line under the name says after the file. */
   const stateOf = (s: RepositoryServer): { text: string; warns?: boolean } | null => {
-    if (s.replacedBy) return { text: `Replaced by ${s.replacedBy.name}` };
     const without = readers(s).filter(lacksSignIn);
     if (!s.on || without.length === 0) return null;
     if (without.length === readers(s).filter((a) => a.auth !== null).length) return { text: 'Not signed in', warns: true };
@@ -258,7 +258,6 @@ export function RepositoryServers({
               transport: open.transport,
               runs: open.command ? [open.command, ...open.args].join(' ') : open.url ?? undefined,
               from: open.file,
-              standing: open.replacedBy ? { label: 'Not in chats', value: `Chats use ${open.replacedBy.name}` } : undefined,
             }}
             actions={toggle(open, 'repository-page-switch')}
           >

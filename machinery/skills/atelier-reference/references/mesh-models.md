@@ -1,29 +1,13 @@
-# Meshlet geometry and culling
+# Mesh models
 
-Use `kind: "mesh"` when the question depends on real triangle positions,
-viewpoint, or front-facing surfaces. A moving camera and two linked 3D views
-show why entire triangle clusters can be rejected. Use `render` instead for
-numerical image buffers, and `scene` for a narrated vector illustration.
-
-State the question and takeaway before choosing this artifact. For example:
-“Which meshlets can this camera skip? A cluster can be skipped when its whole
-bounding sphere is outside the frustum, or its entire normal cone faces away.”
-A retained meshlet is only a candidate for rendering; it is not necessarily
-visible after depth testing.
-
-The overview keeps all clusters visible and shows the rendering camera's
-frustum. The camera view uses that camera and omits rejected clusters. Orbit
-the overview to inspect geometry without changing the rendering camera.
-Play moves the rendering camera continuously; pause or scrub to inspect a
-particular angle. Select a cluster to inspect its sphere, face normals, normal
-cone and rejection evidence. Use the culling toggles and field of view control
-to compare the tests. Labels and geometry remain meaningful while paused.
+`kind: "mesh"` draws indexed triangles in two linked views: an orbitable overview, and the
+moving camera that omits rejected clusters. Selecting a cluster shows its sphere, normal
+cone and why it was rejected.
 
 ## Contract
 
-An artifact is one JSON object. Unknown fields are rejected at every level.
-No code, shaders, remote assets, textures, author-supplied bounds or custom
-culling rules are accepted.
+Unknown and null fields are rejected. No code, shaders, textures or custom bounds. At most
+1 MiB.
 
 - `version`: `1`; `kind`: `"mesh"`.
 - `title`: nonempty string, at most 200 characters.
@@ -53,63 +37,21 @@ culling rules are accepted.
 - `duration`: seconds for the camera traversal, 5–120. This controls playback,
   not measured GPU performance.
 
-Optional fields may be omitted, but may not be null. Keep the whole artifact
-under the presenter's 1 MiB file limit.
+## Culling
 
-## How the tests work
+- Sphere: midpoint of the cluster's bounding box to its farthest vertex.
+- Frustum: rejected only when the whole sphere is outside a plane. It takes precedence.
+- Normal cone: rejected when `dot(v,a) > sin(h) * length(v) + r`, with
+  `v = center - cameraPosition`, axis `a`, half-angle `h`, radius `r`. Off when the normals
+  do not fit in a hemisphere.
+- A retained cluster is a candidate, not necessarily visible. No occlusion culling, LOD,
+  mesh shaders or GPU timing: do not claim them.
 
-Atelier calculates each sphere from the midpoint of the cluster's axis-aligned
-bounding box and the farthest referenced vertex. This encloses every triangle
-but is not a minimum bounding sphere. Normalized triangle normals determine
-an average cone axis; its half-angle encloses every normal. If the average
-vanishes, or the normals cannot fit in the chosen forward hemisphere, cone
-rejection is disabled. This can retain extra clusters safely.
+## Examples
 
-The frustum test uses signed distances from the sphere center to six normalized
-camera planes. A meshlet is rejected only if a distance is less than minus its
-radius, beyond a small numerical tolerance. Crossing a plane is insufficient:
-the whole sphere must be outside.
+- [mesh-torus.json](mesh-torus.json): 1,024 triangles in 32 meshlets. Narrow the field of
+  view from 36 to 18 degrees to see frustum rejection.
+- [mesh-folded.json](mesh-folded.json): eight one-sided panels. From behind, the cone test
+  can reject them all.
 
-For the perspective normal-cone test, let `v = center - cameraPosition`, `a`
-be the unit normal-cone axis, `h` its half-angle, and `r` the sphere radius.
-Reject only when `dot(v,a) > sin(h) * length(v) + r`, beyond tolerance. The
-radius term accounts for the different viewing directions across the cluster;
-testing only the center direction would incorrectly reject some geometry.
-Frustum rejection takes precedence when both tests fail. Counts therefore do
-not double-count rejected meshlets.
-
-Both tests deliberately keep uncertain boundary cases. Retained geometry can
-include off-screen triangles, back-facing triangles, and occluded surfaces.
-This widget does not implement occlusion culling, LOD selection, mesh-shader
-execution, automatic meshlet partitioning, or GPU timing. The supplied meshlet
-partition is illustrative, not an optimized meshoptimizer partition. WebGL
-renders the view; the displayed cluster decisions are computed on the CPU.
-
-## Complete examples
-
-Read the JSON resources rather than reconstructing them from a screenshot:
-
-- [mesh-torus.json](mesh-torus.json): vertical XY torus with major radius 2.2,
-  tube radius 0.65, 512 vertices and 1,024 triangles. The 32 meshlets each
-  contain 32 triangles. The initial 36-degree field of view keeps the shape
-  understandable. Play to orbit, then narrow Field of view to 18 degrees to
-  demonstrate frustum rejection. Zero frustum rejections at the wider setting
-  is valid: conservative spheres can all intersect the frustum. The overview
-  retains the whole torus when the camera view is cropped.
-- [mesh-folded.json](mesh-folded.json): eight one-sided folded facade panels,
-  200 vertices and 256 triangles. Alternating panels have different normals,
-  so an oblique view retains some folds and rejects others. From behind,
-  backface rejection can remove the entire facade. This is an open surface,
-  not a solid wall, and it does not test occlusion. Its initial field of view
-  is also 36 degrees; narrow it to compare frustum rejection.
-
-Submit either JSON file with `atelier tool present artifact --file FILE`.
-Verify actual geometry moves during playback and pause at multiple angles.
-Inspect a selected retained cluster and each available rejection reason.
-Do not replace camera motion with captions or use arbitrary colors as proof.
-
-## Primary references
-
-- [meshoptimizer bounds API](https://github.com/zeux/meshoptimizer/blob/master/src/meshoptimizer.h): conservative sphere-based perspective cone rejection.
-- [Three.js Frustum](https://threejs.org/docs/#api/en/math/Frustum): normalized frustum planes and sphere tests.
-- [Three.js PerspectiveCamera](https://threejs.org/docs/#api/en/cameras/PerspectiveCamera): vertical field of view, aspect ratio and clipping planes.
+Before presenting, play it, pause at several angles and select a cluster of each kind.

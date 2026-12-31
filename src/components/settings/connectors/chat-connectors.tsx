@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import Link from 'next/link';
 
-import { Check, CircleUser, Clock, Folder, PowerOff, Replace, type LucideIcon } from 'lucide-react';
+import { Check, CircleUser, Clock, Folder, PowerOff, type LucideIcon } from 'lucide-react';
 
 import { ConnectorIcon, SignInAgain, canSignIn } from '@/components/settings/connectors/parts';
 import { useSignInAgain } from '@/components/settings/connectors/sign-in-again';
@@ -27,7 +27,7 @@ import { isMidTurn, sendCommand } from '@/workbench/use-session';
 /** How often the list is read again while a connector waits for the turn to end. */
 const WAITING_MS = 3000;
 
-const REASON: Record<ChatConnector['reasons'][number]['kind'], LucideIcon> = { account: CircleUser, project: Folder, replaced: Replace, off: PowerOff };
+const REASON: Record<ChatConnector['reasons'][number]['kind'], LucideIcon> = { account: CircleUser, project: Folder, off: PowerOff };
 
 /** The page of a server of the account's own, on the account's tab in Settings. */
 function serverHref({ provider, profileId }: ConnectorAccount, server: string): string {

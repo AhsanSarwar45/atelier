@@ -41,23 +41,22 @@ server's page. An account's own server that the provider's settings keep out of
 one project is on that project's page under "Off in this project", and can be
 turned on there. Otherwise an own server is switched for the whole account.
 
-An account's own servers can be imported as connectors (**Import**), except those of a
-plugin, of claude.ai and of Antigravity.
+An account's own server can be made a connector (**Use in other accounts**), except one
+of a plugin or of claude.ai.
 
 ### One service, two copies
 
-If an account already has the service of its own when Atelier's connector
-reaches it, the account's copy is switched off in Atelier's chats and says
-"Replaced by Slack · Acme". That happens once the connector works: until it is
-signed in to, the chats keep the copy. A server in a project's folder is
-replaced only by a connector that reaches that project. Copies are left out one
-by one, by the name the provider has for them, so another server at the same
-address stays. The provider's files are not edited, so its
-terminals keep the copy. The user can switch the copy on again. It does not
-come back by itself, neither when Atelier's connector is removed nor in a
-project the connector is not given to: taking a service away would otherwise
-bring it back another way. A provider that cannot leave a server out of one chat
-(Antigravity) keeps its copy on, and it says so.
+One rule, for every provider: where a connector of Atelier's reaches an account
+and has been connected, the provider's own server for the same service is not used and not
+listed in Atelier's settings. The same goes for a server in a repository's file
+and a connector that reaches that project.
+
+- It is computed each time, never saved. Once the connector is removed or turned
+  off for the account, the provider's copy is used and listed again.
+- Every agent is told to use Atelier's connectors and never its own server for
+  the same service (`agent.rs`). Where a provider can leave one server out of one
+  chat (`Mcp::leave_out`), Atelier also does that.
+- A provider's files are not edited, so its terminals keep the copy.
 
 ## How it works
 
@@ -75,7 +74,7 @@ bring it back another way. A provider that cannot leave a server out of one chat
 | `gateway.rs` | The MCP endpoint the agents call, one address per connector. |
 | `sign_in.rs` | Connecting, and signing in again. A sign-in in progress is kept in memory. |
 | `credentials.rs` | What signs each request in, and the renewal of tokens. |
-| `own.rs` | A provider's own servers: which are off in Atelier's chats, and import. |
+| `own.rs` | A provider's own servers: which are off in Atelier's chats, which a connector is used in place of, and import. |
 | `chat.rs` | What one chat is given, and what it is not and why. |
 | `agent.rs` | What an agent is told about connectors, and what it means with a name. |
 | `waiting.rs` | The chats that wait for something the user was shown. |
@@ -125,6 +124,8 @@ control, and the user connects, signs in, turns on or installs there:
 |---|---|
 | `atelier connector list [WORDS]` | To the agent: what this chat has, what needs the user first and why, and what can be connected. |
 | `atelier connector show NAME` | A connector or an MCP server, by its name, its address or its command. |
+| `atelier connector import NAME` | The import of a provider's own server, to use it in other accounts. |
+| `atelier connector add`, `atelier mcp add` | The connection of a custom server. Neither writes to a provider's files. |
 | `atelier plugin list`, `find WORDS` | To the agent: the plugins that are installed, or can be. |
 | `atelier plugin show ID` | A plugin. |
 | `atelier app show CONTROL` | Any other setting, or a whole settings page. |

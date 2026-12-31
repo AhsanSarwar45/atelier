@@ -97,7 +97,7 @@ it('a sign-out reads the servers again', async () => {
   expect(calls('mcp.logout')).toEqual([{ type: 'mcp.logout', ...about }]);
 });
 
-it('an imported server that needs a sign-in asks for it', async () => {
+it('a server to use in other accounts that needs a sign-in asks for it', async () => {
   const key = 'user/notes';
   const connector = {
     id: 'notes', service: null, name: 'Notes', label: null, address: null, agentName: 'notes', icon: null, runs: 'remote', server: 'https://notes.example.com/mcp', builtIn: false,
@@ -112,9 +112,18 @@ it('an imported server that needs a sign-in asks for it', async () => {
   answers['connectors.sign-in.status'] = async () => ({ state: 'waiting' });
   answers['connectors.sign-in.cancel'] = async () => ({});
   render(<McpServersPanel provider={'made-up'} profileId="work" />);
-  fireEvent.click(await screen.findByTestId('mcp-import-notes'));
+  fireEvent.click(await screen.findByTestId('mcp-share-notes'));
   await waitFor(() => expect(calls('connectors.sign-in')).toEqual([expect.objectContaining({ id: 'notes' })]));
   expect(await screen.findByRole('dialog')).toHaveTextContent('Notes');
+});
+
+it('lists no server that a connector is used in place of', async () => {
+  answers['mcp.list'] = async () => list(server([]), { ...server([]), id: 'wiki', name: 'wiki' });
+  const its = (replacedBy: string | null) => ({ on: true, switchable: true, replacedBy, importable: false, icon: null });
+  answers['connectors.own'] = async () => ({ servers: { 'user/notes': its('c1'), 'user/wiki': its(null) } });
+  render(<McpServersPanel provider={'made-up'} profileId="work" />);
+  expect(await screen.findByText('wiki')).toBeVisible();
+  await waitFor(() => expect(screen.queryByText('notes')).toBeNull());
 });
 
 it('names the copy the provider runs, but not one that is off in Atelier', async () => {

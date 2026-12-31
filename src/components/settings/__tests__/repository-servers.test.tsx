@@ -11,7 +11,7 @@ vi.mock('@/workbench/use-session', () => ({ sendCommand: sent }));
 const account = (profileId: string, auth: RepositoryServerAccount['auth']): RepositoryServerAccount => ({ profileId, name: profileId, auth, actions: auth === 'signedIn' ? ['signOut'] : ['signIn'] });
 const server = (over: Partial<RepositoryServer>): RepositoryServer => ({
   provider: 'made-up', id: 'docs', name: 'docs', source: 'project', file: '.mcp.json', runs: 'remote', transport: 'http', url: 'https://docs.example.com/mcp', command: null, args: [],
-  icon: null, on: true, switchable: true, ofAccount: false, replacedBy: null, accounts: [], ...over,
+  icon: null, on: true, switchable: true, ofAccount: false, accounts: [], ...over,
 });
 
 let listed: RepositoryServer[];
@@ -112,15 +112,6 @@ it('keeps the row of an account’s own server that is taken out again before th
   fireEvent.click(screen.getByTestId('repository-switch-notes'));
   await waitFor(() => expect(calls('mcp.set-enabled')).toHaveLength(2));
   expect(screen.getByTestId('repository-switch-notes')).not.toBeChecked();
-});
-
-it('still says what replaces a server after its switch is refused', async () => {
-  listed = [server({ on: false, replacedBy: { id: 'c1', name: 'Docs · Acme' } })];
-  refused = 'connectors.repository.switch';
-  draw();
-  fireEvent.click(await screen.findByTestId('repository-switch-docs'));
-  await waitFor(() => expect(calls('connectors.repository.switch')).toHaveLength(1));
-  expect(await screen.findByText('Replaced by Docs · Acme')).toBeVisible();
 });
 
 it.each([

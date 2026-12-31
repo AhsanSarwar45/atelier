@@ -117,7 +117,7 @@ impl Connector {
     }
 }
 
-/// A server a provider has of its own, and whether Atelier's chats use it.
+/// A server a provider has of its own that is switched off in Atelier's chats.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct OwnServer {
@@ -131,10 +131,6 @@ pub struct OwnServer {
     pub project: Option<String>,
     pub source: String,
     pub id: String,
-    pub on: bool,
-    /// The connector used in its place.
-    #[serde(default)]
-    pub replaced_by: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -143,7 +139,7 @@ pub struct Saved {
     pub connectors: Vec<Connector>,
     /// Who has each of Atelier's own servers. One with no entry is everywhere.
     pub built_in: BTreeMap<String, Reach>,
-    pub own: Vec<OwnServer>,
+    pub off: Vec<OwnServer>,
 }
 
 impl Saved {
@@ -446,7 +442,7 @@ pub fn forget_account(provider: &str, profile: &str) {
         for reach in saved.built_in.values_mut() {
             reach.forget(&account);
         }
-        saved.own.retain(|own| own.provider != provider || own.profile.as_deref() != Some(profile));
+        saved.off.retain(|own| own.provider != provider || own.profile.as_deref() != Some(profile));
         Ok(())
     });
     if let Err(error) = forgotten {

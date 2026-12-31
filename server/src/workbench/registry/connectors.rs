@@ -42,10 +42,7 @@ impl WorkbenchRegistry {
     /// The open chats that were started with something else than they get now.
     pub(crate) async fn behind_connectors(&self) -> Result<Vec<String>, String> {
         let world = self.world()?;
-        let behind = tokio::task::spawn_blocking(move || {
-            own::settle(&world)?;
-            Ok(chat::changed(&store::read()?, &world))
-        });
+        let behind = tokio::task::spawn_blocking(move || Ok(chat::changed(&store::read()?, &world)));
         behind.await.map_err(|error| error.to_string())?
     }
 

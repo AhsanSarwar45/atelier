@@ -1,42 +1,23 @@
 # Screen-check
 
-Screen-check (`--help` for syntax) navigates only the URL a recipe gives. It
-never starts, stops, installs or reconfigures the app; the app must already be
-running at that URL. Do not widen the capture.
+Captures an app that is already running. It never starts or changes one.
 
-| Need | Use |
-|---|---|
-| A web page, with any login, clicks, typing, navigation, uploads or waits | `--recipe FILE` |
-| Native app, simulator or remote desktop | one window: `--window-id ID` |
-| A screenshot from the `chrome` server or another authorized tool | `--target FILE` |
-| Before and after already captured | `compare --before FILE --after FILE` |
-
-Commands:
-
-- Capture: `atelier tool screen-check capture --recipe FILE`, or
-  `capture --window-id ID`, or `capture --target FILE`.
-- Capture to check one frame: `atelier tool screen-check check` with the same
-  flags. It returns the capture with verdict `INDETERMINATE`; judge it against
-  one observable expectation.
-- Compare two images: `atelier tool screen-check compare --before FILE --after FILE`.
-- Windows: list them with `atelier tool screen-check windows`. Bring the one
-  window fully to the front, uncovered, then run
-  `capture|check --window-id ID`. Hidden, minimized, background or
-  unstable windows are refused. Never guess a window, capture a whole display,
-  dismiss privacy prompts or change capture permissions.
-
-Pass each result's `captures[].asset` to `present image --asset` or
-`present compare --before-asset ... --after-asset ...`.
-
-`PASS` means the expectation is visibly met, `FAIL` means it is visibly
-contradicted, and `INDETERMINATE` means the pixels cannot settle it. A capture
-or permission error is a tool failure, not a failed check.
+- Web page: `atelier tool screen-check capture --recipe FILE`.
+- Native window: list with `atelier tool screen-check windows`, bring it to the front
+  uncovered, then `capture --window-id ID`. Never guess a window, capture a whole
+  display, dismiss privacy prompts or change capture permissions.
+- An existing screenshot: `capture --target FILE`.
+- One frame against one expectation: `atelier tool screen-check check`, same flags. It
+  returns `INDETERMINATE`; judge it: `PASS` visibly met, `FAIL` visibly contradicted. A
+  capture error is a tool failure, not a `FAIL`.
+- Two images: `atelier tool screen-check compare --before FILE --after FILE`.
+- Show a result: pass `captures[].asset` to `atelier tool present image --asset` or
+  `present compare --before-asset … --after-asset …`.
 
 ## Browser recipes
 
-Top-level fields: `url`, `timeout_ms`, `device` or `viewport`
-(`{width, height}`), `locale`, `timezone`, `theme`, `auth`, `actions`,
-`settle`, `capture`. Anything else is rejected. Example:
+Fields: `url`, `timeout_ms` (30000), `device` or `viewport` (`{width, height}`), `locale`,
+`timezone`, `theme`, `auth`, `actions`, `settle`, `capture`. Anything else is rejected.
 
 ```json
 {
@@ -53,39 +34,26 @@ Top-level fields: `url`, `timeout_ms`, `device` or `viewport`
 }
 ```
 
-- Put the recipe, storage state and upload files in one private temporary
-  directory; paths outside it are refused. For compare, keep each recipe's files
-  beside that recipe.
-- `auth` takes `storage_state`, `headers` or `http_credentials`. Keep secrets in
-  these files, never in a shell argument or your reply. Results never repeat
-  typed values, credentials, headers, cookies or storage.
-- Actions: `goto`, `click`, `fill`, `type`, `press`, `select`, `check`,
-  `uncheck`, `hover`, `upload`, `wait`, `wait_for`, `wait_for_text`. Only these
-  declarative actions run, never scripts. Use selectors from accessible names or
-  stable test IDs, not generated classes or coordinates.
-- Every web capture waits for load, network quiet, decoded fonts and images,
-  stopped motion and caret, and stable layout, then needs two identical frames.
-  If any phase fails, the tool fails; it never returns an unstable frame.
-  `timeout_ms` (default 30000) bounds the whole run. `settle.selector` and
-  `settle.text` wait for app readiness. Change `settle.network_idle_ms`,
-  `settle.layout_stable_ms` or `settle.matching_frames` only when the defaults
-  cannot work. Set `settle.disable_animations` to `false` only when the
-  animation is the evidence.
-- `capture.mode`: `viewport` (default), `full_page`, `element` with one stable
-  `selector`, or `clip` with `capture.clip` set to `{x, y, width, height}`:
-  `x` and `y` at least 0, `width` and `height` at least 1.
-- `device` is `desktop`, `tablet` or `mobile` and fixes viewport, scale and
-  touch. Do not combine it with `viewport`. `locale` and `timezone` default to
-  `en-US` and `UTC`; set them when the state depends on them.
+- Keep the recipe, storage state and uploads in one private temporary directory; other
+  paths are refused.
+- `auth`: `storage_state`, `headers` or `http_credentials`. Secrets stay in these files,
+  never in an argument or reply.
+- `actions`: `goto`, `click`, `fill`, `type`, `press`, `select`, `check`, `uncheck`,
+  `hover`, `upload`, `wait`, `wait_for`, `wait_for_text`. Select by accessible name or test
+  ID.
+- `settle`: `selector` and `text` wait for the app. It already waits for load, network,
+  fonts, images, motion and two identical frames; change `network_idle_ms`,
+  `layout_stable_ms` or `matching_frames` only when that cannot work.
+  `disable_animations: false` only when the animation is the evidence.
+- `capture.mode`: `viewport` (default), `full_page`, `element` with `selector`, `clip` with
+  `clip: {x, y, width, height}`.
+- `device`: `desktop`, `tablet`, `mobile`; not with `viewport`. `locale` and `timezone`
+  default to `en-US` and `UTC`.
 
-## Reading results
+## Results
 
-- Browser captures report the final URL, redirects, status, console and
-  network failure counts, visible DOM text and an accessibility outline. `check` and `compare` report
-  `visible_text.source=vision`; never present vision text as DOM text or merge
-  the two.
-- Image and window captures have no text until a check runs
-  (`vision-required`).
-- A PNG compare reports changed pixels, a difference ratio and a diff asset. A
-  non-PNG upload or a size mismatch is still judged but is marked objectively
-  unaligned.
+- Browser captures report the final URL, console and network failures, DOM text and an
+  accessibility outline. Text from `check` and `compare` is `source=vision`; never present
+  it as DOM text.
+- A PNG compare reports changed pixels, a ratio and a diff asset. Other formats or sizes
+  are marked unaligned.

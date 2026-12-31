@@ -12,7 +12,7 @@ import { SYSTEM_PROFILE, type Provider } from '@/workbench/protocol';
 
 /**
  * The MCP server a chat's widget names: a server of the account's own, or the
- * connector that took its place. `account` is the chat's account; a widget
+ * connector that stands for it. `account` is the chat's account; a widget
  * from before it was named reads the default one.
  */
 export function McpServerControl({ provider, id, account }: { provider: Provider; id: string; account?: string }) {
@@ -23,7 +23,12 @@ export function McpServerControl({ provider, id, account }: { provider: Provider
   const connector = named && list && <ConnectorRows connectors={[named]} list={list} />;
   // A connector this account does not have leaves its name to a server of the account's own.
   const here = named && (named.id === id || projectsOf(named.accounts, { provider, profileId }) !== null);
-  return here ? connector : <McpServersPanel provider={provider} profileId={profileId} only={id} none={connector || <p className="text-sm text-t-tertiary">Not found</p>} />;
+  if (here) return connector;
+  const instead = (by: string | null) => {
+    const found = list?.connectors.find((c) => c.id === by);
+    return found && list ? <ConnectorRows connectors={[found]} list={list} /> : connector || <p className="text-sm text-t-tertiary">Not found</p>;
+  };
+  return <McpServersPanel provider={provider} profileId={profileId} only={id} none={instead} />;
 }
 
 /** A server of a project's own files, or one of the account that is off there. */

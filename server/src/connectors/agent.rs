@@ -120,6 +120,9 @@ fn control_of(saved: &Saved, world: &World, place: &Place, said: &str) -> Result
         if !is(&server.id) && !is(&server.name) && !is(&title) {
             continue;
         }
+        if let Some(Out::Replaced(by)) = &out {
+            return Ok(Found::connector(by, saved.find(by).map_or(title, Connector::title)));
+        }
         // A plugin can bring a service that nobody signed in to. Atelier's own
         // sign-in is for every provider.
         if named.is_some() && own::needs_sign_in(&server) {
@@ -200,15 +203,13 @@ fn describe(shown: &Shown, services: &[&Definition], searched: bool) -> String {
         format!("- {}: `{}`{access}", row.name, row.agent_name)
     };
     part("In this chat, by the name you know it:", rows().filter(|row| needs(row).is_none()).map(called).collect());
-    // The copy another one is used in place of is no news to an agent.
-    let waits = rows().filter(|row| !row.reasons.iter().any(|reason| reason.kind == "replaced"));
-    part("Needs the user first:", waits.filter_map(|row| Some(format!("- {}: {}", row.name, needs(row)?))).collect());
+    part("Needs the user first:", rows().filter_map(|row| Some(format!("- {}: {}", row.name, needs(row)?))).collect());
     if searched {
         part("The user can connect:", services.iter().map(|one| format!("- {} (`{}`): {}", one.name, one.id, one.description)).collect());
-        return if text.is_empty() { "Nothing matches. Any MCP server can be shown by its address or its command: `atelier connector show https://…`.\n".into() } else { text };
+        if text.is_empty() {
+            text = "Nothing matches. Show any MCP server by its address or command: `atelier connector show https://…`.\n".into();
+        }
     }
-    let names: Vec<&str> = services.iter().map(|one| one.name.as_str()).collect();
-    text.push_str(&format!("The user can connect: {}, and any other MCP server by its address or its command.\n", names.join(", ")));
     text
 }
 
@@ -243,14 +244,12 @@ pub fn told(saved: &Saved, world: &World, place: &Place, project: &str, searched
     }
 }
 
-const RULES: &str = "When you need a service or a tool that is not in this chat, show the user what gives it to you: the chat draws it live, and the user connects, signs in or turns it on right there.
+const RULES: &str = "- Use these connectors. Never use your own MCP server, connector search or sign-in for the same service.
+- Missing one: `atelier connector list WORDS` searches, `atelier connector show NAME|ADDRESS|COMMAND` lets the user connect, sign in or turn it on in the chat.{PLUGINS}
+- Then end your turn. Atelier tells you when it is ready.
+- Never ask for a token or edit a provider's MCP configuration.";
 
-- `atelier connector show NAME` for a connector or an MCP server, by its name, its address or its command. `atelier connector list WORDS` searches them.{PLUGINS}
-- Use these commands even when you have a tool of your own that searches, suggests or installs connectors or plugins: the user sees nothing of what such a tool offers.
-- Then end your turn. Atelier tells you here when it is ready, and you carry on.
-- Never ask the user for a token, send them to a terminal or a settings page, or add a server to a provider's own files.";
-
-const PLUGIN_RULES: &str = "\n- `atelier plugin show ID` for a plugin that is not installed or is off. `atelier plugin list` says which are installed and which of them are on, and `atelier plugin find WORDS` searches those that can be installed.";
+const PLUGIN_RULES: &str = "\n- Missing plugin: `atelier plugin find WORDS`, then `atelier plugin show ID`.";
 
 /// The part of a chat's guidance that says all this, as its agent starts.
 pub fn guidance(place: &Place) -> String {
@@ -258,7 +257,7 @@ pub fn guidance(place: &Place) -> String {
         let world = World::of_chats()?;
         let plugins = own::adapter(&place.account.provider)?.plugins().yes().map_or("", |_| PLUGIN_RULES);
         let text = told(&store::read()?, &world, place, "this project", "").text;
-        Ok::<_, String>(format!("# Connectors and plugins\n\n{text}\n{}", RULES.replace("{PLUGINS}", plugins)))
+        Ok::<_, String>(format!("# Connectors\n\n{text}\n{}", RULES.replace("{PLUGINS}", plugins)))
     };
     told().unwrap_or_else(|error| {
         tracing::warn!(chat = %place.session, %error, "A chat is not told about its connectors");
