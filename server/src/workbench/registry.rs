@@ -713,6 +713,8 @@ pub struct WorkbenchRegistry {
     queued: QueuedNotes,
     /// The answers on their way to a chat (`answer_question`).
     answering: questions::Answering,
+    /// Per-instance cache and single-flight gate for worktree size measurements.
+    worktree_sizes: Arc<super::worktrees::SizeCache>,
 }
 
 /// An account that was just signed in or out.
@@ -886,11 +888,16 @@ impl WorkbenchRegistry {
             owned: Default::default(),
             queued: Default::default(),
             answering: Default::default(),
+            worktree_sizes: Arc::default(),
         }
     }
 
     pub fn database(&self) -> &ChatDb {
         &self.database
+    }
+
+    pub fn worktree_sizes(&self) -> &super::worktrees::SizeCache {
+        &self.worktree_sizes
     }
 
     /// Read the app's own new-chat defaults from `settings`.
@@ -2169,7 +2176,7 @@ impl WorkbenchRegistry {
         let mut listed = Vec::new();
         for (tree, root) in trees.iter().zip(&roots) {
             // A size only once somebody measured it (`worktree.measure`).
-            let bytes = super::worktrees::measured(root);
+            let bytes = self.worktree_sizes.measured(root);
             let dirty = super::worktrees::dirty(root).await;
             let chats: Vec<Value> = Self::chats_in(&sessions, root, &roots)
                 .into_iter()
@@ -2198,7 +2205,7 @@ impl WorkbenchRegistry {
             return Err(format!("{} is not a worktree of this project", path.display()));
         }
         let inside: Vec<PathBuf> = roots.iter().filter(|root| **root != target && root.starts_with(&target)).cloned().collect();
-        let bytes = super::worktrees::measure(&target, inside).await;
+        let bytes = self.worktree_sizes.measure(&target, inside).await;
         Ok(json!({"bytes": bytes}))
     }
 

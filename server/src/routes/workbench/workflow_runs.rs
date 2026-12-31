@@ -37,15 +37,26 @@ const MAX_WAIT_MINUTES: i64 = 60;
 /// report before the run goes to the user.
 const REMINDERS: i64 = 2;
 
-/// When each schedule last asked for items, by project folder and workflow.
-static POLLED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
-/// The runs whose Command stage is running in this process. A run that says
-/// it is running a command but is not here lost it when the app stopped.
-static COMMANDS: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+/// Per-instance runtime state for workflow run scheduling and coordination.
+#[derive(Default)]
+pub(crate) struct Runtime {
+    /// When each schedule last asked for items, by project folder and workflow.
+    polled: Mutex<HashMap<String, Instant>>,
+    /// The runs whose Command stage is running in this process. A run that says
+    /// it is running a command but is not here lost it when the app stopped.
+    commands: Mutex<HashSet<String>>,
+    /// One `resume` at a time.
+    resuming: tokio::sync::Mutex<()>,
+    /// One `promote` at a time, so two never fill the same free slot.
+    promoting: tokio::sync::Mutex<()>,
+}
 
-fn command_running(run: &str, running: Option<bool>) -> bool {
-    let mut commands = COMMANDS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let commands = commands.get_or_insert_with(HashSet::new);
+fn command_running(state: &WorkbenchState, run: &str, running: Option<bool>) -> bool {
+    let mut commands = state
+        .workflow_runs
+        .commands
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     match running {
         Some(true) => commands.insert(run.to_string()),
         Some(false) => commands.remove(run),
@@ -395,15 +406,9 @@ fn holds_a_slot(run: &Run) -> bool {
     run.session.is_some() && run.status == "running"
 }
 
-/// One `resume` at a time.
-static RESUMING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-/// One `promote` at a time, so two never fill the same free slot.
-static PROMOTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
 /// Start the workflow's queued runs, oldest first, while it has free slots.
 async fn promote(state: &WorkbenchState, project_path: &str, workflow_id: &str) {
-    let _one = PROMOTING.lock().await;
+    let _one = state.workflow_runs.promoting.lock().await;
     let Ok(flow) = workflow(project_path, workflow_id) else { return };
     let limit = flow.max_concurrent.unwrap_or(1).max(1) as usize;
     loop {
@@ -591,15 +596,15 @@ fn enter<'a>(
             StageKind::Command => {
                 // Marked before the row says Running, so a tick in between
                 // does not take the command for lost.
-                command_running(&run.id, Some(true));
+                command_running(state, &run.id, Some(true));
                 run.status = "running".into();
                 if let Err(error) = save(state, run).await {
-                    command_running(&run.id, Some(false));
+                    command_running(state, &run.id, Some(false));
                     return Err(error);
                 }
                 let cwd = run.cwd.clone().unwrap_or_else(|| run.project_path.clone());
                 let ran = shell(&cwd, &fill(&stage.prompt, &run.item)).await;
-                command_running(&run.id, Some(false));
+                command_running(state, &run.id, Some(false));
                 match ran {
                     Ok((true, _, _)) => follow(state, flow, run, "done").await,
                     Ok((false, out, err)) => {
@@ -918,7 +923,7 @@ async fn wait(state: &WorkbenchState, run: &mut Run, waits: Value) -> Result<(),
 async fn resume(state: &WorkbenchState, run: &mut Run) -> Result<(), String> {
     // One at a time, reading the run afresh: two ticks at once would both
     // find the agent gone while the first one's chat is still starting.
-    let _one = RESUMING.lock().await;
+    let _one = state.workflow_runs.resuming.lock().await;
     match run_by_id(state, &run.id).await? {
         Some(now) if now.status == "running" => *run = now,
         _ => return Ok(()),
@@ -945,7 +950,7 @@ async fn resume(state: &WorkbenchState, run: &mut Run) -> Result<(), String> {
             }
             true
         }
-        StageKind::Command => !command_running(&run.id, None),
+        StageKind::Command => !command_running(state, &run.id, None),
         StageKind::Wait | StageKind::Approval => false,
     };
     if !gone {
@@ -1049,12 +1054,16 @@ async fn tick(state: &WorkbenchState, project_id: &str, project_path: &str, forc
         let key = format!("{project_path}\u{0}{}", flow.id);
         let every = Duration::from_secs(u64::from(flow.trigger.every_minutes.unwrap_or(10)) * 60);
         {
-            let mut polled = POLLED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let polled = polled.get_or_insert_with(HashMap::new);
+            let mut polled = state
+                .workflow_runs
+                .polled
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             if (!force || polled.contains_key(&key))
-                && polled.get(&key).is_some_and(|last| last.elapsed() < every) {
-                    continue;
-                }
+                && polled.get(&key).is_some_and(|last| last.elapsed() < every)
+            {
+                continue;
+            }
             polled.insert(key, Instant::now());
         }
         let found = match items(project_path, flow).await {

@@ -108,6 +108,14 @@ pub struct WorkbenchState {
     /// Shared by every copy of this state, so what [`WorkbenchState::new`]
     /// started sees the one given afterwards.
     projects: Arc<std::sync::OnceLock<Arc<crate::db::Database>>>,
+    /// Per-instance workflow run scheduler and single-flight locks.
+    pub(crate) workflow_runs: Arc<workflow_runs::Runtime>,
+    /// Per-instance agent CLI route locks, event notifier, and storage sample cache.
+    pub(crate) agent: Arc<agent::Runtime>,
+    /// Chats whose `begunBy` record lookup recently returned unknown.
+    unplaceable: Arc<std::sync::Mutex<HashMap<String, std::time::Instant>>>,
+    /// In-flight background provider menu/catalogue lookups for stopped chats.
+    menu_asks: Arc<std::sync::Mutex<CommandAsks>>,
 }
 
 #[derive(Default)]
@@ -178,6 +186,10 @@ impl WorkbenchState {
             chat_followers: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             search: None,
             projects: Arc::default(),
+            workflow_runs: Arc::default(),
+            agent: Arc::default(),
+            unplaceable: Arc::default(),
+            menu_asks: Arc::default(),
         };
         workers::watch(state.clone());
         workflow_runs::follow_turns(state.clone());
@@ -2299,9 +2311,11 @@ async fn restore(
     // chat triggers (bw-69sa.1).
     const PLACE_AT_MOST: usize = 50;
     const UNPLACED_FOR: Duration = Duration::from_secs(600);
-    static UNPLACEABLE: std::sync::LazyLock<std::sync::Mutex<HashMap<String, std::time::Instant>>> =
-        std::sync::LazyLock::new(Default::default);
-    let tried = UNPLACEABLE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let tried = state
+        .unplaceable
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
     let unplaced: Vec<_> = rows
         .iter()
         .filter(|row| row["begunBy"].is_null())
@@ -2330,7 +2344,8 @@ async fn restore(
                     let who = records::find_in_any_account(behind.registry.accounts(), &provider, &external_id)
                         .map_or("unknown", |record| begun_by(&record));
                     if who == "unknown" {
-                        UNPLACEABLE
+                        behind
+                            .unplaceable
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
                             .insert(session_id, std::time::Instant::now());
@@ -2915,7 +2930,7 @@ async fn chat_view(state: &WorkbenchState, session_id: &str, opening: bool) -> R
     // themselves are unaffected: they ride on `session.pinned`, the chips name
     // them through the app's own words, and the real catalog replaces nothing
     // when the agent supplies it.
-    with_atelier_commands(state.database(), state.registry(), session_id, &mut view["menu"], opening).await?;
+    with_atelier_commands(state, session_id, &mut view["menu"], opening).await?;
     view["items"] = json!(snapshot.page.items);
     view["agents"] = json!(snapshot.agents);
     view["finishedAgentCount"] = json!(snapshot.finished_agent_count);
@@ -2948,12 +2963,13 @@ async fn chat_view(state: &WorkbenchState, session_id: &str, opening: bool) -> R
 /// same Atelier rows whether or not it has woken; the command is expanded from
 /// the pinned revision when the prompt wakes it (bw-zldt.2).
 async fn with_atelier_commands(
-    database: &ChatDb,
-    registry: &WorkbenchRegistry,
+    state: &WorkbenchState,
     session_id: &str,
     menu: &mut Value,
     opening: bool,
 ) -> Result<(), String> {
+    let database = state.database();
+    let registry = state.registry();
     if registry.has_driver(session_id).await {
         return Ok(());
     }
@@ -2973,7 +2989,7 @@ async fn with_atelier_commands(
     // (bw-2m8so.1), or a catalogue newer than the CLI build that told it.
     // Until it answers, the menu says the provider's commands are on their way
     // rather than that there are none.
-    if opening && (commands.is_empty() || !models || stale) && ask_provider_for_menu(database, &session) {
+    if opening && (commands.is_empty() || !models || stale) && ask_provider_for_menu(state, &session) {
         if !menu.is_object() {
             *menu = json!({});
         }
@@ -3009,8 +3025,7 @@ fn with_library(menu: &mut Value, mut native: Vec<Value>, shared: Vec<Value>) {
 /// chats already waiting; opening a chat after that starts over (bw-zldt.2).
 ///
 /// True while the provider is being asked for this chat.
-fn ask_provider_for_menu(database: &ChatDb, session: &crate::workbench::store::Session) -> bool {
-    static ASKS: std::sync::LazyLock<std::sync::Mutex<CommandAsks>> = std::sync::LazyLock::new(Default::default);
+fn ask_provider_for_menu(state: &WorkbenchState, session: &crate::workbench::store::Session) -> bool {
     // What Atelier ships changes only with Atelier, so there is no newer
     // answer than the one the chat had.
     if !crate::provider_cli::find(&ProviderId::stored(&session.provider)).is_ok_and(|cli| cli.about().program.is_some()) {
@@ -3020,16 +3035,16 @@ fn ask_provider_for_menu(database: &ChatDb, session: &crate::workbench::store::S
     // one installed now.
     let build = crate::workbench::provider_build::current(&session.provider).unwrap_or_default();
     let key = [ask_key(session), build].join("\u{0}");
-    let Ok(first) = ASKS.lock().map(|mut asks| asks.join(&key, &session.id)) else {
+    let Ok(first) = state.menu_asks.lock().map(|mut asks| asks.join(&key, &session.id)) else {
         return false;
     };
     if !first {
         return true;
     }
-    let (database, session) = (database.clone(), session.clone());
+    let (database, session, asks) = (state.database().clone(), session.clone(), state.menu_asks.clone());
     tokio::spawn(async move {
         let asked = session.clone();
-        let (answer, waiting) = ask_until_answered(&ASKS, &key, CommandAsks::RETRY_AFTER, move || {
+        let (answer, waiting) = ask_until_answered(&asks, &key, CommandAsks::RETRY_AFTER, move || {
             let session = asked.clone();
             async move {
                 let answer = crate::workbench::acp::client::ask_provider_catalogue(&session, None).await;
@@ -3315,7 +3330,7 @@ async fn carry_out(state: &WorkbenchState, mut command: Command) -> Result<Value
     if command.kind == CommandKind::SessionProfile && reply["moved"] == true {
         if let Some(session_id) = command.fields.get("sessionId").and_then(Value::as_str) {
             if let Some(session) = state.database().get_session(session_id.to_string()).await? {
-                ask_provider_for_menu(state.database(), &session);
+                ask_provider_for_menu(state, &session);
             }
         }
     }

@@ -4,7 +4,7 @@ use crate::workbench::store::Session;
 use axum::{extract::State, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
 mod accounts;
 mod chats;
@@ -123,14 +123,28 @@ fn write(state: &WorkbenchState, key: &str, value: &Value) -> Result<(), Value> 
         )
         .map_err(failure)
 }
-static LOCK: LazyLock<std::sync::Mutex<()>> = LazyLock::new(Default::default);
+/// Per-instance locks, event notifier, and storage sample cache for agent CLI routes.
+#[derive(Default)]
+pub(crate) struct Runtime {
+    settings_lock: std::sync::Mutex<()>,
+    pub(super) events: tokio::sync::Notify,
+    storage_sample: tokio::sync::Mutex<Option<(Instant, Value)>>,
+    pub(super) apply_pending: tokio::sync::Mutex<()>,
+    pub(super) creating_chat: tokio::sync::Mutex<()>,
+    pub(super) settings_edit: tokio::sync::Mutex<()>,
+}
+
 fn update(state: &WorkbenchState, key: &str, f: impl FnOnce(&mut Value)) -> Result<(), Value> {
-    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _lock = state
+        .agent
+        .settings_lock
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let mut v = read(state, key);
     f(&mut v);
     write(state, key, &v)
 }
-static EVENTS: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
 pub(super) fn event(
     state: &WorkbenchState,
     kind: &str,
@@ -148,7 +162,7 @@ pub(super) fn event(
             list.drain(..100);
         }
     })?;
-    EVENTS.notify_waiters();
+    state.agent.events.notify_waiters();
     Ok(())
 }
 fn record(
@@ -493,11 +507,8 @@ pub(super) fn observe(state: WorkbenchState) {
 
 // A storage measurement spans multiple files, including the live database.
 // Reuse a single sample for adjacent description and value queries.
-async fn storage_sample() -> Answer {
-    use std::time::{Duration, Instant};
-    static SAMPLE: tokio::sync::Mutex<Option<(Instant, Value)>> =
-        tokio::sync::Mutex::const_new(None);
-    let mut cache = SAMPLE.lock().await;
+async fn storage_sample(state: &WorkbenchState) -> Answer {
+    let mut cache = state.agent.storage_sample.lock().await;
     if let Some((at, v)) = &*cache {
         if at.elapsed() < Duration::from_secs(2) {
             return Ok(v.clone());

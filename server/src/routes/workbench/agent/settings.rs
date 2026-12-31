@@ -8,7 +8,6 @@ use axum::extract::{Path, Query};
 use std::collections::BTreeSet;
 
 const FIELDS: &str = include_str!("../../../workbench/setting-fields.txt");
-static EDIT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn scopes(key: &str) -> Vec<&'static str> {
     FIELDS
@@ -739,7 +738,7 @@ async fn access(state: &WorkbenchState, t: &Target, key: &str, change: Option<&V
             "ledger.topics"=>super::super::ledger::act(State(state.clone()),Json(json!({"action":"topic.list","project":t.id}))).await.map_err(|e|failure(e.message))?.0,
             "storage.cleanup"=>app_cli::get("/api/storage/rules",&[]).await.map_err(failure)?["rules"].clone(),
             "storage.archive"=>app_cli::get("/api/storage/archived",&[]).await.map_err(failure)?,
-            "storage.usage"=>super::storage_sample().await?,
+            "storage.usage"=>super::storage_sample(state).await?,
             "dependencies.paths"=>json!(crate::provider_cli::all().iter().map(|cli|json!({"provider":cli.about().id,"path":crate::provider_cli::installed_at(*cli)})).collect::<Vec<_>>()),
             "remote.enabled"|"remote.address"|"remote.port"=>{
                 let remote=app_cli::get("/api/settings/remote",&[]).await.map_err(failure)?;
@@ -845,7 +844,7 @@ fn previous(meta: &Value) -> Value {
     }
 }
 pub(super) async fn run(state: &WorkbenchState, r: &Request, c: &Session) -> Answer {
-    let _lock = EDIT.lock().await;
+    let _lock = state.agent.settings_edit.lock().await;
     if matches!(r.path.as_str(), "settings search" | "settings list") {
         let query = r.arg(0).unwrap_or("").to_lowercase();
         let keys = FIELDS
@@ -958,7 +957,7 @@ pub(super) async fn undo(
     c: &Session,
     entry: &Value,
 ) -> Answer {
-    let _lock = EDIT.lock().await;
+    let _lock = state.agent.settings_edit.lock().await;
     let id = r.required(0)?;
     let key = entry["target"]
         .as_str()

@@ -152,41 +152,64 @@ pub async fn dirty(tree: &Path) -> bool {
     git(tree, &["status", "--porcelain"]).await.map(|status| !status.trim().is_empty()).unwrap_or(false)
 }
 
-/// Sizes measured so far, by checkout, with when each was measured. A size is
-/// only ever measured because somebody asked (`measure`): walking a checkout
-/// reads every file's metadata, millions of them with `node_modules` and a
-/// build folder, and must never happen because a screen opened.
-static MEASURED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PathBuf, (u64, std::time::Instant)>>> =
-    std::sync::LazyLock::new(Default::default);
-
-/// One gate per checkout, so asking again while it is measured waits for that
-/// walk instead of starting a second one.
-static MEASURING: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PathBuf, std::sync::Arc<tokio::sync::Mutex<()>>>>> =
-    std::sync::LazyLock::new(Default::default);
-
-/// The size `tree` was last measured at, if it ever was.
-pub fn measured(tree: &Path) -> Option<u64> {
-    MEASURED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(tree).map(|(bytes, _)| *bytes)
+/// Per-instance cache and single-flight gate for worktree disk measurements.
+///
+/// A size is only ever measured because somebody asked (`measure`): walking a
+/// checkout reads every file's metadata, millions of them with `node_modules`
+/// and a build folder, and must never happen because a screen opened.
+#[derive(Default)]
+pub struct SizeCache {
+    measured: std::sync::Mutex<std::collections::HashMap<PathBuf, (u64, std::time::Instant)>>,
+    measuring: std::sync::Mutex<
+        std::collections::HashMap<PathBuf, std::sync::Arc<tokio::sync::Mutex<()>>>,
+    >,
 }
 
-/// Measure the bytes the checkout's files take, without the repository's own
-/// `.git` (shared by every checkout), without the checkouts in `inside` that
-/// sit within it, and without following links. The size is kept for
-/// `measured`.
-pub async fn measure(tree: &Path, inside: Vec<PathBuf>) -> u64 {
-    let asked = std::time::Instant::now();
-    let gate = MEASURING.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).entry(tree.to_path_buf()).or_default().clone();
-    let _turn = gate.lock().await;
-    // A walk that finished while this ask waited answers it too.
-    if let Some((bytes, at)) = MEASURED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(tree) {
-        if *at >= asked {
-            return *bytes;
-        }
+impl SizeCache {
+    /// The size `tree` was last measured at, if it ever was.
+    pub fn measured(&self, tree: &Path) -> Option<u64> {
+        self.measured
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(tree)
+            .map(|(bytes, _)| *bytes)
     }
-    let walked = tree.to_path_buf();
-    let bytes = tokio::task::spawn_blocking(move || folder_size(&walked, &inside, true)).await.unwrap_or(0);
-    MEASURED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(tree.to_path_buf(), (bytes, std::time::Instant::now()));
-    bytes
+
+    /// Measure the bytes the checkout's files take, without the repository's own
+    /// `.git` (shared by every checkout), without the checkouts in `inside` that
+    /// sit within it, and without following links. The size is kept for
+    /// [`Self::measured`].
+    pub async fn measure(&self, tree: &Path, inside: Vec<PathBuf>) -> u64 {
+        let asked = std::time::Instant::now();
+        let gate = self
+            .measuring
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .entry(tree.to_path_buf())
+            .or_default()
+            .clone();
+        let _turn = gate.lock().await;
+        // A walk that finished while this ask waited answers it too.
+        if let Some((bytes, at)) = self
+            .measured
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(tree)
+        {
+            if *at >= asked {
+                return *bytes;
+            }
+        }
+        let walked = tree.to_path_buf();
+        let bytes = tokio::task::spawn_blocking(move || folder_size(&walked, &inside, true))
+            .await
+            .unwrap_or(0);
+        self.measured
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(tree.to_path_buf(), (bytes, std::time::Instant::now()));
+        bytes
+    }
 }
 
 fn folder_size(folder: &Path, inside: &[PathBuf], top: bool) -> u64 {
@@ -314,5 +337,19 @@ branch refs/custom/topic
                 },
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn size_cache_instances_are_isolated() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("data.bin"), vec![1u8; 2048]).unwrap();
+        let first = SizeCache::default();
+        let second = SizeCache::default();
+
+        assert_eq!(first.measured(dir.path()), None);
+        let bytes = first.measure(dir.path(), Vec::new()).await;
+        assert_eq!(bytes, 2048);
+        assert_eq!(first.measured(dir.path()), Some(2048));
+        assert_eq!(second.measured(dir.path()), None);
     }
 }

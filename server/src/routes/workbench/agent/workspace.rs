@@ -560,7 +560,7 @@ async fn projects(state: &WorkbenchState, r: &Request, caller: &Session) -> Answ
     Ok(out)
 }
 
-async fn trees(r: &Request, caller: &Session) -> Answer {
+async fn trees(state: &WorkbenchState, r: &Request, caller: &Session) -> Answer {
     let project = Path::new(&caller.project_path)
         .canonicalize()
         .map_err(failure)?;
@@ -593,8 +593,9 @@ async fn trees(r: &Request, caller: &Session) -> Answer {
             .map_err(failure)?;
         return Ok(json!({"path":tree,"branch":r.flag("--branch")}));
     }
+    let sizes = state.registry().worktree_sizes();
     let trees = worktrees::list(&project).await.map_err(failure)?;
-    let describe = |tree: &worktrees::Worktree| json!({"path":tree.path,"branch":tree.branch,"main":tree.is_main,"bytes":worktrees::measured(&tree.path)});
+    let describe = |tree: &worktrees::Worktree| json!({"path":tree.path,"branch":tree.branch,"main":tree.is_main,"bytes":sizes.measured(&tree.path)});
     if r.path == "worktree list" {
         return Ok(Value::Array(trees.iter().map(describe).collect()));
     }
@@ -612,7 +613,7 @@ async fn trees(r: &Request, caller: &Session) -> Answer {
             .filter(|item| **item != *tree && item.path.starts_with(&tree.path))
             .map(|t| t.path.clone())
             .collect();
-        worktrees::measure(&tree.path, nested).await;
+        sizes.measure(&tree.path, nested).await;
     }
     let mut out = describe(tree);
     out["dirty"] = json!(worktrees::dirty(&tree.path).await);
@@ -1035,7 +1036,7 @@ pub(super) async fn run(state: &WorkbenchState, r: &Request, caller: &Session) -
     }
     let project = project_root(state, caller)?;
     if area == "worktree" {
-        return Box::pin(trees(r, caller)).await;
+        return Box::pin(trees(state, r, caller)).await;
     }
     let root = folder(&project, caller).await?;
     match area {
