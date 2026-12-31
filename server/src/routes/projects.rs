@@ -14,7 +14,7 @@ use crate::db::{
     CreateProjectInput, CreateTagInput, Database, DbError, ProjectTagInput,
     ProjectWithTags, Tag, UpdateProjectInput,
 };
-use crate::project_manifest::{self, LocatedManifest, ManifestStorage, ProjectManifest};
+use crate::project_manifest::{self, LocatedManifest, ProjectManifest};
 
 /// Application state containing the database
 pub type AppState = Arc<Database>;
@@ -43,7 +43,6 @@ pub struct ProjectProbe {
     /// shape would start by telling them (bw-a9ln.4).
     pub instructions: String,
     pub existing: bool,
-    pub storage: Option<ManifestStorage>,
     pub manifest_path: Option<String>,
 }
 
@@ -51,7 +50,6 @@ pub struct ProjectProbe {
 #[serde(rename_all = "camelCase")]
 pub struct InitializeProjectInput {
     pub path: String,
-    pub storage: ManifestStorage,
     pub manifest: ProjectManifest,
     #[serde(default)]
     pub instructions: String,
@@ -66,10 +64,7 @@ pub struct ProjectSettingsAnswer {
     pub located: LocatedManifest,
 }
 
-#[derive(Deserialize)]
-pub struct MoveManifestInput { pub storage: ManifestStorage }
-
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 pub struct UpdateSettingsInput {
     #[serde(flatten)]
     pub manifest: ProjectManifest,
@@ -96,7 +91,7 @@ fn located_for(path: &str, local_path: Option<&str>, data: &std::path::Path) -> 
 /// A project added before settings files existed, or by a route that does not
 /// write one, used to open Workflow and Review onto a dead end. Its name stays
 /// the one on the home screen; everything else is inferred as the Add Project
-/// dialog would have inferred it, and kept on this computer only.
+/// dialog would have inferred it.
 fn located_or_created(project: &crate::db::Project, data: &std::path::Path) -> Result<LocatedManifest, String> {
     if let Some(found) = located_for(&project.path, project.local_path.as_deref(), data) {
         return Ok(found);
@@ -104,7 +99,7 @@ fn located_or_created(project: &crate::db::Project, data: &std::path::Path) -> R
     let root = local_root(project)?;
     let mut manifest = project_manifest::infer(&root);
     manifest.project.display_name = project.name.clone();
-    let path = project_manifest::create(&root, data, ManifestStorage::Personal, &manifest)?;
+    let path = project_manifest::create(&root, data, &manifest)?;
     project_manifest::write_instructions(&path, &project_manifest::infer_instructions(&root))?;
     located_for(&project.path, project.local_path.as_deref(), data)
         .ok_or_else(|| "the new settings file could not be loaded back".into())
@@ -133,13 +128,12 @@ pub async fn probe_project(
             manifest: located.manifest,
             instructions: located.instructions,
             existing: true,
-            storage: Some(located.storage),
             manifest_path: Some(located.path.to_string_lossy().to_string()),
         }));
     }
     Ok(Json(ProjectProbe { manifest: project_manifest::infer(&root),
         instructions: project_manifest::infer_instructions(&root),
-        existing: false, storage: None, manifest_path: None }))
+        existing: false, manifest_path: None }))
 }
 
 pub async fn initialize_project(
@@ -157,17 +151,10 @@ pub async fn initialize_project(
     let existing = project_manifest::locate(&root, &data);
     let manifest = if let Some(existing) = existing {
         project_manifest::write_atomic(&existing.path, &input.manifest).map_err(manifest_error)?;
-        if existing.storage != input.storage {
-            if let Err(error) = project_manifest::move_to(&root, &data, input.storage) {
-                let _ = project_manifest::write_atomic(&existing.path, &existing.manifest);
-                return Err(manifest_error(error));
-            }
-        }
-        let current = project_manifest::locate(&root, &data).map(|found| found.path).unwrap_or(existing.path);
-        project_manifest::write_instructions(&current, &input.instructions).map_err(manifest_error)?;
+        project_manifest::write_instructions(&existing.path, &input.instructions).map_err(manifest_error)?;
         input.manifest
     } else {
-        let path = project_manifest::create(&root, &data, input.storage, &input.manifest).map_err(manifest_error)?;
+        let path = project_manifest::create(&root, &data, &input.manifest).map_err(manifest_error)?;
         project_manifest::write_instructions(&path, &input.instructions).map_err(manifest_error)?;
         input.manifest
     };
@@ -213,17 +200,6 @@ pub async fn update_project_settings(
             .map_err(db_error_response)?;
     }
     Ok(Json(ProjectSettingsAnswer { located: LocatedManifest { manifest, instructions: instructions.trim().to_string(), ..located } }))
-}
-
-pub async fn move_project_manifest(
-    State(db): State<AppState>, Path(id): Path<String>, Json(input): Json<MoveManifestInput>,
-) -> Result<Json<ProjectSettingsAnswer>, (StatusCode, Json<ErrorResponse>)> {
-    let project = db.get_project(&id).map_err(db_error_response)?;
-    let root = local_root(&project).map_err(manifest_error)?;
-    let path = project_manifest::move_to(&root, &data_dir().map_err(manifest_error)?, input.storage).map_err(manifest_error)?;
-    let located = project_manifest::locate(&root, &data_dir().map_err(manifest_error)?)
-        .ok_or_else(|| manifest_error(format!("{} was written but could not be loaded", path.display())))?;
-    Ok(Json(ProjectSettingsAnswer { located }))
 }
 
 impl DbError {
@@ -454,7 +430,6 @@ pub fn project_routes() -> axum::Router<AppState> {
         .route("/projects/probe", post(probe_project))
         .route("/projects/initialize", post(initialize_project))
         .route("/projects/:id/settings", get(get_project_settings).patch(update_project_settings))
-        .route("/projects/:id/settings/move", post(move_project_manifest))
         // Tag routes
         .route("/tags", get(list_tags).post(create_tag))
         .route("/tags/:id", delete(delete_tag))

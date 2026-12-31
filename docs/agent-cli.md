@@ -74,6 +74,20 @@ atelier permissions set --chat WORKER --deny file.write,permissions.manage --jso
 
 Read the scope, source and activation time before editing. A reset removes the override. An undo can fail if a newer edit would be lost. A preset is a JSON object with an ID and the desired role settings. New chats, forks and workers inherit the caller’s restrictions. The parent can restrict workers further. An agent cannot approve its own escalation or complete personal authentication on behalf of the user.
 
+## Change project settings
+
+```sh
+atelier project show --json
+atelier project set --json <<'JSON'
+{"manifest":{"project":{"summary":"Orchard inventory"},"tasks":{"test_command":"npm test"}}}
+JSON
+atelier project show --json
+```
+
+Use the `settings` object from `project show --json` as the input shape. Omitted fields stay unchanged. Lists replace the whole list. Use `null` to clear an optional value. To edit another project, use `atelier project set ID --input FILE` and verify with `atelier project show ID --json`. Workers are limited to their own project.
+
+All worktrees share one settings folder in Atelier’s data directory. Atelier imports existing settings from the main checkout’s `.atelier` folder once. Use the CLI for later changes.
+
 ## Observe and recover
 
 ```sh

@@ -136,19 +136,16 @@ fn init_with(
     let _dir = install()?;
     let mut said: Vec<String> = Vec::new();
     let mut where_ = None;
-    let mut storage = None;
     let mut chosen_name = None;
     for word in rest {
-        if word == "--repository-config" {
-            storage = Some(crate::project_manifest::ManifestStorage::Repository);
-        } else if word == "--personal-config" {
-            storage = Some(crate::project_manifest::ManifestStorage::Personal);
-        } else if let Some(value) = word.strip_prefix("--name=") {
+        if let Some(value) = word.strip_prefix("--name=") {
             chosen_name = Some(value.to_string());
         } else if word.starts_with('-') {
             // `--beads`, `--chat`, `--prefix=`, `--completed-work-branch=` and
-            // the merge flags belonged to the board, which has been removed. A script
-            // that still passes them is told so rather than refused.
+            // the merge flags belonged to the board, which has been removed, and
+            // `--repository-config` and `--personal-config` to a choice of
+            // location. A script that still passes them is told so rather than
+            // refused.
             said.push(word.clone());
         } else if where_.is_none() {
             where_ = Some(word.clone());
@@ -177,35 +174,11 @@ fn init_with(
         )
         .unwrap_or_else(|_| manifest.project.display_name.clone())
     });
-    let storage = storage.unwrap_or_else(|| {
-        if existing.as_ref().map(|found| found.storage)
-            == Some(crate::project_manifest::ManifestStorage::Repository)
-            || ask_repository_storage(input, output).unwrap_or(false)
-        {
-            crate::project_manifest::ManifestStorage::Repository
-        } else {
-            crate::project_manifest::ManifestStorage::Personal
-        }
-    });
-    writeln!(
-        output,
-        "\nProject settings: {} · config: {:?}",
-        manifest.project.display_name, storage
-    )
-    .map_err(|error| error.to_string())?;
+    writeln!(output, "\nProject settings: {}", manifest.project.display_name)
+        .map_err(|error| error.to_string())?;
     match existing {
-        Some(found) => {
-            if found.storage != storage {
-                crate::project_manifest::move_to(&root, &data_dir, storage)?;
-            }
-            let located = crate::project_manifest::locate(&root, &data_dir).ok_or_else(|| {
-                "the project manifest disappeared while it was being updated".to_string()
-            })?;
-            crate::project_manifest::write_atomic(&located.path, &manifest)?;
-        }
-        None => {
-            crate::project_manifest::create(&root, &data_dir, storage, &manifest)?;
-        }
+        Some(found) => crate::project_manifest::write_atomic(&found.path, &manifest)?,
+        None => crate::project_manifest::create(&root, &data_dir, &manifest).map(drop)?,
     }
     if !said.is_empty() {
         eprintln!(
@@ -244,42 +217,6 @@ fn ask_with_default(
     } else {
         answer.to_string()
     })
-}
-
-fn ask_yes_no(
-    input: &mut dyn BufRead,
-    output: &mut dyn Write,
-    label: &str,
-    default: bool,
-) -> Result<bool, String> {
-    loop {
-        write!(
-            output,
-            "{label} [{}]: ",
-            if default { "Y/n" } else { "y/N" }
-        )
-        .map_err(|error| error.to_string())?;
-        output.flush().map_err(|error| error.to_string())?;
-        let mut answer = String::new();
-        input
-            .read_line(&mut answer)
-            .map_err(|error| error.to_string())?;
-        match answer.trim().to_ascii_lowercase().as_str() {
-            "" => return Ok(default),
-            "y" | "yes" => return Ok(true),
-            "n" | "no" => return Ok(false),
-            _ => writeln!(output, "Please answer yes or no.").map_err(|error| error.to_string())?,
-        }
-    }
-}
-
-fn ask_repository_storage(input: &mut dyn BufRead, output: &mut dyn Write) -> Result<bool, String> {
-    ask_yes_no(
-        input,
-        output,
-        "Store shared settings in .atelier/project.toml?",
-        false,
-    )
 }
 
 fn show_project(

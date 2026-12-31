@@ -223,7 +223,7 @@ pub(super) fn fake_model() {
 pub(super) fn added_account(provider: &str, name: &str) -> String {
     static ACCOUNTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one_at_a_time = ACCOUNTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    std::env::set_var("ATELIER_DATA_DIR", std::env::temp_dir().join(format!("atelier-it-data-{}", std::process::id())));
+    crate::database_fixture::in_process_data();
     let accounts = atelier::workbench::profiles::ambient().unwrap();
     match accounts.list(provider).into_iter().find(|account| account.name == name) {
         Some(account) => account.id,

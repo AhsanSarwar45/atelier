@@ -9,13 +9,7 @@ fn data(root: &Path, init: bool) -> Result<PathBuf, Value> {
     use crate::project_manifest as project;
     let data = crate::identity::data_dir().ok_or_else(|| failure("No data directory"))?;
     if init && project::locate(root, &data).is_none() {
-        project::create(
-            root,
-            &data,
-            project::ManifestStorage::Personal,
-            &project::infer(root),
-        )
-        .map_err(failure)?;
+        project::create(root, &data, &project::infer(root)).map_err(failure)?;
     }
     Ok(data)
 }

@@ -10,9 +10,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub const SCHEMA_VERSION: u32 = 1;
-pub const REPOSITORY_MANIFEST: &str = ".atelier/project.toml";
-/// The project's own instructions, kept beside its manifest so that one choice
-/// of home — the repository or this computer — governs both.
+/// The project's own instructions, saved beside its manifest.
 pub const INSTRUCTIONS_FILE: &str = "instructions.md";
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -88,15 +86,10 @@ pub enum ChatNamePart {
 #[serde(rename_all = "snake_case")]
 pub enum ChatNameSource { Worktree, Branch, Path }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum ManifestStorage { Personal, Repository }
-
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct LocatedManifest {
     pub manifest: ProjectManifest,
     pub path: PathBuf,
-    pub storage: ManifestStorage,
     /// What the project tells its agents, in its own words. Empty when the
     /// project has not written any.
     #[serde(default)]
@@ -187,9 +180,8 @@ pub fn personal_path(root: &Path, data_dir: &Path) -> PathBuf {
     personal_folder(root, data_dir).join("project.toml")
 }
 
-/// The project's own folder in the data folder, the same for every worktree.
-/// What belongs to the user rather than to the project stays here whatever
-/// its Settings location is: its memory and its choices for tasks.
+/// The project's folder in the data folder, the same for every worktree.
+/// `settings_folder` is this folder with the project's settings in it.
 pub fn personal_folder(root: &Path, data_dir: &Path) -> PathBuf {
     data_dir.join("projects").join(project_id(root))
 }
@@ -203,28 +195,113 @@ pub fn main_folder(root: &Path) -> PathBuf {
     }
 }
 
-/// Whether git tracks `file`, a path from `root`.
-pub fn is_tracked(root: &Path, file: &str) -> bool {
-    !git(root, &["ls-files", "--", file]).is_empty()
+/// Where older versions could save a project's settings, in its repository.
+const IN_REPOSITORY: &str = ".atelier";
+/// Every file and folder a project's settings are made of.
+const SETTINGS: [&str; 7] = [INSTRUCTIONS_FILE, "library.json", "skills", "task-types.json", "workflows.json", "tasks.json", "project.toml"];
+/// Exists once a project's settings are only in the data folder.
+const IMPORTED: &str = ".repository-settings-imported";
+
+/// The folder that holds the project's settings: its only location, the same
+/// for every worktree. Settings an older version saved in the repository are
+/// imported first, once.
+pub fn settings_folder(root: &Path, data_dir: &Path) -> PathBuf {
+    let folder = personal_folder(root, data_dir);
+    if let Err(error) = import(root, &folder) {
+        tracing::warn!(root = %root.display(), %error, "could not import the project's settings from its repository");
+    }
+    folder
 }
 
-pub fn repository_path(root: &Path) -> PathBuf { root.join(REPOSITORY_MANIFEST) }
+/// Whether the project in `root` has settings.
+pub fn is_configured(root: &Path, data_dir: &Path) -> bool {
+    settings_folder(root, data_dir).join("project.toml").is_file()
+}
+
+/// Copies the settings an older version saved in the repository's `.atelier`
+/// to `folder`, once. From then on `.atelier` is ignored.
+///
+/// The main folder's copy is the one the project's screens showed, so it wins
+/// over the one in the data folder, which is kept in `replaced-settings`. A
+/// worktree's copy is used only where neither exists. Nothing in the
+/// repository changes: another install, such as a test's, may import it too.
+pub(crate) fn import(root: &Path, folder: &Path) -> Result<(), String> {
+    let imported = folder.join(IMPORTED);
+    if imported.is_file() { return Ok(()); }
+    let main = main_folder(root);
+    let has_settings = |root: &Path| root.join(IN_REPOSITORY).join("project.toml").is_file();
+    let source = if has_settings(&main) { main.as_path() }
+        else if folder.join("project.toml").is_file() { return finish_import(&imported); }
+        else if has_settings(root) { root }
+        else { return Ok(()) }.join(IN_REPOSITORY);
+    read(&source.join("project.toml"))?;
+
+    let said = |path: &Path, error: std::io::Error| format!("{}: {error}", path.display());
+    fs::create_dir_all(folder).map_err(|e| said(folder, e))?;
+    // One process at a time, and the ones that waited find it done.
+    let lock_path = folder.join(".import.lock");
+    let lock = fs::File::create(&lock_path).map_err(|e| said(&lock_path, e))?;
+    lock.lock().map_err(|e| said(&lock_path, e))?;
+    if imported.is_file() { return Ok(()); }
+
+    // Everything is copied before the current files change, so a copy that
+    // fails or is cut short changes nothing.
+    let copied = folder.join(".importing");
+    if copied.exists() { fs::remove_dir_all(&copied).map_err(|e| said(&copied, e))?; }
+    fs::create_dir_all(&copied).map_err(|e| said(&copied, e))?;
+    for name in SETTINGS {
+        let from = source.join(name);
+        if from.is_dir() { crate::identity::copy_tree(&from, &copied.join(name)) }
+        else if from.is_file() { fs::copy(&from, copied.join(name)).map(drop) }
+        else { continue }.map_err(|e| said(&from, e))?;
+    }
+    let replaced = unused_folder(&folder.join("replaced-settings"));
+    replace_settings(folder, &copied, &replaced)?;
+    finish_import(&imported)?;
+    let _ = fs::remove_dir_all(&copied);
+    Ok(())
+}
+
+/// Moves the settings in `folder` to `replaced` and those in `new` into their
+/// place. A failure puts every file back.
+fn replace_settings(folder: &Path, new: &Path, replaced: &Path) -> Result<(), String> {
+    let steps = SETTINGS.iter().map(|name| (folder.join(name), replaced.join(name)))
+        .chain(SETTINGS.iter().map(|name| (new.join(name), folder.join(name))));
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for (from, to) in steps {
+        if fs::symlink_metadata(&from).is_err() { continue; }
+        let done = to.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::rename(&from, &to));
+        if let Err(error) = done {
+            let mut said = format!("Could not move {}: {error}", from.display());
+            for (from, to) in moved.iter().rev() {
+                if let Err(error) = fs::rename(to, from) {
+                    said.push_str(&format!("; {} remains at {}: {error}", from.display(), to.display()));
+                }
+            }
+            return Err(said);
+        }
+        moved.push((from, to));
+    }
+    Ok(())
+}
+
+fn finish_import(imported: &Path) -> Result<(), String> {
+    fs::write(imported, "This project's settings are only in this folder. Atelier no longer reads .atelier in its repository.\n")
+        .map_err(|error| format!("{}: {error}", imported.display()))
+}
+
+/// A folder in `parent` named for the current time that does not exist yet.
+fn unused_folder(parent: &Path) -> PathBuf {
+    let name = chrono::Local::now().format("%Y-%m-%d-%H%M%S").to_string();
+    std::iter::once(name.clone()).chain((2..).map(|n| format!("{name}-{n}")))
+        .map(|name| parent.join(name)).find(|folder| !folder.exists()).unwrap()
+}
 
 pub fn locate(root: &Path, data_dir: &Path) -> Option<LocatedManifest> {
-    let repository = repository_path(root);
-    let (path, storage) = if repository.is_file() {
-        (repository, ManifestStorage::Repository)
-    } else {
-        let personal = personal_path(root, data_dir);
-        if !personal.is_file() && migrate_legacy(root, data_dir).is_err() {
-            return None;
-        }
-        (personal, ManifestStorage::Personal)
-    };
+    let path = settings_folder(root, data_dir).join("project.toml");
+    if !path.is_file() && migrate_legacy(root, data_dir).is_err() { return None; }
     let _ = carry_retired_fields_forward(&path);
-    read(&path).ok().map(|manifest| LocatedManifest {
-        instructions: read_instructions(&path), manifest, path, storage,
-    })
+    read(&path).ok().map(|manifest| LocatedManifest { instructions: read_instructions(&path), manifest, path })
 }
 
 fn old_personal_path(root: &Path, data_dir: &Path) -> PathBuf {
@@ -330,10 +407,12 @@ pub fn named(name: &str) -> ProjectManifest {
     }
 }
 
-pub fn create(root: &Path, data_dir: &Path, storage: ManifestStorage, manifest: &ProjectManifest) -> Result<PathBuf, String> {
-    let path = match storage { ManifestStorage::Personal => personal_path(root, data_dir), ManifestStorage::Repository => repository_path(root) };
+pub fn create(root: &Path, data_dir: &Path, manifest: &ProjectManifest) -> Result<PathBuf, String> {
+    let folder = settings_folder(root, data_dir);
+    let path = folder.join("project.toml");
     if path.exists() { return Err(format!("{} already exists", path.display())); }
     write_atomic(&path, manifest)?;
+    finish_import(&folder.join(IMPORTED))?;
     Ok(path)
 }
 
@@ -442,9 +521,8 @@ fn retired_lines(retired: &RetiredPromptFields) -> Vec<String> {
 pub fn carry_retired_fields_forward(path: &Path) -> Result<bool, String> {
     let Ok(text) = fs::read_to_string(path) else { return Ok(false) };
     let Ok(retired) = toml::from_str::<RetiredPromptFields>(&text) else { return Ok(false) };
-    // Edited rather than re-serialised: a repository manifest is a tracked
-    // file, and a migration that reordered every section would bury the one
-    // change it made in a diff of the whole file.
+    // Edited rather than re-serialised, so everything else in the file stays
+    // as it was written.
     let Ok(mut document) = text.parse::<toml_edit::DocumentMut>() else { return Ok(false) };
     let mut stripped = document.remove("development").is_some() | document.remove("deployment").is_some();
     for (section, key) in [("review", "evidence_requirements"), ("verification", "visual_proof_for_ui_changes")] {
@@ -462,62 +540,6 @@ pub fn carry_retired_fields_forward(path: &Path) -> Result<bool, String> {
     write_text_atomic(path, &document.to_string())
         .map(|()| true)
         .map_err(|error| format!("{} kept its retired settings: {error}", path.display()))
-}
-
-/// What a project shares: everything that follows its Settings location.
-/// `project.toml` is last, because its place decides where the rest is read.
-const SHARED: [&str; 6] = [INSTRUCTIONS_FILE, "library.json", "skills", "task-types.json", "workflows.json", "project.toml"];
-
-/// Moves everything a project shares to `storage`.
-///
-/// An old copy at the destination is one that nothing reads. It is set aside
-/// in the project's folder in the data folder, never deleted and never mixed
-/// with the current settings. A failure puts every file back.
-pub fn move_to(root: &Path, data_dir: &Path, storage: ManifestStorage) -> Result<PathBuf, String> {
-    let located = locate(root, data_dir).ok_or_else(|| "project has no manifest".to_string())?;
-    if located.storage == storage { return Ok(located.path); }
-    let destination = match storage { ManifestStorage::Personal => personal_path(root, data_dir), ManifestStorage::Repository => repository_path(root) };
-    let old = unused_folder(&personal_folder(root, data_dir).join("replaced-settings"));
-    let steps = SHARED.iter().map(|name| (destination.with_file_name(name), old.join(name)))
-        .chain(SHARED.iter().map(|name| (located.path.with_file_name(name), destination.with_file_name(name))));
-    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
-    for (from, to) in steps {
-        if fs::symlink_metadata(&from).is_err() { continue; }
-        if let Err(error) = relocate(&from, &to) {
-            let mut said = format!("Could not move {}: {error}", from.display());
-            for (from, to) in moved.iter().rev() {
-                if let Err(error) = relocate(to, from) {
-                    said.push_str(&format!("; {} remains at {}: {error}", from.display(), to.display()));
-                }
-            }
-            return Err(said);
-        }
-        moved.push((from, to));
-    }
-    Ok(destination)
-}
-
-/// A folder in `parent` named for the current time that does not exist yet.
-fn unused_folder(parent: &Path) -> PathBuf {
-    let name = chrono::Local::now().format("%Y-%m-%d-%H%M%S").to_string();
-    std::iter::once(name.clone()).chain((2..).map(|n| format!("{name}-{n}")))
-        .map(|name| parent.join(name)).find(|folder| !folder.exists()).unwrap()
-}
-
-/// Moves a file or a folder, also to another file system.
-fn relocate(from: &Path, to: &Path) -> std::io::Result<()> {
-    if let Some(parent) = to.parent() { fs::create_dir_all(parent)?; }
-    match fs::rename(from, to) {
-        Err(error) if error.kind() == std::io::ErrorKind::CrossesDevices => {}
-        done => return done,
-    }
-    let folder = fs::symlink_metadata(from)?.is_dir();
-    let copied = if folder { crate::identity::copy_tree(from, to) } else { fs::copy(from, to).map(drop) };
-    if let Err(error) = copied {
-        let _ = if folder { fs::remove_dir_all(to) } else { fs::remove_file(to) };
-        return Err(error);
-    }
-    if folder { fs::remove_dir_all(from) } else { fs::remove_file(from) }
 }
 
 #[cfg(test)]
@@ -548,63 +570,42 @@ mod tests {
     }
 
     #[test]
-    fn project_manifest_round_trips_and_moves_without_two_truths() {
+    fn a_created_project_reads_back() {
         let tmp = tempdir().unwrap();
-        let repo = tmp.path().join("example");
-        let data = tmp.path().join("data");
+        let (repo, data) = (tmp.path().join("example"), tmp.path().join("data"));
         fs::create_dir_all(&repo).unwrap();
         let mut manifest = infer(&repo);
         manifest.project.summary = "ours".into();
-        create(&repo, &data, ManifestStorage::Personal, &manifest).unwrap();
-        let found = locate(&repo, &data).unwrap();
-        assert_eq!(found.manifest, manifest);
-        assert_eq!(found.storage, ManifestStorage::Personal);
-        move_to(&repo, &data, ManifestStorage::Repository).unwrap();
-        assert!(!personal_path(&repo, &data).exists());
-        assert_eq!(locate(&repo, &data).unwrap().storage, ManifestStorage::Repository);
+        let path = create(&repo, &data, &manifest).unwrap();
+        assert_eq!(path, personal_path(&repo, &data));
+        assert_eq!(locate(&repo, &data).unwrap().manifest, manifest);
+        assert!(create(&repo, &data, &manifest).is_err(), "a second create replaced the settings");
+        assert_eq!(fs::read_dir(&repo).unwrap().count(), 0, "creating a project wrote to its folder");
     }
 
-    /// The data folder and the repository may be on different file systems,
-    /// where a rename fails and the files are copied.
-    #[cfg(target_os = "linux")]
+    /// An import that fails partway leaves both copies as they were, and the
+    /// next read tries again.
     #[test]
-    fn settings_move_between_file_systems() {
-        use std::os::unix::fs::MetadataExt;
-        let disk = tempdir().unwrap();
-        let Ok(memory) = tempfile::tempdir_in("/dev/shm") else { return };
-        if fs::metadata(disk.path()).unwrap().dev() == fs::metadata(memory.path()).unwrap().dev() { return; }
-        let (repo, data) = (disk.path().join("example"), memory.path().join("data"));
-        fs::create_dir_all(&repo).unwrap();
-        let path = create(&repo, &data, ManifestStorage::Personal, &infer(&repo)).unwrap();
-        write_instructions(&path, "Never touch port 3008.").unwrap();
-        let skill = "skills/review/scripts/check.sh";
-        fs::create_dir_all(path.with_file_name(skill).parent().unwrap()).unwrap();
-        fs::write(path.with_file_name(skill), "exit 0").unwrap();
-
-        let moved = move_to(&repo, &data, ManifestStorage::Repository).unwrap();
-        assert_eq!(read_instructions(&moved), "Never touch port 3008.");
-        assert_eq!(fs::read_to_string(moved.with_file_name(skill)).unwrap(), "exit 0");
-        assert!(!path.exists() && !path.with_file_name("skills").exists());
-    }
-
-    /// A move that fails partway leaves the settings as they were.
-    #[test]
-    fn a_failed_move_puts_every_file_back() {
+    fn a_failed_import_changes_nothing() {
         let tmp = tempdir().unwrap();
-        let repo = tmp.path().join("example");
-        let data = tmp.path().join("data");
+        let (repo, data) = (tmp.path().join("example"), tmp.path().join("data"));
         fs::create_dir_all(repo.join(".atelier")).unwrap();
-        let path = create(&repo, &data, ManifestStorage::Personal, &infer(&repo)).unwrap();
-        write_instructions(&path, "Never touch port 3008.").unwrap();
-        fs::write(repo.join(".atelier/instructions.md"), "old").unwrap();
-        fs::write(repo.join(".atelier/library.json"), "{}").unwrap();
-        // The old copy cannot be set aside: a file is in the way.
-        fs::write(personal_folder(&repo, &data).join("replaced-settings"), "").unwrap();
-        assert!(move_to(&repo, &data, ManifestStorage::Repository).is_err());
-        assert_eq!(locate(&repo, &data).unwrap().storage, ManifestStorage::Personal);
-        assert_eq!(locate(&repo, &data).unwrap().instructions, "Never touch port 3008.");
-        assert_eq!(fs::read_to_string(repo.join(".atelier/instructions.md")).unwrap(), "old");
-        assert_eq!(fs::read_to_string(repo.join(".atelier/library.json")).unwrap(), "{}");
+        write_atomic(&repo.join(".atelier/project.toml"), &named("Repository")).unwrap();
+        fs::write(repo.join(".atelier/instructions.md"), "repository").unwrap();
+        let folder = personal_folder(&repo, &data);
+        write_atomic(&folder.join("project.toml"), &named("Data folder")).unwrap();
+        fs::write(folder.join("instructions.md"), "data folder").unwrap();
+        // The older copy cannot be kept: a file is in the way.
+        fs::write(folder.join("replaced-settings"), "").unwrap();
+
+        assert!(import(&repo, &folder).is_err());
+        assert_eq!(read(&folder.join("project.toml")).unwrap().project.display_name, "Data folder");
+        assert_eq!(fs::read_to_string(folder.join("instructions.md")).unwrap(), "data folder");
+        assert_eq!(fs::read_to_string(repo.join(".atelier/instructions.md")).unwrap(), "repository");
+
+        fs::remove_file(folder.join("replaced-settings")).unwrap();
+        import(&repo, &folder).unwrap();
+        assert_eq!(locate(&repo, &data).unwrap().instructions, "repository");
     }
 
     /// A chat name template is written as a list of tables the manager could
@@ -646,28 +647,9 @@ mod tests {
         assert_eq!(read(&path).unwrap(), manifest);
     }
 
-    /// A move changes where the settings live, not what they say. The
-    /// instructions are settings, so they travel with the manifest rather
-    /// than staying behind in the home the project just left (bw-a9ln.4).
-    #[test]
-    fn instructions_move_with_the_manifest_and_leave_nothing_behind() {
-        let tmp = tempdir().unwrap();
-        let repo = tmp.path().join("example");
-        let data = tmp.path().join("data");
-        fs::create_dir_all(&repo).unwrap();
-        let manifest = infer(&repo);
-        let path = create(&repo, &data, ManifestStorage::Personal, &manifest).unwrap();
-        write_instructions(&path, "Never touch port 3008.").unwrap();
-
-        let moved = move_to(&repo, &data, ManifestStorage::Repository).unwrap();
-        assert_eq!(read_instructions(&moved), "Never touch port 3008.");
-        assert!(!instructions_path(&path).exists());
-        assert_eq!(locate(&repo, &data).unwrap().instructions, "Never touch port 3008.");
-    }
-
     /// Blank instructions and no instructions are one state, not two, so a
-    /// reader who clears the editor does not leave an empty file that the
-    /// next move would carry around (bw-a9ln.4).
+    /// reader who clears the editor does not leave an empty file behind
+    /// (bw-a9ln.4).
     #[test]
     fn clearing_the_instructions_removes_the_file() {
         let tmp = tempdir().unwrap();
@@ -718,14 +700,14 @@ mod tests {
     }
 
     /// A project that never had the retired settings must not be rewritten,
-    /// or every read would dirty a repository's tracked manifest (bw-a9ln.3).
+    /// or every read would write the file again (bw-a9ln.3).
     #[test]
     fn a_manifest_without_retired_settings_is_left_alone() {
         let tmp = tempdir().unwrap();
         let repo = tmp.path().join("example");
         let data = tmp.path().join("data");
         fs::create_dir_all(&repo).unwrap();
-        let path = create(&repo, &data, ManifestStorage::Personal, &infer(&repo)).unwrap();
+        let path = create(&repo, &data, &infer(&repo)).unwrap();
         let before = fs::read_to_string(&path).unwrap();
         assert!(!carry_retired_fields_forward(&path).unwrap());
         assert_eq!(fs::read_to_string(&path).unwrap(), before);

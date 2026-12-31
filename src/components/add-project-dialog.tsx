@@ -16,12 +16,11 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Panel } from "@/components/ui/panel";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
 import * as api from "@/lib/api";
-import type { ManifestStorage, ProjectManifest } from "@/lib/api";
+import type { ProjectManifest } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 
@@ -56,7 +55,6 @@ export function AddProjectDialog({
   // The project's own instructions, carried from the probe so a folder that
   // already had them keeps them when it is added (bw-a9ln.4).
   const [instructions, setInstructions] = useState('');
-  const [storage, setStorage] = useState<ManifestStorage>('personal');
   const { toast } = useToast();
 
   const resetState = () => {
@@ -68,7 +66,6 @@ export function AddProjectDialog({
     setBrowserPath("");
     setIsValidating(false);
     setManifest(null);
-    setStorage('personal');
   };
 
   const handleOpenChange = (open: boolean) => {
@@ -95,7 +92,6 @@ export function AddProjectDialog({
       setProjectPath(cleanPath);
       setProjectName(probe.manifest.project.display_name);
       setManifest(probe.manifest);
-      setStorage(probe.storage ?? 'personal');
       setInstructions(probe.instructions || '');
       setShowNameInput(true);
       setBrowsing(false);
@@ -126,7 +122,7 @@ export function AddProjectDialog({
 
     try {
       const ready = { ...manifest, project: { ...manifest.project, display_name: projectName.trim() } };
-      await api.projects.initialize(projectPath, storage, ready, instructions);
+      await api.projects.initialize(projectPath, ready, instructions);
       await onInitialized?.();
 
       toast({
@@ -258,21 +254,6 @@ export function AddProjectDialog({
                   autoFocus
                 />
               </div>
-              {manifest && (
-                  <div className="space-y-2">
-                    <label htmlFor="manifest-storage" className="text-sm font-medium text-t-secondary">Store project settings</label>
-                    <Select
-                      value={storage}
-                      onValueChange={(value) => setStorage(value as ManifestStorage)}
-                    >
-                      <SelectTrigger id="manifest-storage"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="personal">Only on this computer</SelectItem>
-                        <SelectItem value="repository">In the repository</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-              )}
             </div>
             <DialogFooter className="gap-2">
               <Button

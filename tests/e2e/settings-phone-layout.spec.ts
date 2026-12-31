@@ -61,8 +61,11 @@ test('a select and a text box still take the full width under their words', asyn
   const made = await request.post('/api/projects', { data: { name: 'Phone layout project', path: repo } });
   const { id } = (await made.json()) as { id: string };
   try {
-    await open(page, `/project?id=${id}&settings=project`, page.locator('#settings-storage'));
-    for (const field of [page.locator('#settings-storage'), page.locator('#settings-name')]) {
+    for (const [section, field] of [
+      ['task-types', page.getByRole('combobox', { name: 'Use tasks' })],
+      ['project', page.locator('#settings-name')],
+    ] as const) {
+      await open(page, `/project?id=${id}&settings=${section}`, field);
       const at = await besideWords(field);
       expect(at.under).toBe(true);
       const share = await field.evaluate((el) => {

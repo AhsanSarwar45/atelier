@@ -1,13 +1,12 @@
 //! A project's workflows are kept in `workflows.json` beside its library, in
 //! the JSON shape the Workflows settings page sends.
-use atelier::{project_manifest::{self, ManifestStorage}, workbench::workflows};
+use atelier::{project_manifest, workbench::workflows};
 use serde_json::{json, Value};
 
 fn setup() -> (tempfile::TempDir, tempfile::TempDir) {
     let data = tempfile::tempdir().unwrap();
     let project = tempfile::tempdir().unwrap();
-    project_manifest::create(project.path(), data.path(), ManifestStorage::Repository,
-        &project_manifest::named("Workflow test")).unwrap();
+    project_manifest::create(project.path(), data.path(), &project_manifest::named("Workflow test")).unwrap();
     (data, project)
 }
 

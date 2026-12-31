@@ -239,7 +239,10 @@ async fn authorize(state: &WorkbenchState, r: &Request) -> Result<Session, Value
         "settings" if r.has("--chat") => "chat.manage",
         _ => crate::commands::permission(cmd),
     };
-    if cmd != "permissions show" && denied(state, &r.actor, permission) {
+    let denied_permission = std::iter::once(permission)
+        .chain(crate::commands::extra_permissions(cmd).iter().copied())
+        .find(|key| denied(state, &r.actor, key));
+    if let Some(permission) = denied_permission.filter(|_| cmd != "permissions show") {
         record(
             state,
             &caller,

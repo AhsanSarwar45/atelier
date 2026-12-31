@@ -213,7 +213,8 @@ pub const ORIGINAL: &[Spec] = &[
     agent(CHATS, "chat send", "ID [--urgent | --queue] [--reply-to MSG] [--text TEXT | --message FILE]", "Send another chat a message", "atelier chat send chat-2 --text I renamed login()", "write"),
     agent(CHATS, "chat move", "NAME|PATH | --new BRANCH", "Move this chat to another worktree when its turn ends", "atelier chat move --new fix/login", "write"),
     agent(PROJECTS, "project list", "", "List the projects", "atelier project list", "read"),
-    agent(PROJECTS, "project show", "", "Show the current project", "atelier project show", "read"),
+    agent(PROJECTS, "project show", "[ID]", "Show a project and its settings", "atelier project show", "read"),
+    agent(PROJECTS, "project set", "[ID] [--input FILE]", "Update project settings from a JSON object on stdin or in a file", "atelier project set < changes.json", "write"),
     agent(PROJECTS, "worktree list", "", "List this project's worktrees", "atelier worktree list", "read"),
     agent(PROJECTS, "worktree delete", "PATH [--force]", "Delete a worktree and its folder", "atelier worktree delete ../repo-job", "delete"),
     agent(SIFT, "sift videos", "[--search TEXT] [--list LIST] [--topic NAME] [--limit N]", "List or search Sift's videos with their scores", "atelier sift videos --search rice prices", "read"),
@@ -366,15 +367,12 @@ pub const EXTRA: &[Spec] = &[
     agent(DEVICES, "notification subscribe", "(--input FILE | --data JSON)", "Register a device's push subscription", "atelier notification subscribe --input subscription.json", "write"),
     agent(DEVICES, "notification unsubscribe", "(--input FILE | --data JSON)", "Remove a device's push subscription", "atelier notification unsubscribe --input subscription.json", "delete"),
     agent(PROJECTS, "project probe", "PATH", "Inspect a folder and detect project settings", "atelier project probe .", "read"),
-    agent(PROJECTS, "project init", "PATH [--name NAME] [--summary TEXT] [--storage personal|repository]", "Initialize settings and register a project folder", "atelier project init PATH --name \"Example project\"", "write"),
-    agent(PROJECTS, "project register", "PATH [--name NAME] [--summary TEXT] [--storage personal|repository]", "Register an existing project with Atelier", "atelier project register PATH", "write"),
-    agent(PROJECTS, "project edit", "[ID] [--name NAME] [--summary TEXT] [--instructions TEXT]", "Update a project's name, summary or instructions", "atelier project edit ID --summary \"Team workspace\"", "write"),
+    agent(PROJECTS, "project init", "PATH [--name NAME] [--summary TEXT]", "Initialize settings and register a project folder", "atelier project init PATH --name \"Example project\"", "write"),
+    agent(PROJECTS, "project register", "PATH [--name NAME] [--summary TEXT]", "Register an existing project with Atelier", "atelier project register PATH", "write"),
     agent(PROJECTS, "project archive", "ID", "Archive a project", "atelier project archive ID", "write"),
     agent(PROJECTS, "project restore", "ID", "Restore an archived project", "atelier project restore ID", "write"),
     agent(PROJECTS, "project remove", "ID", "Remove a project from Atelier", "atelier project remove ID", "delete"),
     agent(PROJECTS, "project tags", "[ID] [--add TAG] [--remove TAG]", "List or change the tags on a project", "atelier project tags ID --add research", "write"),
-    agent(PROJECTS, "project storage", "[ID]", "Show where the project manifest and instructions are stored", "atelier project storage", "read"),
-    agent(PROJECTS, "project migrate", "[ID] --storage personal|repository", "Move a project manifest between personal and repository storage", "atelier project migrate ID --storage personal", "write"),
     agent(PROJECTS, "project name-preview", "[ID] [--title TITLE]", "Preview a chat title with the project's naming template", "atelier project name-preview --title \"Review changes\"", "read"),
     agent(PROJECTS, "worktree create", "--branch BRANCH [--name NAME] [--base REF] [--existing]", "Create a worktree on a new or existing branch", "atelier worktree create --branch review --base HEAD", "write"),
     agent(PROJECTS, "worktree show", "[PATH_OR_BRANCH]", "Show a worktree's location, branch and measured size", "atelier worktree show", "read"),
@@ -573,7 +571,7 @@ pub fn json() -> Value {
                     "path": c.path, "args": c.args, "summary": c.summary, "example": example(c),
                     "effect": c.effect, "audience": c.audience, "guide": c.guide,
                     "json": c.audience=="agent","inputs":c.args,"outputs":output(c),
-                    "permissions":[permission(c.path)], "exitCodes":{"0":"success","1":"operation failed","2":"invalid arguments"},
+                    "permissions":permissions(c.path), "exitCodes":{"0":"success","1":"operation failed","2":"invalid arguments"},
                     "recovery":format!("atelier {} --help",c.path),
                 })
             })
@@ -783,6 +781,19 @@ pub fn permission(path:&str)->&'static str {
         _=>"chat.manage"
     }
 }
+pub(crate) fn extra_permissions(path: &str) -> &'static [&'static str] {
+    match path {
+        "project set" => &["settings.project", "file.write"],
+        _ => &[],
+    }
+}
+
+pub(crate) fn permissions(path: &str) -> Vec<&'static str> {
+    let mut permissions = vec![permission(path)];
+    permissions.extend_from_slice(extra_permissions(path));
+    permissions
+}
+
 pub fn example(c:&Spec)->String{
     if c.audience!="agent" || c.example.contains("--json"){return c.example.to_string()}
     let (cmd,tail)=c.example.split_once(" <").unwrap_or((c.example,""));
@@ -801,14 +812,18 @@ pub async fn dispatch(args:&[String])->Option<i32>{
     let extended=EXTRA.iter().any(|s|s.path==path);
     let json_mode=args.iter().any(|s|s=="--json");
     let tail:Vec<String>=args.iter().skip(path.split(' ').count()).filter(|s|*s!="--json").cloned().collect();
+    let actor=std::env::var(crate::workbench::memory::CHAT_ENV).unwrap_or_default();
+    if actor.is_empty() && matches!(path, "project show" | "project list") {
+        return None;
+    }
     let structured=match path{
+        "project set" | "project show" | "project list" => !actor.is_empty(),
         "settings set"|"settings get"=>tail.first().is_some_and(|s|s.contains('.')),
         "settings list"=>json_mode && std::env::var_os("ATELIER_CHAT_SESSION_ID").is_some(),
         "chat reload"=>!tail.is_empty() && std::env::var_os("ATELIER_CHAT_SESSION_ID").is_some(),
-        "chat send"|"chat read"|"chat list"|"project show"|"project list"|"workflow save"|"workflow start"|"workflow wait"|"library save"=>json_mode,
+        "chat send"|"chat read"|"chat list"|"workflow save"|"workflow start"|"workflow wait"|"library save"=>json_mode,
         _=>false
     };
-    let actor=std::env::var(crate::workbench::memory::CHAT_ENV).unwrap_or_default();
     if !extended && !structured{
         // A legacy writer still has to pass the calling chat's policy. Keep
         // its argument parsing, input stream and output format intact.
@@ -834,7 +849,7 @@ pub async fn dispatch(args:&[String])->Option<i32>{
             Err(e)=>{println!("{}",json!({"code":"launch_failed","message":e.to_string()}));1}
         })
     }
-    let needs_input=matches!(path,"chat import"|"provider configure"|"preset save"|"workflow save"|"settings patch"|"library save"|"worker answer"|"chat answer" ) || matches!(path,"file write"|"agent-file write") && flag(&tail,"--text").is_none();
+    let needs_input=matches!(path,"project set"|"chat import"|"provider configure"|"preset save"|"workflow save"|"settings patch"|"library save"|"worker answer"|"chat answer" ) || matches!(path,"file write"|"agent-file write") && flag(&tail,"--text").is_none();
     let data=if let Some(data)=flag(&tail,"--data"){match serde_json::from_str(data){Ok(v)=>v,Err(e)=>{println!("{}",json!({"code":"invalid_input","message":e.to_string()}));return Some(2)}}}else if needs_input || flag(&tail,"--input").is_some(){
         match input(&tail){Ok(v)=>v,Err(e)=>{println!("{}",json!({"code":"invalid_input","message":e}));return Some(2)}}
     }else{Value::Null};

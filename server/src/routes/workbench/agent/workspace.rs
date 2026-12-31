@@ -431,7 +431,13 @@ fn project_rows(state: &WorkbenchState, r: &Request, caller: &Session) -> Answer
 async fn projects(state: &WorkbenchState, r: &Request, caller: &Session) -> Answer {
     let db = db(state)?;
     let route = State(db.clone());
-    let id = r.arg(0).unwrap_or(&caller.project_id);
+    let id = match r.path.as_str() {
+        "project show" | "project set" => {
+            crate::workbench::app_cli::project_id_arg(&r.args, r.path == "project set")
+                .map_err(|e| err("invalid_arguments", e))?
+        }
+        _ => r.arg(0),
+    }.unwrap_or(&caller.project_id);
     if caller.is_worker()
         && (id != caller.project_id
             || matches!(
@@ -448,6 +454,9 @@ async fn projects(state: &WorkbenchState, r: &Request, caller: &Session) -> Answ
     match r.path.as_str() {
         "project list" => return project_rows(state, r, caller),
         "project probe" | "project register" | "project init" => {
+            if r.args.iter().any(|arg| arg == "--storage" || arg.starts_with("--storage=")) {
+                return Err(err("invalid_arguments", "Unknown option --storage. Atelier stores project settings in its data folder."));
+            }
             let user_path = Path::new(&r.cwd).join(r.required(0)?);
             let path = user_path.canonicalize().map_err(failure)?;
             if !path.is_dir() {
@@ -467,20 +476,12 @@ async fn projects(state: &WorkbenchState, r: &Request, caller: &Session) -> Answ
             if let Some(summary) = r.flag("--summary") {
                 probe.manifest.project.summary = summary.into()
             }
-            let storage = if let Some(s) = r.flag("--storage") {
-                decode(json!(s))?
-            } else {
-                probe
-                    .storage
-                    .unwrap_or(crate::project_manifest::ManifestStorage::Personal)
-            };
             let is_test = db.get_project(&caller.project_id).is_ok_and(|p| p.is_test);
             return response(
                 projects::initialize_project(
                     route,
                     Json(projects::InitializeProjectInput {
                         path: string(&path),
-                        storage,
                         manifest: probe.manifest,
                         instructions: probe.instructions,
                         is_test,
@@ -490,31 +491,16 @@ async fn projects(state: &WorkbenchState, r: &Request, caller: &Session) -> Answ
             )
             .await;
         }
-        "project edit" => {
+        "project set" => {
             let Json(original) = projects::get_project_settings(route.clone(), at)
                 .await
                 .map_err(|(_, e)| failure(&e.error))?;
-            let mut manifest = original.located.manifest;
-            if let Some(name) = r.flag("--name") {
-                manifest.project.display_name = name.into()
-            }
-            if let Some(summary) = r.flag("--summary") {
-                manifest.project.summary = summary.into()
-            }
-            let instructions = r
-                .flag("--instructions")
-                .map(str::to_owned)
-                .unwrap_or(original.located.instructions);
-            let _ = projects::update_project_settings(
-                route,
-                UrlPath(id.to_string()),
-                Json(projects::UpdateSettingsInput {
-                    manifest,
-                    instructions,
-                }),
+            let changes = crate::workbench::app_cli::changed_settings(&json!(original), r.input.clone())
+                .map_err(|e| err("invalid_input", e))?;
+            return response(
+                projects::update_project_settings(route, UrlPath(id.into()), Json(changes)).await,
             )
-            .await
-            .map_err(|(_, e)| failure(&e.error))?;
+            .await;
         }
         "project archive" => {
             response(projects::archive_project(route, at).await).await?;
@@ -537,22 +523,6 @@ async fn projects(state: &WorkbenchState, r: &Request, caller: &Session) -> Answ
             }
             return Ok(json!(db.get_project_tags(id).map_err(failure)?));
         }
-        "project storage" => {
-            return response(projects::get_project_settings(route, at).await).await
-        }
-        "project migrate" => {
-            return response(
-                projects::move_project_manifest(
-                    route,
-                    at,
-                    Json(projects::MoveManifestInput {
-                        storage: decode(json!(flag(r, "--storage")?))?,
-                    }),
-                )
-                .await,
-            )
-            .await
-        }
         "project name-preview" => {
             let Json(current) = projects::get_project_settings(route, at)
                 .await
@@ -572,10 +542,18 @@ async fn projects(state: &WorkbenchState, r: &Request, caller: &Session) -> Answ
     let mut out = json!(p);
     out["archived"] = json!(p.archived_at.is_some());
     out["tags"] = json!(db.get_project_tags(id).map_err(failure)?);
+    // An archived project can outlive its checkout. Only a settings read
+    // should initialize a manifest for a project that does not have one.
     let root = Path::new(p.local_path.as_deref().unwrap_or(&p.path));
-    if let Some(located) =
+    let settings = if r.path == "project show" && root.is_dir() {
+        let Json(answer) = projects::get_project_settings(State(db), UrlPath(id.into()))
+            .await
+            .map_err(|(_, e)| failure(&e.error))?;
+        Some(answer.located)
+    } else {
         crate::identity::data_dir().and_then(|data| crate::project_manifest::locate(root, &data))
-    {
+    };
+    if let Some(located) = settings {
         out["summary"] = json!(located.manifest.project.summary);
         out["settings"] = json!(located);
     }
@@ -1032,8 +1010,6 @@ pub(super) async fn run(state: &WorkbenchState, r: &Request, caller: &Session) -
         | "artifact download"
         | "project init"
         | "project register"
-        | "project edit"
-        | "project migrate"
         | "worktree create"
         | "worktree restore" => Some("file.write"),
         "attachment upload" | "search files" | "search ask" | "mention resolve" | "editor open"

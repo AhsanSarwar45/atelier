@@ -10,8 +10,12 @@
  * chip draws is still the user's own words, so the command still copies as
  * it was written.
  */
+import { hasImage } from '@/lib/document-html';
 import { askableIn, pathsIn, resolveEach, resolveReal, type OnDisk, type PathPiece, type Rooted } from '@/workbench/paths';
-import { findAtelierReferences, findReferences, formatAtelierReference, formatReference, referenceLabel, type AtelierKind } from '@/workbench/references';
+import {
+  findAtelierReferences, findReferences, formatAtelierReference, formatReference, peelLines,
+  referenceForAddress, referenceLabel, type AtelierKind, type Reference,
+} from '@/workbench/references';
 
 /** One stretch of a message: plain words, or something that opens. */
 export type Piece =
@@ -139,7 +143,35 @@ export function openableAsks(text: string, where: Rooted): string[] {
   for (const found of findReferences(text)) {
     for (const absolute of resolveEach(found.path, where)) out.add(absolute);
   }
+  // Prose scanning skips URLs, single filenames and paths with spaces.
+  // Batch these Markdown destinations with the other paths in the message.
+  for (const match of text.matchAll(/\]\(\s*(?:<([^>\n]+)>|([^\s)]+))/g)) {
+    const file = linkedFile(match[1] ?? match[2]!);
+    if (!file) continue;
+    for (const absolute of resolveEach(file.path, where)) out.add(absolute);
+  }
   return Array.from(out);
+}
+
+const FILE_URL = /^file:\/\//i;
+
+/** Absolute paths and in-app routes already have handlers in MarkdownBody. */
+function linkedFile(href: string): Reference | null {
+  let decoded: string;
+  try {
+    if (FILE_URL.test(href)) {
+      const url = new URL(href);
+      if (url.host) return null;
+      decoded = decodeURIComponent(url.pathname + url.hash);
+    } else {
+      decoded = decodeURIComponent(href);
+      if (/^(?:[a-z][a-z0-9+.-]*:|[/#?])/i.test(decoded)) return null;
+    }
+  } catch { return null; }
+  const { path, line, endLine } = peelLines(decoded, { bareHash: false });
+  const name = path.split('#', 1)[0]!;
+  if (!name || name.includes('?')) return null;
+  return { path: name, line, endLine, kind: name.endsWith('/') ? 'folder' : 'file' };
 }
 
 /* ------------------------------------------------------------------ *
@@ -154,10 +186,26 @@ interface HastNode {
   children?: HastNode[];
 }
 
-/**
- * Where nothing at all is a mention: inside a link that already goes somewhere.
- */
-const NOT_PROSE = new Set(['a']);
+/** Resolve the destination through the same lookup as an explicit file or chat reference. */
+function linkedMention(node: HastNode, split: (text: string) => Piece[]): HastNode | null {
+  const href = node.properties?.href;
+  if (typeof href !== 'string' || hasImage(node)) return null;
+  const chat = typeof window === 'undefined' ? null : referenceForAddress(href, window.location.origin);
+  if (chat) {
+    const [piece] = split(chat);
+    return piece?.kind === 'reference' ? marker(piece, false) : null;
+  }
+  const file = linkedFile(href);
+  if (file) {
+    const pieces = split(formatReference(file));
+    const [piece] = pieces;
+    if (pieces.length === 1 && piece?.kind === 'path') {
+      return { ...marker(piece, false), children: node.children };
+    }
+  }
+  // React Markdown strips file: URLs. An empty href would reload this page.
+  return FILE_URL.test(href) ? { type: 'element', tagName: 'span', properties: {}, children: node.children } : null;
+}
 
 /**
  * Where a reference is not a mention but a file still is: inside code, fenced
@@ -197,13 +245,20 @@ function rewrite(node: HastNode, split: (text: string) => Piece[], filesOnly: bo
   for (const kid of kids) {
     if (kid.type === 'element') {
       const tag = kid.tagName ?? '';
+      // A link label must never contain another link.
+      if (tag === 'a') {
+        const mention = filesOnly ? null : linkedMention(kid, split);
+        out.push(mention ?? kid);
+        if (mention) changed = true;
+        continue;
+      }
       const sole = filesOnly ? null : soleFile(kid, split);
       if (sole) {
         out.push(marker(sole, false));
         changed = true;
         continue;
       }
-      if (!NOT_PROSE.has(tag)) rewrite(kid, split, filesOnly || ONLY_FILES.has(tag));
+      rewrite(kid, split, filesOnly || ONLY_FILES.has(tag));
       out.push(kid);
       continue;
     }

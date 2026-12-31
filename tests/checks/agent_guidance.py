@@ -350,7 +350,7 @@ def plan(lib):
 
     return dict(type='feature', title='Shorten Atelier prompts and load CLI instructions by area',
         why='315 commands lack guidance in their assigned skills. The connection code repeats CLI instructions. Agents need a compact index and detailed help only when needed.',
-        plan=dict(outcome='Every agent receives a shorter prompt than before #143. The main Markdown points to groups, search and help. Area skills teach all 472 agent commands on demand, including account fallback and reviews.',
+        plan=dict(outcome=f'Every agent receives a shorter prompt than before #143. The main Markdown points to groups, search and help. Area skills teach all {len(lib.commands)} agent commands on demand, including account fallback and reviews.',
                   criteria=[v for k, v in items.items() if k not in requirements],
                   requirements=[items[k] for k in requirements]))
 

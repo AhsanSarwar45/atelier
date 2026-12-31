@@ -92,6 +92,7 @@ fn verify(c: &Spec) -> String {
         "settings" => "settings get NAME",
         "file" => "file list",
         "git" => "git status",
+        "project" if c.path == "project set" => "project show",
         "project" => "project list",
         "workflow" => "workflow runs",
         "task" => "task list",
@@ -116,7 +117,7 @@ fn describe(c: &Spec, action: &mut Value) {
     action["inputs"] = json!(c.args);
     action["outputs"] = commands::output(c);
     action["example"] = json!(commands::example(c));
-    action["permissions"] = json!([commands::permission(c.path)]);
+    action["permissions"] = json!(commands::permissions(c.path));
     action["availability"] = json!("atelier capabilities --json");
     action["verify"] = json!(verify(c));
     action["recovery"] = json!(format!("atelier {} --help", c.path));

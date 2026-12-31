@@ -51,11 +51,6 @@ fn schema(key: &str) -> (&'static str, Value, Value) {
         }
         "project.summary" | "project.chatNames" => ("string", json!(""), Value::Null),
         "accounts.default" | "new-chat.account" => ("string", json!("system"), Value::Null),
-        "project.storage" => (
-            "string",
-            json!("personal"),
-            json!(["personal", "repository"]),
-        ),
         "provider.defaults" | "sift.criteria" | "sift.accounts" => {
             ("object", json!({}), Value::Null)
         }
@@ -292,7 +287,7 @@ async fn project_value(
     key: &str,
     change: Option<&Value>,
 ) -> Answer {
-    use crate::project_manifest::{ChatNamePart, ManifestStorage};
+    use crate::project_manifest::ChatNamePart;
     let db = state
         .projects()
         .ok_or_else(|| failure("Project database unavailable"))?;
@@ -328,21 +323,6 @@ async fn project_value(
         match key {
             "project.name" => m.project.display_name = val.into(),
             "project.summary" => m.project.summary = val.into(),
-            "project.storage" => {
-                let storage = if val == "repository" {
-                    ManifestStorage::Repository
-                } else {
-                    ManifestStorage::Personal
-                };
-                let _ = projects::move_project_manifest(
-                    State(db.clone()),
-                    Path(id.clone()),
-                    Json(projects::MoveManifestInput { storage }),
-                )
-                .await
-                .map_err(|(_, e)| failure(&e.error))?;
-                return Ok(v.clone());
-            }
             "project.chatNames" => {
                 let mut parts = Vec::new();
                 for (i, text) in val.split("{title}").enumerate() {
@@ -372,7 +352,6 @@ async fn project_value(
     Ok(match key {
         "project.name" => json!(m.project.display_name),
         "project.summary" => json!(m.project.summary),
-        "project.storage" => json!(located.storage),
         _ if m
             .chat_name
             .parts

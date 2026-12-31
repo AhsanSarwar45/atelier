@@ -3681,14 +3681,14 @@ export const ATELIER_COMMANDS = [
   },
   {
     "path": "project show",
-    "args": "",
-    "summary": "Show the current project",
+    "args": "[ID]",
+    "summary": "Show a project and its settings",
     "example": "atelier project show --json",
     "effect": "read",
     "audience": "agent",
     "guide": "atelier-projects",
     "json": true,
-    "inputs": "",
+    "inputs": "[ID]",
     "outputs": {
       "resource": "project",
       "effect": "read",
@@ -3703,6 +3703,33 @@ export const ATELIER_COMMANDS = [
       "2": "invalid arguments"
     },
     "recovery": "atelier project show --help"
+  },
+  {
+    "path": "project set",
+    "args": "[ID] [--input FILE]",
+    "summary": "Update project settings from a JSON object on stdin or in a file",
+    "example": "atelier project set --json < changes.json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-projects",
+    "json": true,
+    "inputs": "[ID] [--input FILE]",
+    "outputs": {
+      "resource": "project",
+      "effect": "write",
+      "format": "json"
+    },
+    "permissions": [
+      "project.manage",
+      "settings.project",
+      "file.write"
+    ],
+    "exitCodes": {
+      "0": "success",
+      "1": "operation failed",
+      "2": "invalid arguments"
+    },
+    "recovery": "atelier project set --help"
   },
   {
     "path": "worktree list",
@@ -7431,14 +7458,14 @@ export const ATELIER_COMMANDS = [
   },
   {
     "path": "project init",
-    "args": "PATH [--name NAME] [--summary TEXT] [--storage personal|repository]",
+    "args": "PATH [--name NAME] [--summary TEXT]",
     "summary": "Initialize settings and register a project folder",
     "example": "atelier project init PATH --name \"Example project\" --json",
     "effect": "write",
     "audience": "agent",
     "guide": "atelier-projects",
     "json": true,
-    "inputs": "PATH [--name NAME] [--summary TEXT] [--storage personal|repository]",
+    "inputs": "PATH [--name NAME] [--summary TEXT]",
     "outputs": {
       "resource": "project",
       "effect": "write",
@@ -7456,14 +7483,14 @@ export const ATELIER_COMMANDS = [
   },
   {
     "path": "project register",
-    "args": "PATH [--name NAME] [--summary TEXT] [--storage personal|repository]",
+    "args": "PATH [--name NAME] [--summary TEXT]",
     "summary": "Register an existing project with Atelier",
     "example": "atelier project register PATH --json",
     "effect": "write",
     "audience": "agent",
     "guide": "atelier-projects",
     "json": true,
-    "inputs": "PATH [--name NAME] [--summary TEXT] [--storage personal|repository]",
+    "inputs": "PATH [--name NAME] [--summary TEXT]",
     "outputs": {
       "resource": "project",
       "effect": "write",
@@ -7478,31 +7505,6 @@ export const ATELIER_COMMANDS = [
       "2": "invalid arguments"
     },
     "recovery": "atelier project register --help"
-  },
-  {
-    "path": "project edit",
-    "args": "[ID] [--name NAME] [--summary TEXT] [--instructions TEXT]",
-    "summary": "Update a project's name, summary or instructions",
-    "example": "atelier project edit ID --summary \"Team workspace\" --json",
-    "effect": "write",
-    "audience": "agent",
-    "guide": "atelier-projects",
-    "json": true,
-    "inputs": "[ID] [--name NAME] [--summary TEXT] [--instructions TEXT]",
-    "outputs": {
-      "resource": "project",
-      "effect": "write",
-      "format": "json"
-    },
-    "permissions": [
-      "project.manage"
-    ],
-    "exitCodes": {
-      "0": "success",
-      "1": "operation failed",
-      "2": "invalid arguments"
-    },
-    "recovery": "atelier project edit --help"
   },
   {
     "path": "project archive",
@@ -7603,56 +7605,6 @@ export const ATELIER_COMMANDS = [
       "2": "invalid arguments"
     },
     "recovery": "atelier project tags --help"
-  },
-  {
-    "path": "project storage",
-    "args": "[ID]",
-    "summary": "Show where the project manifest and instructions are stored",
-    "example": "atelier project storage --json",
-    "effect": "read",
-    "audience": "agent",
-    "guide": "atelier-projects",
-    "json": true,
-    "inputs": "[ID]",
-    "outputs": {
-      "resource": "project",
-      "effect": "read",
-      "format": "json"
-    },
-    "permissions": [
-      "project.manage"
-    ],
-    "exitCodes": {
-      "0": "success",
-      "1": "operation failed",
-      "2": "invalid arguments"
-    },
-    "recovery": "atelier project storage --help"
-  },
-  {
-    "path": "project migrate",
-    "args": "[ID] --storage personal|repository",
-    "summary": "Move a project manifest between personal and repository storage",
-    "example": "atelier project migrate ID --storage personal --json",
-    "effect": "write",
-    "audience": "agent",
-    "guide": "atelier-projects",
-    "json": true,
-    "inputs": "[ID] --storage personal|repository",
-    "outputs": {
-      "resource": "project",
-      "effect": "write",
-      "format": "json"
-    },
-    "permissions": [
-      "project.manage"
-    ],
-    "exitCodes": {
-      "0": "success",
-      "1": "operation failed",
-      "2": "invalid arguments"
-    },
-    "recovery": "atelier project migrate --help"
   },
   {
     "path": "project name-preview",

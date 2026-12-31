@@ -13,7 +13,7 @@ AREAS = {
 dashboard projects|recent|activity|counts
 inbox list|waiting|errors|decisions
 notification list|read|test|subscribe|unsubscribe
-project list|show|probe|init|register|edit|archive|restore|remove|tags|storage|migrate|name-preview
+project list|show|probe|init|register|set|archive|restore|remove|tags|name-preview
 worktree list|create|show|measure|delete|restore
 search chats|files|messages|ask
 '''),
@@ -305,4 +305,3 @@ for defect in ('action', 'read', 'verification', 'setting', 'provider', 'guidanc
          'Remove one ' + defect + ' from the inputs to the CI coverage check',
          'CI accepts the original inventories and rejects the changed input, naming the mismatch',
          lambda d=defect: enforcement(d))
-

@@ -79,7 +79,7 @@ SETTINGS = {
     },
     'project': {
         'project.name': 'Fruit trees', 'project.summary': 'Orchard inventory', 'project.folder': '$root',
-        'project.storage': 'preview', 'project.tags': ['Fruit'], 'project.chatNames': 'Orchard {title}',
+        'project.tags': ['Fruit'], 'project.chatNames': 'Orchard {title}',
         'tasks.targetBranch': 'main', 'tasks.enabled': True, 'tasks.requireApproval': True,
         'tasks.requireMerge': True, 'workflows.definitions': 'preview', 'watchers.presets': 'preview',
         'ledger.topics': 'preview', 'library.instructions': 'preview', 'library.skills': 'preview',
@@ -302,8 +302,8 @@ def workspace(s, key):
             cli(s, key + ' sample.txt')
             eq(git('diff', '--cached', '--name-only'), '')
             eq(file.read_text(), 'pears\n')
-    elif key == 'project edit':
-        cli(s, key + ' ' + s.project_id + ' --summary Apples')
+    elif key == 'project set':
+        cli(s, [*key.split(), s.project_id], {'manifest': {'project': {'summary': 'Apples'}}})
         eq(cli(s, f'project show {s.project_id}')['summary'], 'Apples')
     elif key in ('project archive', 'project restore'):
         cli(s, 'project archive ' + s.project_id)
@@ -347,7 +347,7 @@ for key, label in {
     'git log': 'Return the current commit SHA first', 'git show': 'Show a previous revision', 'git discard': 'Restore tracked content',
     'git stash': 'Stash and restore the local edit', 'git stage': 'Add the file to the index',
     'git unstage': 'Remove from the index while retaining the edit', 'project register': 'Register a new directory',
-    'project edit': 'Persist a new summary', 'project archive': 'Archive a project', 'project restore': 'Restore the archived project',
+    'project set': 'Persist a new summary', 'project archive': 'Archive a project', 'project restore': 'Restore the archived project',
     'worktree create': 'Create the requested branch in the project worktrees directory', 'worktree measure': 'Report checkout size',
     'dashboard show': 'Include the registered project', 'terminal list': 'List an opened shell and working directory',
     'terminal read': 'Read the actual shell output after sending input', 'terminal close': 'Remove the closed shell from live terminals',
