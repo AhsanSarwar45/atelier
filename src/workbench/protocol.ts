@@ -18,6 +18,7 @@ import type { ChatWidget } from './chat-widgets';
 import type { ConnectorCommand } from './connectors';
 import type { EditChange } from './line-diff';
 import type { PlanUsage } from './plan-usage';
+import type { WireCommandType, WireEventType, WireWatchFrameKind } from './protocol-wire.generated';
 import type { ProviderMessageKind, ProviderMessageSignal } from './provider-messages';
 
 /**
@@ -859,6 +860,10 @@ export type WbpEvent = EventBase &
         audience: Audience;
       }
     /**
+     * Retired legacy report marker kept so older chats still deserialize cleanly.
+     */
+    | { type: 'report.available'; project?: string; slug?: string }
+    /**
      * Drop everything drawn so far; what follows replaces it.
      *
      * Sent once, when a chat's past is read again under a newer reading of the
@@ -1482,6 +1487,9 @@ export type WbpCommand =
   | { type: 'plan.respond'; sessionId: string; proposalId: string; response: PlanResponse }
   | { type: 'merge.answer'; sessionId: string; requestId: string; allow: boolean }
   | { type: 'session.stop'; sessionId: string; retractMessageId?: string }
+  /** Interrupt the active turn; when `stop` is true, also halts the normalizer. */
+  | { type: 'session.interrupt'; sessionId: string; stop?: boolean }
+  | { type: 'session.stop-main'; sessionId: string }
   /**
    * End the chat itself: the agent is torn down and the row is marked `ended`.
    *
@@ -1558,7 +1566,18 @@ export type WbpCommand =
       provider: Provider;
       projectId: string;
       projectPath: string;
-    };
+    }
+  | {
+      type: 'session.move';
+      sessionId: string;
+      cwd?: string;
+      newWorktree?: { branch: string; name?: string };
+      whenIdle?: boolean;
+    }
+  | { type: 'session.restoreFolder'; sessionId: string; branch: string }
+  | { type: 'worktrees.list'; projectPath?: string; sessionId?: string }
+  | { type: 'worktree.measure'; projectPath: string; path: string }
+  | { type: 'worktree.delete'; projectPath: string; path: string; force?: boolean };
 
 /**
  * One offer in the restore list. `sessionId` is null for a chat this app never
@@ -1994,3 +2013,16 @@ export function byWhatIsWorking(a: RestoreRow, b: RestoreRow): number {
   if (!!a.runningElsewhere !== !!b.runningElsewhere) return a.runningElsewhere ? -1 : 1;
   return whenHeSpoke(b).localeCompare(whenHeSpoke(a));
 }
+
+// Compile-time bidirectional parity between Rust (`protocol-wire.generated.ts`)
+// and TypeScript (`WbpCommand`, `WbpEvent`, `WatchFrame`). Any drift fails `tsc`.
+type AssertExact<A, B> = [Exclude<A, B>, Exclude<B, A>] extends [never, never] ? true : never;
+export const _WIRE_PARITY: {
+  commands: AssertExact<WbpCommand['type'], WireCommandType>;
+  events: AssertExact<WbpEvent['type'], WireEventType>;
+  watchFrames: AssertExact<WatchFrame['kind'], WireWatchFrameKind>;
+} = {
+  commands: true,
+  events: true,
+  watchFrames: true,
+};

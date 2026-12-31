@@ -555,64 +555,11 @@ pub async fn serve(screens: Screens, open_browser: bool) {
             "/api",
             routes::project_routes().with_state(database.clone()),
         )
-        // What the app was told to do, rather than what it was told about. Its
-        // own guard travels with it (terminal/settings.rs): a PUT here names
-        // the program the terminal will run.
-        .nest(
-            "/api",
-            terminal::settings::settings_routes().with_state(database.clone()),
-        )
-        // What a new chat opens on — the agent and the account. Same table,
-        // same guard (routes/new_chat.rs); it sits beside the terminal's
-        // setting rather than in the browser so the phone and the desk agree.
-        .nest(
-            "/api",
-            routes::new_chat::new_chat_routes().with_state(database.clone()),
-        )
-        // Remote access settings: whether it is on, and what the server binds
-        // and calls itself. Same table, same guard (routes/remote_access.rs).
-        .nest(
-            "/api",
-            routes::remote_access::remote_access_routes().with_state(database.clone()),
-        )
-        // How the AI search runs. Same table, same guard (routes/search_settings.rs).
-        .nest("/api", routes::library::routes().with_state(database.clone()))
-        .nest(
-            "/api",
-            routes::search_settings::search_settings_routes().with_state(database.clone()),
-        )
-        // Which agent writes commit messages. Same table, same guard
-        // (routes/commit_message.rs).
-        .nest(
-            "/api",
-            routes::commit_message::commit_message_settings_routes()
-                .with_state(database.clone()),
-        )
-        // How much memory one chat may hold. Same table, same guard
-        // (routes/memory_settings.rs).
-        .nest(
-            "/api",
-            routes::memory_settings::memory_settings_routes().with_state(database.clone()),
-        )
-        // Whether a chat stopped by a usage limit resumes once it resets. Same
-        // table, same guard (routes/limit_settings.rs).
-        .nest(
-            "/api",
-            routes::limit_settings::limit_settings_routes().with_state(database.clone()),
-        )
-        // The version a person asked not to be told about again. Same table,
-        // same guard (routes/update_settings.rs).
-        .nest(
-            "/api",
-            routes::update_settings::update_settings_routes().with_state(database.clone()),
-        )
-        // The provider CLIs' versions and updates (routes/provider_updates.rs).
-        .nest(
-            "/api",
-            routes::provider_updates::provider_update_routes().with_state(database.clone()),
-        )
-        // Where a device asked to be pushed to lives. Same table, same guard
-        // (routes/push.rs).
+        // Server-persisted settings (terminal shell, new-chat defaults, remote
+        // access, library, search, commit-message, memory/usage limits, updates,
+        // and provider CLI updates) share AppState and sit under `guard_api`.
+        .nest("/api", routes::settings_routes(database.clone()))
+        // Where a device asked to be pushed to lives (routes/push.rs).
         .nest(
             "/api",
             routes::push::push_routes().with_state(database.clone()),

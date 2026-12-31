@@ -97,7 +97,7 @@ async fn follow(state: &WorkbenchState, cli: &'static dyn CliAdapter, installed:
             }
             if let Ok(Some(session)) = database.get_session(id.clone()).await {
                 if session.provider == provider {
-                    super::ask_provider_for_menu(database, &session);
+                    super::ask_provider_for_menu(state, &session);
                 }
             }
         }

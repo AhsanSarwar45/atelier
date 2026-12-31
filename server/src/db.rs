@@ -193,7 +193,7 @@ pub fn forget_at_rest(key: &str) -> bool {
     let Some(path) = crate::identity::settings_db() else {
         return false;
     };
-    let Ok(conn) = Connection::open(&path) else {
+    let Ok(conn) = crate::sqlite::open_wal(&path) else {
         return false;
     };
     conn.execute("DELETE FROM settings WHERE key = ?1", params![key])
@@ -232,7 +232,7 @@ impl Database {
             std::fs::create_dir_all(parent).map_err(|_| DbError::PathError)?;
         }
 
-        let conn = Connection::open(&db_path)?;
+        let conn = crate::sqlite::open_wal(&db_path)?;
         let db = Self {
             guidance_changes: tokio::sync::broadcast::channel(64).0,
             phones: Default::default(),

@@ -29,7 +29,7 @@ pub mod workbench;
 
 pub use projects::project_routes;
 
-use axum::{response::IntoResponse, Json};
+use axum::{http::StatusCode, response::IntoResponse, Json, Router};
 use directories::UserDirs;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -38,6 +38,35 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::sync::{Mutex, OnceLock};
 use tokio::process::Command;
+
+/// A refusal in the words the user should see, rather than a status code alone.
+pub type Refusal = (StatusCode, String);
+
+/// Format an unexpected storage or server failure as a 500 [`Refusal`].
+pub fn unreadable(what: &str, why: impl std::fmt::Display) -> Refusal {
+    (StatusCode::INTERNAL_SERVER_ERROR, format!("{what}: {why}"))
+}
+
+/// Fold absent, empty, and whitespace-only setting strings into `None`.
+pub fn trimmed(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|value| !value.is_empty())
+}
+
+/// Mounts all server-persisted settings routers that share [`projects::AppState`].
+pub fn settings_routes(db: projects::AppState) -> Router {
+    Router::new()
+        .merge(crate::terminal::settings::settings_routes())
+        .merge(new_chat::new_chat_routes())
+        .merge(remote_access::remote_access_routes())
+        .merge(library::routes())
+        .merge(search_settings::search_settings_routes())
+        .merge(commit_message::commit_message_settings_routes())
+        .merge(memory_settings::memory_settings_routes())
+        .merge(limit_settings::limit_settings_routes())
+        .merge(update_settings::update_settings_routes())
+        .merge(provider_updates::provider_update_routes())
+        .with_state(db)
+}
 
 /// Health check response structure.
 ///
@@ -998,6 +1027,46 @@ mod tests {
             assert!(result.is_err());
             let err_msg = result.unwrap_err();
             assert!(err_msg.contains("denied") || err_msg.contains("Invalid"));
+        }
+    }
+
+    #[test]
+    fn trimmed_and_unreadable_helpers_behave_consistently() {
+        assert_eq!(trimmed(None), None);
+        assert_eq!(trimmed(Some("")), None);
+        assert_eq!(trimmed(Some("   \t\n ")), None);
+        assert_eq!(trimmed(Some("  hello  ")), Some("hello"));
+        assert_eq!(
+            unreadable("Could not save", "disk full"),
+            (StatusCode::INTERNAL_SERVER_ERROR, "Could not save: disk full".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn settings_routes_mounts_every_settings_endpoint() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt;
+
+        let db = std::sync::Arc::new(crate::db::Database::new_in_memory().unwrap());
+        let app = settings_routes(db);
+
+        for path in [
+            "/settings/terminal",
+            "/settings/new-chat",
+            "/settings/remote",
+            "/settings/search",
+            "/settings/commit-message",
+            "/settings/memory",
+            "/settings/limits",
+            "/settings/update",
+        ] {
+            let response = app
+                .clone()
+                .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "GET {path} failed");
         }
     }
 

@@ -281,9 +281,8 @@ async fn edit(state: &WorkbenchState, s: &Session, caller: &Session, r: &Request
     reply["changeId"] = json!(record(state, caller, r, &s.id, old, changes, "applied")?);
     Ok(reply)
 }
-static APPLY: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(Default::default);
 async fn pending(state: &WorkbenchState, s: &Session) -> Result<(), Value> {
-    let _lock = APPLY.lock().await;
+    let _lock = state.agent.apply_pending.lock().await;
     let patch = metadata(state, &s.id)["pending"].clone();
     if !patch.is_null() {
         apply(state, s, &patch).await?;
@@ -422,13 +421,12 @@ fn presets_for(state: &WorkbenchState, c: &Session, id: &str) -> Answer {
         },
     )
 }
-static CREATING: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(Default::default);
 async fn create(state: &WorkbenchState, c: &Session, r: &Request, worker: bool) -> Answer {
     let req_key = r
         .flag("--request-id")
         .map(|id| format!("request.{}.{id}", c.id));
     let _guard = if req_key.is_some() {
-        Some(CREATING.lock().await)
+        Some(state.agent.creating_chat.lock().await)
     } else {
         None
     };
@@ -843,7 +841,7 @@ async fn watching(state: &WorkbenchState, r: &Request) -> Answer {
                 .min(86400),
         );
     loop {
-        let notified = EVENTS.notified();
+        let notified = state.agent.events.notified();
         tokio::pin!(notified);
         notified.as_mut().enable();
         let events = read(state, "events");

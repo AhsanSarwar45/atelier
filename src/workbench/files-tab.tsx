@@ -111,6 +111,13 @@ export function rootsAmong(trees: GitTree[], projectPath: string): GitTree[] {
   const main = trees.filter((tree) => tree.isMain);
   const rest = trees.filter((tree) => !tree.isMain);
   if (main.length > 0) return [...main, ...rest];
+  // In a bare-repository layout no checkout is git's main working tree. Put
+  // the project's own linked worktree first instead of synthesizing a duplicate.
+  const normalizedProject = projectPath.replace(/\/+$/, '');
+  const own = rest.find((tree) => tree.path.replace(/\/+$/, '') === normalizedProject);
+  if (own) {
+    return [own, ...rest.filter((tree) => tree !== own)];
+  }
   // Git could not be loaded, or this project is no repository at all. The folder
   // itself is still a folder full of files, so it is still offered.
   return [{ name: folderName(projectPath), path: projectPath, branch: null, isMain: true, dirty: false, ahead: 0, behind: 0 }, ...rest];

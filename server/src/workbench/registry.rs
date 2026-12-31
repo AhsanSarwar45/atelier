@@ -713,6 +713,8 @@ pub struct WorkbenchRegistry {
     queued: QueuedNotes,
     /// The answers on their way to a chat (`answer_question`).
     answering: questions::Answering,
+    /// Per-instance cache and single-flight gate for worktree size measurements.
+    worktree_sizes: Arc<super::worktrees::SizeCache>,
 }
 
 /// An account that was just signed in or out.
@@ -886,11 +888,16 @@ impl WorkbenchRegistry {
             owned: Default::default(),
             queued: Default::default(),
             answering: Default::default(),
+            worktree_sizes: Arc::default(),
         }
     }
 
     pub fn database(&self) -> &ChatDb {
         &self.database
+    }
+
+    pub fn worktree_sizes(&self) -> &super::worktrees::SizeCache {
+        &self.worktree_sizes
     }
 
     /// Read the app's own new-chat defaults from `settings`.
@@ -2163,12 +2170,13 @@ impl WorkbenchRegistry {
     /// uncommitted changes and chats.
     async fn list_worktrees(&self, project: &Path) -> Result<Value, String> {
         let trees = super::worktrees::list(project).await?;
+        let project_root = super::worktrees::canonical(project);
         let roots: Vec<PathBuf> = trees.iter().map(|tree| super::worktrees::canonical(&tree.path)).collect();
         let sessions = self.database.list_sessions(None).await?;
         let mut listed = Vec::new();
         for (tree, root) in trees.iter().zip(&roots) {
             // A size only once somebody measured it (`worktree.measure`).
-            let bytes = super::worktrees::measured(root);
+            let bytes = self.worktree_sizes.measured(root);
             let dirty = super::worktrees::dirty(root).await;
             let chats: Vec<Value> = Self::chats_in(&sessions, root, &roots)
                 .into_iter()
@@ -2178,7 +2186,7 @@ impl WorkbenchRegistry {
                 "path": root.display().to_string(),
                 "name": root.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default(),
                 "branch": tree.branch,
-                "isMain": tree.is_main,
+                "isMain": tree.is_main || *root == project_root,
                 "bytes": bytes,
                 "dirty": dirty,
                 "chats": chats,
@@ -2197,7 +2205,7 @@ impl WorkbenchRegistry {
             return Err(format!("{} is not a worktree of this project", path.display()));
         }
         let inside: Vec<PathBuf> = roots.iter().filter(|root| **root != target && root.starts_with(&target)).cloned().collect();
-        let bytes = super::worktrees::measure(&target, inside).await;
+        let bytes = self.worktree_sizes.measure(&target, inside).await;
         Ok(json!({"bytes": bytes}))
     }
 
@@ -2205,15 +2213,20 @@ impl WorkbenchRegistry {
     /// kept, and its chats move to the project's folder.
     async fn delete_worktree(&self, project: &Path, path: &Path, force: bool) -> Result<Value, String> {
         let trees = super::worktrees::list(project).await?;
+        let project_root = super::worktrees::canonical(project);
         let target = super::worktrees::canonical(path);
         let tree = trees
             .iter()
             .find(|tree| super::worktrees::canonical(&tree.path) == target)
             .ok_or_else(|| format!("{} is not a worktree of this project", path.display()))?;
-        if tree.is_main {
+        let home = trees
+            .iter()
+            .find(|tree| tree.is_main)
+            .map(|tree| super::worktrees::canonical(&tree.path))
+            .unwrap_or_else(|| project_root.clone());
+        if tree.is_main || target == project_root || target == home {
             return Err("The project's own folder cannot be deleted.".into());
         }
-        let home = trees.iter().find(|tree| tree.is_main).map(|tree| super::worktrees::canonical(&tree.path)).unwrap_or_else(|| super::worktrees::canonical(project));
         let roots: Vec<PathBuf> = trees.iter().map(|tree| super::worktrees::canonical(&tree.path)).collect();
         let sessions = self.database.list_sessions(None).await?;
         let chats = Self::chats_in(&sessions, &target, &roots);
@@ -2672,58 +2685,57 @@ impl WorkbenchRegistry {
             }
             CommandKind::SessionProfile => self.switch_profile(command).await,
             CommandKind::SessionMove => {
-                let session_id = Self::field(command, "sessionId")?;
-                let session = self.database.get_session(session_id.to_string()).await?.ok_or_else(|| format!("no session {session_id}"))?;
-                let target = match (command.fields.get("newWorktree"), Self::maybe(command, "cwd")) {
+                let req = super::protocol::SessionMovePayload::from_command(command)?;
+                let session = self.database.get_session(req.session_id.clone()).await?.ok_or_else(|| format!("no session {}", req.session_id))?;
+                let target = match (req.new_worktree, req.cwd.as_deref()) {
                     (Some(new), _) => {
-                        let branch = new["branch"].as_str().map(str::trim).filter(|branch| !branch.is_empty())
+                        let branch = new.branch.as_deref().map(str::trim).filter(|branch| !branch.is_empty())
                             .ok_or_else(|| "newWorktree needs a branch".to_string())?;
-                        self.make_worktree(Path::new(&session.project_path), branch, new["name"].as_str()).await?
+                        self.make_worktree(Path::new(&session.project_path), branch, new.name.as_deref()).await?
                     }
                     (None, Some(cwd)) => self.worktree_of(&session, Path::new(cwd)).await?,
                     (None, None) => return Err("say where to move: cwd or newWorktree".into()),
                 };
-                let when_idle = command.fields.get("whenIdle").and_then(Value::as_bool).unwrap_or(false);
-                if when_idle && Self::working(&session.state) {
-                    self.move_after_turn(session_id.to_string(), target.clone());
+                if req.when_idle && Self::working(&session.state) {
+                    self.move_after_turn(req.session_id, target.clone());
                     return Ok(json!({"ok":true,"pending":true,"cwd":target.display().to_string()}));
                 }
                 self.move_chat(&session, &target).await?;
                 Ok(json!({"ok":true,"cwd":target.display().to_string()}))
             }
             CommandKind::SessionRestoreFolder => {
-                let session_id = Self::field(command, "sessionId")?;
-                let branch = Self::field(command, "branch")?;
-                let session = self.database.get_session(session_id.to_string()).await?.ok_or_else(|| format!("no session {session_id}"))?;
+                let req = super::protocol::SessionRestoreFolderPayload::from_command(command)?;
+                let session = self.database.get_session(req.session_id.clone()).await?.ok_or_else(|| format!("no session {}", req.session_id))?;
                 let folder = Path::new(&session.cwd);
-                super::worktrees::recreate(Path::new(&session.project_path), folder, branch).await?;
+                super::worktrees::recreate(Path::new(&session.project_path), folder, &req.branch).await?;
                 let name = folder.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| session.cwd.clone());
-                super::provider::append_notice(&self.database, session_id, &format!("Recreated {name}")).await?;
+                super::provider::append_notice(&self.database, &req.session_id, &format!("Recreated {name}")).await?;
                 Ok(json!({"ok":true,"cwd":session.cwd}))
             }
-            CommandKind::WorktreesList => match Self::maybe(command, "projectPath") {
-                Some(project) => self.list_worktrees(Path::new(project)).await,
-                // By chat: the worktrees of the chat's project.
-                None => {
-                    let session_id = Self::field(command, "sessionId")?;
-                    let session = self.database.get_session(session_id.to_string()).await?.ok_or_else(|| format!("no session {session_id}"))?;
-                    self.list_worktrees(Path::new(&session.project_path)).await
+            CommandKind::WorktreesList => {
+                let req = super::protocol::WorktreesListPayload::from_command(command)?;
+                match req.project_path.as_deref() {
+                    Some(project) => self.list_worktrees(Path::new(project)).await,
+                    // By chat: the worktrees of the chat's project.
+                    None => {
+                        let session_id = req.session_id.as_deref()
+                            .ok_or_else(|| "sessionId is required".to_string())?;
+                        let session = self.database.get_session(session_id.to_string()).await?.ok_or_else(|| format!("no session {session_id}"))?;
+                        self.list_worktrees(Path::new(&session.project_path)).await
+                    }
                 }
-            },
+            }
             CommandKind::WorktreeMeasure => {
-                let project = Path::new(Self::field(command, "projectPath")?);
-                let path = Path::new(Self::field(command, "path")?);
-                self.measure_worktree(project, path).await
+                let req = super::protocol::WorktreeMeasurePayload::from_command(command)?;
+                self.measure_worktree(Path::new(&req.project_path), Path::new(&req.path)).await
             }
             CommandKind::WorktreeDelete => {
-                let project = Path::new(Self::field(command, "projectPath")?);
-                let path = Path::new(Self::field(command, "path")?);
-                let force = command.fields.get("force").and_then(Value::as_bool).unwrap_or(false);
-                self.delete_worktree(project, path, force).await
+                let req = super::protocol::WorktreeDeletePayload::from_command(command)?;
+                self.delete_worktree(Path::new(&req.project_path), Path::new(&req.path), req.force).await
             }
             CommandKind::SessionRename => {
-                let session_id = Self::field(command, "sessionId")?;
-                let title = Self::field(command, "title")?.trim();
+                let req = super::protocol::SessionRenamePayload::from_command(command)?;
+                let title = req.title.trim();
                 if title.is_empty() {
                     return Err("a chat title cannot be empty".into());
                 }
@@ -2731,12 +2743,12 @@ impl WorkbenchRegistry {
                     return Err("a chat title cannot be longer than 200 characters".into());
                 }
                 self.database
-                    .get_session(session_id.to_string())
+                    .get_session(req.session_id.clone())
                     .await?
-                    .ok_or_else(|| format!("no session {session_id}"))?;
+                    .ok_or_else(|| format!("no session {}", req.session_id))?;
                 self.database
                     .update_session(
-                        session_id.to_string(),
+                        req.session_id.clone(),
                         crate::workbench::store::SessionPatch {
                             title: Some(Some(title.to_string())),
                             named_by_owner: Some(true),
@@ -2745,13 +2757,18 @@ impl WorkbenchRegistry {
                         None,
                     )
                     .await?;
-                let event: crate::workbench::protocol::Event = serde_json::from_value(json!({
-                    "type":"session.pinned", "sessionId":session_id, "seq":0,
-                    "at":chrono::Utc::now().to_rfc3339(), "permissionMode":Value::Null,
-                    "model":Value::Null, "effort":Value::Null, "collaborationMode":Value::Null,
-                    "title":title, "titleSource":"user"
-                }))
-                .map_err(|error| error.to_string())?;
+                let event = crate::workbench::protocol::Event::new(
+                    crate::workbench::protocol::EventKind::SessionPinned,
+                    req.session_id,
+                    0,
+                    chrono::Utc::now().to_rfc3339(),
+                )
+                .with_field("permissionMode", Value::Null)
+                .with_field("model", Value::Null)
+                .with_field("effort", Value::Null)
+                .with_field("collaborationMode", Value::Null)
+                .with_field("title", json!(title))
+                .with_field("titleSource", json!("user"));
                 self.database.append(event).await?;
                 Ok(json!({"ok":true,"title":title}))
             }
@@ -2836,16 +2853,15 @@ impl WorkbenchRegistry {
                 Ok(json!({"ok":true,"queued":queued}))
             }
             CommandKind::PromptDrop => {
-                let session_id = Self::field(command, "sessionId")?;
-                let queued_id = Self::field(command, "queuedId")?;
+                let req = super::protocol::PromptDropPayload::from_command(command)?;
                 let dropped = self
                     .database
-                    .drop_queued(session_id.to_string(), queued_id.to_string())
+                    .drop_queued(req.session_id.clone(), req.queued_id.clone())
                     .await?;
                 if dropped.is_none() {
                     return Err("that message is no longer waiting".into());
                 }
-                note_released(&self.database, session_id, queued_id, "dropped").await?;
+                note_released(&self.database, &req.session_id, &req.queued_id, "dropped").await?;
                 Ok(json!({"ok":true}))
             }
             // Push a queued message through now, into the running turn.

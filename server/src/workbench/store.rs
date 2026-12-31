@@ -17,7 +17,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::Path;
-use std::time::Duration;
 
 mod convert;
 mod fork;
@@ -85,10 +84,7 @@ const VIEW_STATUS_TYPES: &[&str] = &[
 /// does the opposite. Folding the kept events in seq order then ends on what
 /// folding every one does.
 fn view_slots(event: &Event) -> Vec<String> {
-    let kind = serde_json::to_value(event.kind).ok();
-    let Some(kind) = kind.as_ref().and_then(Value::as_str) else {
-        return Vec::new();
-    };
+    let kind = event.kind.as_str();
     if VIEW_STATUS_TYPES.contains(&kind) {
         let mut slots = vec![kind.to_string()];
         let field = |name: &str| event.fields.get(name);
@@ -663,10 +659,7 @@ impl Store {
             std::fs::create_dir_all(parent)
                 .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
         }
-        crate::io_count::install();
-        let mut connection = Connection::open(path)?;
-        connection.busy_timeout(Duration::from_secs(10))?;
-        connection.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
+        let mut connection = crate::sqlite::open_wal(path)?;
         connection.execute_batch(CONNECTION_PRAGMAS)?;
         migrate(&mut connection)?;
         // Tests read back what was appended, as the event log once let them.
@@ -698,13 +691,7 @@ impl Store {
     /// write lock the sends and stops need (bw-0xeav.3).
     /// `live` is the writer's, so both see the same chats at work.
     pub fn open_reader(path: &Path, live: Live) -> rusqlite::Result<Self> {
-        crate::io_count::install();
-        let connection = Connection::open_with_flags(
-            path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        connection.busy_timeout(Duration::from_secs(10))?;
-        connection.execute_batch("PRAGMA query_only = 1;")?;
+        let connection = crate::sqlite::open_query_only(path)?;
         connection.execute_batch(CONNECTION_PRAGMAS)?;
         live.register(&connection)?;
         Ok(Self {
@@ -805,6 +792,18 @@ impl Store {
     }
 
     pub fn delete_session(&mut self, id: &str) -> rusqlite::Result<()> {
+        self.delete_session_with(id, |tx| tx.commit())
+    }
+
+    /// Runs the multi-table session deletion inside a transaction and hands the
+    /// prepared transaction to `commit`, so callers (such as `ChatDb`) can take
+    /// in-memory locks right around the final commit instead of holding them
+    /// across all table deletes.
+    pub fn delete_session_with(
+        &mut self,
+        id: &str,
+        commit: impl FnOnce(Transaction<'_>) -> rusqlite::Result<()>,
+    ) -> rusqlite::Result<()> {
         self.agents_folded.borrow_mut().remove(id);
         self.agent_states_seen.borrow_mut().remove(id);
         self.projected_agents.borrow_mut().remove(id);
@@ -831,7 +830,7 @@ impl Store {
         #[cfg(test)]
         transaction.execute("DELETE FROM recorded_event WHERE session_id = ?1", [id])?;
         transaction.execute("DELETE FROM session WHERE id = ?1", [id])?;
-        transaction.commit()
+        commit(transaction)
     }
 
     /// What has already been said about every chat that has anything said about

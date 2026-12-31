@@ -29,6 +29,7 @@ pub mod search;
 pub mod service;
 pub mod serving;
 pub mod sift;
+pub mod sqlite;
 pub mod terminal;
 pub mod maintenance;
 pub mod workbench;

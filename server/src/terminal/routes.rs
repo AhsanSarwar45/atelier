@@ -63,12 +63,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use uuid::Uuid;
 
+use crate::routes::Refusal;
+
 /// Where these routes answer, named once so the browser's URLs and the tests'
 /// are the same string as the server's.
 pub const MOUNTED_AT: &str = "/api/terminal";
-
-/// A refusal in the words the user should see, rather than a code alone.
-type Refusal = (StatusCode, String);
 
 /// Every way to a shell, behind the guard that decides who may reach one.
 ///

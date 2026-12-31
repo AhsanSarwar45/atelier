@@ -36,7 +36,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, LazyLock, OnceLock, RwLock};
+use std::sync::{Arc, LazyLock, RwLock};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -56,28 +56,211 @@ pub const LOWEST: u8 = 10;
 /// How often the accounts with a stop level are read.
 const EVERY: Duration = Duration::from_secs(30);
 
-/// Told when the levels are saved, so a new one acts at once.
-static SAVED: LazyLock<tokio::sync::watch::Sender<()>> = LazyLock::new(Default::default);
-
 /// How far under its level an account is read at most a minute apart.
 const NEAR: f64 = 10.0;
 
 /// Each account's stop level, by key.
 pub type Levels = BTreeMap<String, u8>;
 
-/// Accounts stopped at their level, by key, with the level they stopped at.
-static STOPPED: LazyLock<RwLock<HashMap<String, u8>>> = LazyLock::new(Default::default);
+/// Cohesive runtime state for usage-limit account stops.
+///
+/// Consolidates saved-level change notifications, currently stopped accounts,
+/// watched stop levels, held chats, page broadcast notifications, and immediate
+/// wakeups for [`Self::until_stopped`].
+pub struct UsageStop {
+    saved: tokio::sync::watch::Sender<()>,
+    stopped: RwLock<HashMap<String, u8>>,
+    watched: RwLock<Levels>,
+    held: RwLock<HashMap<String, HashSet<String>>>,
+    told: RwLock<Option<tokio::sync::broadcast::Sender<Value>>>,
+    changed: tokio::sync::Notify,
+}
 
-/// Each account's stop level, as the watcher last read them.
-static WATCHED: LazyLock<RwLock<Levels>> = LazyLock::new(Default::default);
+impl Default for UsageStop {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
-/// The chats a stop held, by account: cut off mid-turn, or given a line to
-/// wait in their queue while it stood. Sent on when it lifts ([`send_on`]).
-static HELD: LazyLock<RwLock<HashMap<String, HashSet<String>>>> = LazyLock::new(Default::default);
+impl UsageStop {
+    pub fn new() -> Self {
+        Self {
+            saved: tokio::sync::watch::channel(()).0,
+            stopped: RwLock::default(),
+            watched: RwLock::default(),
+            held: RwLock::default(),
+            told: RwLock::default(),
+            changed: tokio::sync::Notify::new(),
+        }
+    }
 
-/// Where a change to [`STOPPED`] is told to every open page, so a chat on a
-/// stopped account says so before anything is sent from it.
-static TOLD: OnceLock<tokio::sync::broadcast::Sender<Value>> = OnceLock::new();
+    pub fn wants_fresh_reading(&self, key: &str, usage: &Value) -> bool {
+        let level = self
+            .watched
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(key)
+            .copied();
+        level.is_some_and(|level| {
+            fullest(usage).is_some_and(|percent| percent >= f64::from(level) - NEAR)
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn watch_at(&self, key: &str, level: u8) {
+        self.watched
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(key.to_string(), level);
+    }
+
+    pub fn stopped(&self) -> HashSet<String> {
+        self.stopped
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    pub fn stopped_level(&self, provider: &str, profile: Option<&str>) -> Option<u8> {
+        let key = account_key(provider, profile);
+        self.stopped
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&key)
+            .copied()
+    }
+
+    pub fn stopped_frame(&self) -> Value {
+        let stopped = self
+            .stopped
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        json!({"kind":"usage-stop","stopped":stopped})
+    }
+
+    pub fn tell_pages(&self, sender: tokio::sync::broadcast::Sender<Value>) {
+        *self
+            .told
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(sender);
+    }
+
+    fn told(&self) {
+        if let Some(sender) = self
+            .told
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+        {
+            let _ = sender.send(self.stopped_frame());
+        }
+    }
+
+    pub fn refusal(&self, provider: &str, profile: Option<&str>) -> Option<String> {
+        let key = account_key(provider, profile);
+        let level = self
+            .stopped
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&key)
+            .copied();
+        level.map(|level| refusal_for(&key, level))
+    }
+
+    pub async fn until_stopped(&self, key: String) -> String {
+        loop {
+            let notified = self.changed.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            let level = self
+                .stopped
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get(&key)
+                .copied();
+            if let Some(level) = level {
+                return refusal_for(&key, level);
+            }
+            notified.await;
+        }
+    }
+
+    pub fn hold(&self, provider: &str, profile: Option<&str>, session_id: &str) {
+        let key = account_key(provider, profile);
+        if self
+            .stopped
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contains_key(&key)
+        {
+            self.held
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .entry(key)
+                .or_default()
+                .insert(session_id.to_string());
+        }
+    }
+
+    pub fn release(&self, provider: &str, profile: &str) -> HashSet<String> {
+        self.release_key(&account_key(provider, Some(profile)))
+    }
+
+    fn release_key(&self, key: &str) -> HashSet<String> {
+        let lifted = self
+            .stopped
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(key);
+        let held = self
+            .held
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(key)
+            .unwrap_or_default();
+        if lifted.is_some() {
+            self.told();
+            tracing::info!(
+                account = key,
+                "usage is under its stop level again; chats on the account may run"
+            );
+        }
+        held
+    }
+
+    fn mark_stopped(&self, key: String, level: u8) -> Option<u8> {
+        let before = self
+            .stopped
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(key, level);
+        if before != Some(level) {
+            self.changed.notify_waiters();
+            self.told();
+        }
+        before
+    }
+
+    fn notify_saved(&self) {
+        self.saved.send_replace(());
+    }
+
+    fn subscribe_saved(&self) -> tokio::sync::watch::Receiver<()> {
+        self.saved.subscribe()
+    }
+
+    fn set_watched(&self, levels: Levels) {
+        *self
+            .watched
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = levels;
+    }
+}
+
+static GLOBAL: LazyLock<UsageStop> = LazyLock::new(UsageStop::new);
 
 /// One account's key, the same one the usage cache uses. The computer's own
 /// account is `system`, however it is named.
@@ -129,14 +312,13 @@ pub fn at_level(usage: &Value, level: u8) -> bool {
 /// has a stop level and is within [`NEAR`] points of it, so less usage can be
 /// spent past the level before the stop.
 pub fn wants_fresh_reading(key: &str, usage: &Value) -> bool {
-    let level = WATCHED.read().unwrap_or_else(|poisoned| poisoned.into_inner()).get(key).copied();
-    level.is_some_and(|level| fullest(usage).is_some_and(|percent| percent >= f64::from(level) - NEAR))
+    GLOBAL.wants_fresh_reading(key, usage)
 }
 
 /// Watch an account at this level without a running watcher.
 #[cfg(test)]
 pub(crate) fn watch_at(key: &str, level: u8) {
-    WATCHED.write().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(key.to_string(), level);
+    GLOBAL.watch_at(key, level);
 }
 
 /// What one round does.
@@ -178,37 +360,27 @@ pub fn decide(levels: &Levels, readings: &HashMap<String, Value>, stopped: &Hash
 
 /// The accounts stopped right now.
 pub fn stopped() -> HashSet<String> {
-    STOPPED.read().unwrap_or_else(|poisoned| poisoned.into_inner()).keys().cloned().collect()
+    GLOBAL.stopped()
 }
 
 /// The level an account stopped at, or `None` while it may run.
 pub fn stopped_level(provider: &str, profile: Option<&str>) -> Option<u8> {
-    let key = account_key(provider, profile);
-    STOPPED.read().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&key).copied()
+    GLOBAL.stopped_level(provider, profile)
 }
 
 /// The frame that tells a page which accounts are stopped, and at what level.
 pub fn stopped_frame() -> Value {
-    let stopped = STOPPED.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-    json!({"kind":"usage-stop","stopped":stopped})
+    GLOBAL.stopped_frame()
 }
 
 /// Tell every open page from now on when an account stops or its stop lifts.
 pub fn tell_pages(sender: tokio::sync::broadcast::Sender<Value>) {
-    let _ = TOLD.set(sender);
-}
-
-fn told() {
-    if let Some(sender) = TOLD.get() {
-        let _ = sender.send(stopped_frame());
-    }
+    GLOBAL.tell_pages(sender);
 }
 
 /// Why nothing may run on this account now, or `None` when it may.
 pub fn refusal(provider: &str, profile: Option<&str>) -> Option<String> {
-    let key = account_key(provider, profile);
-    let level = STOPPED.read().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&key).copied();
-    level.map(|level| refusal_for(&key, level))
+    GLOBAL.refusal(provider, profile)
 }
 
 /// The refusal for an account, by key, stopped at `level` percent.
@@ -222,37 +394,22 @@ pub fn refusal_for(key: &str, level: u8) -> String {
 /// Resolves once `key` is stopped, for a one-shot call to end on, with the
 /// refusal to answer it with.
 pub async fn until_stopped(key: String) -> String {
-    loop {
-        let level = STOPPED.read().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&key).copied();
-        if let Some(level) = level {
-            return refusal_for(&key, level);
-        }
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
+    GLOBAL.until_stopped(key).await
 }
 
 /// Remember that chat `session_id` waits for its account's stop to lift,
 /// while the account is stopped.
 pub fn hold(provider: &str, profile: Option<&str>, session_id: &str) {
-    let key = account_key(provider, profile);
-    if STOPPED.read().unwrap_or_else(|poisoned| poisoned.into_inner()).contains_key(&key) {
-        HELD.write().unwrap_or_else(|poisoned| poisoned.into_inner()).entry(key).or_default().insert(session_id.to_string());
-    }
+    GLOBAL.hold(provider, profile, session_id);
 }
 
 /// Lift the stop on an account. Answers the chats it held.
 pub fn release(provider: &str, profile: &str) -> HashSet<String> {
-    release_key(&account_key(provider, Some(profile)))
+    GLOBAL.release(provider, profile)
 }
 
 fn release_key(key: &str) -> HashSet<String> {
-    let lifted = STOPPED.write().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(key);
-    let held = HELD.write().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(key).unwrap_or_default();
-    if lifted.is_some() {
-        told();
-        tracing::info!(account = key, "usage is under its stop level again; chats on the account may run");
-    }
-    held
+    GLOBAL.release_key(key)
 }
 
 /// Send on the chats a lifted stop held: the first line waiting in a chat's
@@ -282,10 +439,7 @@ pub async fn send_on(registry: &WorkbenchRegistry, held: HashSet<String>) {
 /// it. Answers the chats it closed.
 pub async fn stop_account(registry: &WorkbenchRegistry, provider: &str, profile: &str, level: u8) -> Vec<String> {
     let key = account_key(provider, Some(profile));
-    let before = STOPPED.write().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(key.clone(), level);
-    if before != Some(level) {
-        told();
-    }
+    let before = GLOBAL.mark_stopped(key.clone(), level);
     if before.is_none() {
         tracing::warn!(account = key, level, "usage reached its stop level; stopping every chat on the account");
     }
@@ -356,7 +510,7 @@ pub fn stop_levels(settings: &crate::db::Database) -> Result<Levels, String> {
 pub fn save_stop_levels(settings: &crate::db::Database, levels: &Levels) -> Result<(), String> {
     let stored = (!levels.is_empty()).then(|| serde_json::to_string(levels).unwrap_or_default());
     settings.set_setting(STOP_AT, stored.as_deref()).map_err(|why| why.to_string())?;
-    SAVED.send_replace(());
+    GLOBAL.notify_saved();
     Ok(())
 }
 
@@ -367,7 +521,7 @@ pub type Reader =
 /// Watch the accounts with a stop level for as long as the registry lives.
 pub fn watch(settings: Arc<crate::db::Database>, registry: Arc<WorkbenchRegistry>, read: Reader) {
     let registry = Arc::downgrade(&registry);
-    let mut saved = SAVED.subscribe();
+    let mut saved = GLOBAL.subscribe_saved();
     tokio::spawn(async move {
         let mut every = tokio::time::interval(EVERY);
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -387,7 +541,7 @@ pub fn watch(settings: Arc<crate::db::Database>, registry: Arc<WorkbenchRegistry
                     continue;
                 }
             };
-            *WATCHED.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = levels.clone();
+            GLOBAL.set_watched(levels.clone());
             let mut readings = HashMap::new();
             for key in levels.keys() {
                 let Some((provider, profile)) = key.split_once('/') else { continue };
@@ -418,4 +572,33 @@ pub fn watch(settings: Arc<crate::db::Database>, registry: Arc<WorkbenchRegistry
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn usage_stop_instances_are_isolated_and_wake_immediately() {
+        let a = Arc::new(UsageStop::new());
+        let b = UsageStop::new();
+
+        let waiter_a = a.clone();
+        let waiting = tokio::spawn(async move { waiter_a.until_stopped("claude/work".into()).await });
+        tokio::task::yield_now().await;
+
+        assert_eq!(b.stopped_level("claude", Some("work")), None);
+        a.mark_stopped("claude/work".into(), 85);
+        assert_eq!(b.stopped_level("claude", Some("work")), None);
+
+        let message = tokio::time::timeout(Duration::from_millis(250), waiting)
+            .await
+            .expect("until_stopped should wake immediately without 1s polling")
+            .unwrap();
+        assert!(message.contains("85%"));
+
+        a.hold("claude", Some("work"), "chat-1");
+        assert_eq!(a.release("claude", "work"), HashSet::from(["chat-1".to_string()]));
+        assert_eq!(a.stopped_level("claude", Some("work")), None);
+    }
 }

@@ -1063,14 +1063,8 @@ async fn delete_chat(registry: &WorkbenchRegistry, id: &str) -> Result<(), Strin
 }
 
 fn open_read_only(path: &Path) -> Result<rusqlite::Connection, String> {
-    let text = |e: rusqlite::Error| e.to_string();
-    let connection = rusqlite::Connection::open_with_flags(
-        path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .map_err(text)?;
-    connection.busy_timeout(Duration::from_secs(10)).map_err(text)?;
-    Ok(connection)
+    crate::sqlite::open_read_only(path, crate::sqlite::DEFAULT_BUSY_TIMEOUT)
+        .map_err(|e| e.to_string())
 }
 
 pub(crate) fn read_chats(path: &Path) -> Result<Vec<Chat>, String> {

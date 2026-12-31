@@ -21,9 +21,8 @@ use tokio_stream::wrappers::ReceiverStream;
 use crate::push::{self, Note, Registration, Wants};
 use crate::routes::projects::AppState;
 use crate::routes::workbench::WorkbenchState;
+use crate::routes::Refusal;
 use crate::workbench::notice;
-
-type Refusal = (StatusCode, String);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

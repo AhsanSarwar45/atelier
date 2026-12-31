@@ -1,5 +1,6 @@
 //! Shared library settings. Uses the same local-origin protection as other
 //! settings; imports are copies and never remove native provider files.
+use crate::routes::Refusal;
 use crate::workbench::{agent_memory, library, skill_folders, workflows};
 use axum::{extract::{Query, State}, http::StatusCode, routing::get, Json, Router};
 use serde::Deserialize;
@@ -22,7 +23,6 @@ fn root(value: Option<&str>) -> Result<Option<PathBuf>, String> {
         })
         .transpose()
 }
-type Refusal = (StatusCode, String);
 fn error(why: String) -> Refusal {
     let status = if why.contains("changed in another editor. Reload before") {
         StatusCode::CONFLICT
