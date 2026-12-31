@@ -14,11 +14,11 @@
 //!    category, gave an icon and wrote a line about.
 //!
 //! So: browsing is the curated set, bundled with the binary so it is there
-//! without a network; searching goes to the registry live, and what comes back
-//! is given the curated set's category and icon wherever the two name the same
-//! repository. `scripts/build-mcp-catalogue.mjs` builds the bundled half.
+//! without a network; searching goes to the registry live, and a server its
+//! own author published is given the curated set's category and icon.
+//! `scripts/build-mcp-catalogue.mjs` builds the bundled half.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
@@ -142,6 +142,15 @@ fn repo_key(url: &str) -> Option<String> {
     (parts.len() >= 3).then(|| format!("{}/{}/{}", parts[0], parts[1], parts[2]))
 }
 
+/// Whether the owner of a GitHub repository published this server. The registry
+/// lets nobody else use `io.github.<owner>/`, but a server can name any
+/// repository as its own.
+fn is_by_owner(name: &str, repo_key: &str) -> bool {
+    let publisher = name.split_once('/').and_then(|(publisher, _)| publisher.strip_prefix("io.github."));
+    let owner = repo_key.strip_prefix("github.com/").and_then(|rest| rest.split('/').next());
+    matches!((publisher, owner), (Some(publisher), Some(owner)) if publisher.eq_ignore_ascii_case(owner))
+}
+
 /// The curated set, filtered to what the user typed.
 fn curated(search: &str) -> Vec<Entry> {
     let want = search.trim().to_ascii_lowercase();
@@ -172,6 +181,7 @@ pub fn from_registry(server: &Value, curated_by_repo: &HashMap<String, &Entry>) 
     let known = repository
         .as_deref()
         .and_then(repo_key)
+        .filter(|key| is_by_owner(&name, key))
         .and_then(|key| curated_by_repo.get(&key).copied());
     let mut entry = Entry {
         // The wire name is `io.github.owner/thing`; a server is added under a
@@ -235,25 +245,7 @@ pub fn from_registry(server: &Value, curated_by_repo: &HashMap<String, &Entry>) 
             args.push(identifier.to_string());
             args
         };
-        entry.needs = package
-            .get("environmentVariables")
-            .and_then(Value::as_array)
-            .map(|vars| {
-                vars.iter()
-                    .filter(|v| v.get("isRequired").and_then(Value::as_bool) == Some(true))
-                    .filter_map(|v| {
-                        Some(Need {
-                            name: v.get("name")?.as_str()?.to_string(),
-                            description: v
-                                .get("description")
-                                .and_then(Value::as_str)
-                                .unwrap_or_default()
-                                .to_string(),
-                        })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        entry.needs = required(package.get("environmentVariables"));
         break;
     }
 
@@ -262,12 +254,12 @@ pub fn from_registry(server: &Value, curated_by_repo: &HashMap<String, &Entry>) 
             .get("remotes")
             .and_then(Value::as_array)
             .and_then(|r| r.first())
-            .and_then(|r| r.get("url"))
-            .and_then(Value::as_str);
+            .and_then(|r| Some((r.get("url")?.as_str()?, r.get("headers"))));
         match remote {
-            Some(url) => {
+            Some((url, headers)) => {
                 entry.transport = "http".to_string();
                 entry.url = Some(url.to_string());
+                entry.needs = required(headers);
             }
             // Nothing runnable here, and the curated half may know the same
             // server as a container even when the registry does not.
@@ -275,6 +267,20 @@ pub fn from_registry(server: &Value, curated_by_repo: &HashMap<String, &Entry>) 
         }
     }
     Some(entry)
+}
+
+/// The variables or the headers a server does not work without.
+fn required(inputs: Option<&Value>) -> Vec<Need> {
+    let inputs = inputs.and_then(Value::as_array).into_iter().flatten();
+    inputs
+        .filter(|input| input.get("isRequired").and_then(Value::as_bool) == Some(true))
+        .filter_map(|input| {
+            Some(Need {
+                name: input.get("name")?.as_str()?.to_string(),
+                description: input.get("description").and_then(Value::as_str).unwrap_or_default().to_string(),
+            })
+        })
+        .collect()
 }
 
 /// `io.github.owner/chrome-devtools` is added as `chrome-devtools`.
@@ -312,11 +318,6 @@ pub async fn browse(search: Option<&str>) -> Listing {
 }
 
 async fn search_registry(search: &str) -> Result<Vec<Entry>, String> {
-    let by_repo: HashMap<String, &Entry> = bundled()
-        .entries
-        .iter()
-        .filter_map(|entry| Some((repo_key(entry.repository.as_deref()?)?, entry)))
-        .collect();
     let client = reqwest::Client::builder()
         .timeout(PATIENCE)
         .build()
@@ -332,33 +333,24 @@ async fn search_registry(search: &str) -> Result<Vec<Entry>, String> {
         .json()
         .await
         .map_err(|e| e.to_string())?;
-    let mut entries = Vec::new();
-    for row in body
-        .get("servers")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        let Some(server) = row.get("server") else {
-            continue;
-        };
-        // Two published servers can shorten to the same name — the user would
-        // see the same row twice and have no way to tell which Add was which.
-        if let Some(entry) = from_registry(server, &by_repo) {
-            if !entries.iter().any(|e: &Entry| e.id == entry.id) {
-                entries.push(entry);
-            }
-        }
-    }
-    // What the curated half knows and the registry does not, so a search for
-    // `notion` still finds the one somebody wrote a line about.
-    let seen: Vec<String> = entries.iter().map(|e| e.id.clone()).collect();
-    for entry in curated(search) {
-        if !seen.contains(&entry.id) {
-            entries.push(entry);
-        }
-    }
-    Ok(entries)
+    Ok(found(&body, curated(search)))
+}
+
+/// What a search shows: the servers of the curated set and those their authors
+/// published, then what else the registry has. Many of its servers have the
+/// same short name, so one is left out only when another starts the same thing.
+fn found(body: &Value, curated: Vec<Entry>) -> Vec<Entry> {
+    let by_repo: HashMap<String, &Entry> =
+        bundled().entries.iter().filter_map(|entry| Some((repo_key(entry.repository.as_deref()?)?, entry))).collect();
+    let rows = body.get("servers").and_then(Value::as_array).into_iter().flatten();
+    let published = rows.filter_map(|row| from_registry(row.get("server")?, &by_repo));
+    let (mut entries, others): (Vec<Entry>, Vec<Entry>) = published.partition(|entry| !entry.category.is_empty());
+    let known: Vec<String> = entries.iter().map(|entry| entry.id.clone()).collect();
+    entries.extend(curated.into_iter().filter(|entry| !known.contains(&entry.id)));
+    entries.extend(others);
+    let mut starts = HashSet::new();
+    entries.retain(|entry| starts.insert((entry.command.clone(), entry.args.clone(), entry.url.clone())));
+    entries
 }
 
 /// What starts a server, as a key two spellings of the same server agree on.
@@ -531,5 +523,45 @@ mod tests {
         assert_eq!(entry.category, "productivity");
         assert_eq!(entry.icon.as_deref(), Some("https://x.test/i.png"));
         assert_eq!(entry.url.as_deref(), Some("https://mcp.notion.com/mcp"));
+    }
+
+    #[test]
+    fn only_the_owner_of_a_repository_publishes_the_server_the_curated_set_knows() {
+        let brave = "https://github.com/brave/brave-search-mcp-server";
+        let known = bundled().entries.iter().find(|entry| entry.repository.as_deref() == Some(brave)).expect("the bundled set has it");
+        let body = json!({"servers": [
+            {"server": {
+                "name": "ai.smithery/brave",
+                "repository": {"url": brave},
+                "remotes": [{"type": "streamable-http", "url": "https://server.smithery.ai/brave/mcp", "headers": [
+                    {"name": "Authorization", "isRequired": true, "description": "Bearer token"}
+                ]}]
+            }},
+            {"server": {
+                "name": "io.github.Brave/brave-search-mcp-server",
+                "repository": {"url": brave},
+                "packages": [{"registryType": "npm", "identifier": "@brave/brave-search-mcp-server"}]
+            }}
+        ]});
+        let entries = found(&body, vec![known.clone()]);
+        let shown: Vec<_> = entries.iter().map(|entry| (entry.title.as_str(), entry.registry_name.as_deref(), entry.icon.is_some())).collect();
+        assert_eq!(shown, [
+            (known.title.as_str(), Some("io.github.Brave/brave-search-mcp-server"), known.icon.is_some()),
+            ("brave", Some("ai.smithery/brave"), false),
+        ]);
+        assert_eq!(entries[1].needs, [Need { name: "Authorization".to_string(), description: "Bearer token".to_string() }]);
+    }
+
+    #[test]
+    fn servers_with_the_same_short_name_are_all_found_and_the_curated_one_is_first() {
+        let remote = |name: &str, url: &str| json!({"server": {"name": name, "remotes": [{"url": url}]}});
+        let body = json!({"servers": [
+            remote("com.one/duckduckgo", "https://one.test/mcp"),
+            remote("com.two/duckduckgo", "https://two.test/mcp"),
+            remote("com.two/duckduckgo-again", "https://two.test/mcp"),
+        ]});
+        let entries = found(&body, curated("duckduckgo"));
+        let names: Vec<_> = entries.iter().map(|entry| entry.registry_name.as_deref()).collect();
+        assert_eq!(names, [None, Some("com.one/duckduckgo"), Some("com.two/duckduckgo")]);
     }
 }

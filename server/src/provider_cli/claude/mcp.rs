@@ -1149,7 +1149,7 @@ mod tests {
         assert_eq!(by_id("shared").approval, Some("pending"));
         assert!(
             !by_id("shared").enabled,
-            "a pending server is not loaded in a chat"
+            "a pending server is not approved"
         );
         assert_eq!(by_id("rejected").approval, Some("rejected"));
         assert!(!by_id("rejected").enabled);

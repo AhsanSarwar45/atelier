@@ -38,10 +38,10 @@ function pairs(values: Record<string, string> | undefined, needs: Pair[] = []): 
   return [...needs.map((need) => ({ ...need, value: values?.[need.name] ?? '' })), ...given.filter(({ name }) => !needs.some((need) => need.name === name))];
 }
 
-/** `needs`: the variables it cannot start without. */
+/** `needs`: the variables or the headers it does not work without. The sign-in page of a server gives the Authorization header too. */
 export function draftOf(server: CustomServer, needs: { name: string; description?: string }[] = []): CustomDraft {
-  const wanted = needs.map(({ name, description }) => ({ name, value: '', required: true, hint: description }));
   const remote = server.url !== undefined;
+  const wanted = needs.map(({ name, description }) => ({ name, value: '', required: !remote || name.toLowerCase() !== 'authorization', hint: description }));
   return {
     name: server.name,
     how: remote ? 'address' : 'command',
@@ -64,7 +64,7 @@ export function serverOf(draft: CustomDraft): CustomServer | null {
   if (!name || rows.some((row) => row.required && !row.value.trim())) return null;
   if (draft.how === 'address') {
     const url = draft.url.trim();
-    return /^https?:\/\/[^\s/]/i.test(url) ? { name, url, headers: values(rows) } : null;
+    return /^https?:\/\/[^\s/]/i.test(url) ? { name, url, headers: values(rows.filter(({ value }) => value.trim())) } : null;
   }
   // The whole line can be typed into the first field.
   const [command, ...first] = splitCommand(draft.command);

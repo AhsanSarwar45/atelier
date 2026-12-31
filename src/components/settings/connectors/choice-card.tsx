@@ -15,7 +15,24 @@ export function Tile({ icon: Icon }: { icon: LucideIcon }) {
 }
 
 /** One thing that can be chosen. */
-export function Card({ icon, name, description, mark, onClick, testId }: { icon: ReactNode; name: string; description?: string; mark?: 'connected' | 'builtIn'; onClick: () => void; testId: string }) {
+export function Card({
+  icon,
+  name,
+  by,
+  description,
+  mark,
+  onClick,
+  testId,
+}: {
+  icon: ReactNode;
+  name: string;
+  /** Who publishes it. */
+  by?: string;
+  description?: string;
+  mark?: 'connected' | 'builtIn';
+  onClick: () => void;
+  testId: string;
+}) {
   return (
     <button
       type="button"
@@ -25,7 +42,10 @@ export function Card({ icon, name, description, mark, onClick, testId }: { icon:
     >
       {icon}
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium text-t-primary">{name}</span>
+        <span className="flex items-baseline gap-2">
+          <span className="truncate text-sm font-medium text-t-primary">{name}</span>
+          {by && <span className="min-w-12 shrink-[2] truncate text-xs text-t-muted">{by}</span>}
+        </span>
         {description && <span className="block truncate text-xs text-t-muted">{description}</span>}
       </span>
       {mark === 'connected' && (

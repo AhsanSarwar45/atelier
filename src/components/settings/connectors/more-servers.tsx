@@ -29,6 +29,11 @@ function serverOfEntry({ title, url, command, args, env }: McpCatalogueEntry): C
   return { name: title, url, command, args, env };
 }
 
+/** The registry gives a name to the GitHub account or the domain it starts with, and to nobody else. */
+function publisherOf(registryName?: string): string | undefined {
+  return registryName?.split('/')[0].replace(/^io\.github\./, '');
+}
+
 export function MoreServers({ wanted, services, onChoose }: { wanted: string; services: ConnectorService[]; onChoose: (server: CustomDraft) => void }) {
   const search = wanted.length >= SEARCHED_FROM ? wanted : '';
   const [answer, setAnswer] = useState<Answer | null>(null);
@@ -98,6 +103,7 @@ export function MoreServers({ wanted, services, onChoose }: { wanted: string; se
                 <Card
                   icon={<ConnectorIcon icon={entry.icon ?? null} />}
                   name={entry.title}
+                  by={publisherOf(entry.registryName)}
                   description={entry.description}
                   onClick={() => onChoose(draftOf(serverOfEntry(entry), entry.needs))}
                   testId={`connector-more-${entry.id}`}
