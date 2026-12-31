@@ -49,6 +49,7 @@ import { cn } from '@/lib/utils';
 import { useOpenSearch } from '@/search/opener';
 import { ChatRightRail, useRightRail } from '@/workbench/chat-right-rail';
 import { DEVICE_PREFERENCES } from '@/workbench/device-preferences';
+import { FileActions, FileHeader } from '@/workbench/file-header';
 import { FilePreview, PREVIEWS_NEEDING_TEXT, previewKind, viewerDraws } from '@/workbench/file-preview';
 import FileTree from '@/workbench/file-tree';
 import { FileViewer, type ViewedFile } from '@/workbench/file-viewer';
@@ -607,11 +608,17 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
             onShowChanges={showChangesOf}
           />
         ) : (
-          <FilePreview
-            path={file}
-            kind={kind}
-            text={read.file?.kind === 'text' ? read.file.text : ''}
-          />
+          <>
+            <FileHeader relative={relativeToRoot(root ?? '', file)}>
+              <span className="flex-1" />
+              <FileActions path={file} />
+            </FileHeader>
+            <FilePreview
+              path={file}
+              kind={kind}
+              text={read.file?.kind === 'text' ? read.file.text : ''}
+            />
+          </>
         )}
       </div>
       <ChatRightRail

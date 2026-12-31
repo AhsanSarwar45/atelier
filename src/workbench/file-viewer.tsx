@@ -35,11 +35,13 @@ import { copyAndSay } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 import motion from '@/workbench/chat-motion.module.css';
 import { CodeEditor, type CopiedSelection, type EditorMenuAsk } from '@/workbench/code-editor';
-import { DownloadFileItem } from '@/workbench/download-file';
+import { DownloadFileButton, DownloadFileItem } from '@/workbench/download-file';
+import { FileActions, FileHeader } from '@/workbench/file-header';
 import { MarkdownPane, SourceSwitch } from '@/workbench/file-preview';
 import { PointerAnchor } from '@/workbench/menu-anchor';
 import { openLocalPath } from '@/workbench/open-local-path';
 import { referenceUnder, relativeToRoot } from '@/workbench/references';
+import { useServerComputer } from '@/workbench/server-computer';
 import { useFileEdits } from '@/workbench/use-file-edits';
 
 /**
@@ -91,23 +93,6 @@ export function tooLargeToParse(size: number, text: string): boolean {
   return false;
 }
 
-function Breadcrumb({ relative }: { relative: string }) {
-  const parts = relative.split('/').filter(Boolean);
-  const name = parts.length > 0 ? parts[parts.length - 1] : relative;
-  const folders = parts.slice(0, -1);
-  return (
-    <span data-testid="file-viewer-breadcrumb" className="flex min-w-0 items-baseline gap-1 truncate font-mono text-xs">
-      {folders.map((folder, at) => (
-        <span key={`${folder}-${at}`} className="shrink-0 text-t-faint">
-          {folder}
-          <span className="px-1 text-t-faint/60">/</span>
-        </span>
-      ))}
-      <span className="truncate font-medium text-t-primary">{name}</span>
-    </span>
-  );
-}
-
 /**
  * The one mark that says a file has work in it that is not on disk. The same
  * shape the open-files strip draws on its tabs, so the two read as one thing.
@@ -127,7 +112,7 @@ function UnsavedDot() {
 
 function PaneMessage({ testId, children }: { testId: string; children: ReactNode }) {
   return (
-    <div data-testid={testId} className="flex min-h-0 flex-1 items-center justify-center p-6 text-sm text-t-muted">
+    <div data-testid={testId} className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-sm text-t-muted">
       {children}
     </div>
   );
@@ -266,11 +251,7 @@ export function FileViewer({
 
   return (
     <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', className)}>
-      <div
-        data-testid="file-viewer-header"
-        className="flex shrink-0 items-center gap-2 border-b border-b-default bg-surface-raised/50 px-3 py-1.5"
-      >
-        <Breadcrumb relative={relative} />
+      <FileHeader relative={relative}>
         {edits.dirty ? <UnsavedDot /> : saved && saved === path
           ? <Check aria-label="Saved" className={cn('size-4 text-success', motion.saved)} /> : null}
         {size != null && (
@@ -320,21 +301,8 @@ export function FileViewer({
             onClick={copyText}
           />
         )}
-        <ToolButton
-          size="2xs"
-          icon={<ExternalLink />}
-          label="Open in editor"
-          data-testid="file-viewer-open-editor"
-          onClick={() => openLocalPath(path, 'vscode', line)}
-        />
-        <ToolButton
-          size="2xs"
-          icon={<FolderOpen />}
-          label="Reveal in file manager"
-          data-testid="file-viewer-reveal"
-          onClick={() => openLocalPath(path, 'finder')}
-        />
-      </div>
+        <FileActions path={path} line={line} />
+      </FileHeader>
 
       {error ? (
         <PaneMessage testId="file-viewer-error">{error}</PaneMessage>
@@ -343,7 +311,10 @@ export function FileViewer({
         // the user has to look past, and most reads answer inside one frame.
         <PaneMessage testId="file-viewer-loading">{loading ? 'Loading…' : 'No file open'}</PaneMessage>
       ) : file.kind === 'binary' ? (
-        <PaneMessage testId="file-viewer-binary">Binary file, {humaneSize(file.size)}</PaneMessage>
+        <PaneMessage testId="file-viewer-binary">
+          <span>Binary file, {humaneSize(file.size)}</span>
+          <DownloadFileButton path={path} />
+        </PaneMessage>
       ) : plain ? (
         <div className="flex min-h-0 flex-1 flex-col">
           <Panel shape="strip" inset="xs" className="shrink-0 text-[11px] text-t-muted">
@@ -455,6 +426,7 @@ function ViewerMenu({
   onClose: () => void;
 }) {
   const line = asked.selection?.fromLine ?? asked.line;
+  const serverComputer = useServerComputer();
   return (
     <DropdownMenu open modal={false} onOpenChange={(now) => { if (!now) onClose(); }}>
       <PointerAnchor at={{ left: asked.x, top: asked.y }} />
@@ -499,12 +471,16 @@ function ViewerMenu({
           </DropdownMenuItem>
         )}
         <DownloadFileItem path={path} testId="file-viewer-menu-download" />
-        <DropdownMenuItem data-testid="file-viewer-menu-editor" onSelect={() => openLocalPath(path, 'vscode', line)}>
-          <ExternalLink aria-hidden="true" /> Open in editor
-        </DropdownMenuItem>
-        <DropdownMenuItem data-testid="file-viewer-menu-reveal" onSelect={() => openLocalPath(path, 'finder')}>
-          <FolderOpen aria-hidden="true" /> Reveal in file manager
-        </DropdownMenuItem>
+        {serverComputer && (
+          <>
+            <DropdownMenuItem data-testid="file-viewer-menu-editor" onSelect={() => openLocalPath(path, 'vscode', line)}>
+              <ExternalLink aria-hidden="true" /> Open in editor
+            </DropdownMenuItem>
+            <DropdownMenuItem data-testid="file-viewer-menu-reveal" onSelect={() => openLocalPath(path, 'finder')}>
+              <FolderOpen aria-hidden="true" /> Reveal in file manager
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

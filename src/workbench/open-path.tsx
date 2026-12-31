@@ -51,9 +51,11 @@ import { useSearchParams } from 'next/navigation';
 import { useRouter } from '@/hooks/use-router';
 import { addressWith } from '@/lib/address';
 import * as api from '@/lib/api';
+import { downloadFile } from '@/workbench/download-file';
 import { openLocalPath } from '@/workbench/open-local-path';
 import { type OpenPath, type PathHow, type PathTarget } from '@/workbench/path-chip';
 import { PathQuickView } from '@/workbench/path-quick-view';
+import { useServerComputer, whenServerComputerKnown } from '@/workbench/server-computer';
 
 /** A path with no trailing slashes, so two spellings of one folder compare. */
 function trimmed(root: string): string {
@@ -92,11 +94,14 @@ interface PathOpening {
  * on a screen that has no project behind it at all. It leaves for the desktop
  * exactly as it did before there was a Files tab — the editor when a line was
  * named, because a line is the one thing only an editor can honour, and the
- * file manager otherwise.
+ * file manager otherwise. Another device has neither, so it downloads the file.
  */
 function outsideTheApp(target: PathTarget, how: PathHow): void {
-  if (how === 'reveal' || target.line === null) openLocalPath(target.absolute, 'finder');
-  else openLocalPath(target.absolute, 'vscode', target.line);
+  whenServerComputerKnown((serverComputer) => {
+    if (!serverComputer) void downloadFile(target.absolute);
+    else if (how === 'reveal' || target.line === null) openLocalPath(target.absolute, 'finder');
+    else openLocalPath(target.absolute, 'vscode', target.line);
+  });
 }
 
 /** With no project screen around it, that is the only thing a path can do. */
@@ -113,6 +118,7 @@ const Opening = createContext<PathOpening>(OUTSIDE);
  */
 export function PathsOpenProvider({ projectPath, children }: { projectPath: string | null; children: ReactNode }) {
   const router = useRouter();
+  const serverComputer = useServerComputer();
   const params = useSearchParams();
   const [worktrees, setWorktrees] = useState<string[]>([]);
   /** A file outside the project, being looked at in the quick view. */
@@ -148,7 +154,7 @@ export function PathsOpenProvider({ projectPath, children }: { projectPath: stri
       // file there is a push onto the history: Back gives the user the
       // conversation they left, and what they are looking at is an address they
       // can paste to somebody else.
-      if (how === 'files') {
+      if (how === 'files' || (how === 'editor' && !serverComputer)) {
         if (insideCheckout(target.absolute, checkouts)) {
           router.push(addressWith(params, { tab: 'files', file: target.absolute, line: target.line }));
         } else {
@@ -164,7 +170,7 @@ export function PathsOpenProvider({ projectPath, children }: { projectPath: stri
       }
       outsideTheApp(target, how);
     },
-    [router, params, checkouts],
+    [router, params, checkouts, serverComputer],
   );
 
   // The quick view's own "Open in Files" is the user asking for the tab on

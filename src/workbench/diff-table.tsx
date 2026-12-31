@@ -43,6 +43,7 @@ import type { DiffRow } from '@/workbench/line-diff';
 import { PointerAnchor } from '@/workbench/menu-anchor';
 import { useOpenPath } from '@/workbench/open-path';
 import { formatDiffReference, formatReference } from '@/workbench/references';
+import { useServerComputer } from '@/workbench/server-computer';
 import { Line } from '@/workbench/split-paths';
 
 /** What a selection out of a diff can put on the clipboard. */
@@ -636,6 +637,7 @@ function DiffMenu({
   onOpenInEditor: (line: number | null) => void;
   onCollapse?: () => void;
 }) {
+  const serverComputer = useServerComputer();
   const diff = formatDiffReference({
     commit: shortCommit(commit),
     path,
@@ -695,9 +697,11 @@ function DiffMenu({
               <Files aria-hidden="true" /> Open in Files
             </DropdownMenuItem>
             <DownloadFileItem path={under(root, path)} testId="diff-menu-download" />
-            <DropdownMenuItem data-testid="diff-menu-editor" onSelect={() => onOpenInEditor(newLine)}>
-              <ExternalLink aria-hidden="true" /> Open in editor
-            </DropdownMenuItem>
+            {serverComputer && (
+              <DropdownMenuItem data-testid="diff-menu-editor" onSelect={() => onOpenInEditor(newLine)}>
+                <ExternalLink aria-hidden="true" /> Open in editor
+              </DropdownMenuItem>
+            )}
           </>
         )}
         {onCollapse && (

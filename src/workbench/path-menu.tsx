@@ -72,6 +72,7 @@ import { PointerAnchor } from '@/workbench/menu-anchor';
 import { checkoutOf, useCheckouts, useOpenPath } from '@/workbench/open-path';
 import { chipUnder, openPathClicked, targetOf, type PathTarget } from '@/workbench/path-chip';
 import { relativeToRoot, referenceUnder } from '@/workbench/references';
+import { useServerComputer } from '@/workbench/server-computer';
 import { useTerminalShells } from '@/workbench/terminal-shells';
 
 /**
@@ -101,7 +102,8 @@ export interface MenuPath {
  * the mark a test finds it by.
  *
  * This is the list the epic is about: a menu that draws anything else, or
- * misses any of these, has drifted (bw-wk5u.3).
+ * misses any of these, has drifted (bw-wk5u.3). The editor and the file manager
+ * are offered only on the server's computer (`server-computer.ts`).
  */
 export const PATH_MENU_ITEMS = [
   'path-menu-files',
@@ -150,6 +152,7 @@ export interface PathMenuItems {
 export function usePathMenuItems(onMoved?: PathMoved, onMade?: (path: string) => void): PathMenuItems {
   const open = useOpenPath();
   const { openAt } = useTerminalShells();
+  const serverComputer = useServerComputer();
   const actions: FileActions = useFileActions(onMoved, onMade);
 
   const items = useCallback(
@@ -170,20 +173,24 @@ export function usePathMenuItems(onMoved?: PathMoved, onMade?: (path: string) =>
             <Files aria-hidden="true" /> Open in Files
           </DropdownMenuItem>
           <DownloadFileItem path={path.absolute} disabled={path.kind === 'dir'} testId="path-menu-download" />
-          <DropdownMenuItem
-            data-testid="path-menu-editor"
-            className="text-xs"
-            onSelect={() => open(target, 'editor')}
-          >
-            <ExternalLink aria-hidden="true" /> Open in editor
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            data-testid="path-menu-reveal"
-            className="text-xs"
-            onSelect={() => open(target, 'reveal')}
-          >
-            <FolderOpen aria-hidden="true" /> Reveal in file manager
-          </DropdownMenuItem>
+          {serverComputer && (
+            <>
+              <DropdownMenuItem
+                data-testid="path-menu-editor"
+                className="text-xs"
+                onSelect={() => open(target, 'editor')}
+              >
+                <ExternalLink aria-hidden="true" /> Open in editor
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                data-testid="path-menu-reveal"
+                className="text-xs"
+                onSelect={() => open(target, 'reveal')}
+              >
+                <FolderOpen aria-hidden="true" /> Reveal in file manager
+              </DropdownMenuItem>
+            </>
+          )}
           {/* The app's own shells, not the desktop's terminal: a coding
               environment that had to send somebody out for a command line would
               be the same admission the editor item used to be. `openAt` shows
@@ -227,7 +234,7 @@ export function usePathMenuItems(onMoved?: PathMoved, onMade?: (path: string) =>
         </>
       );
     },
-    [open, openAt, actions],
+    [open, openAt, actions, serverComputer],
   );
 
   return { items, dialogs: actions.dialogs };

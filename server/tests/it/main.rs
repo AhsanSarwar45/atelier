@@ -79,6 +79,7 @@ mod task_types;
 mod test_server;
 mod tasks_switch;
 mod unknown_providers;
+mod device;
 mod done_needs_merge;
 mod task_types_card;
 mod task_types_defaults;
