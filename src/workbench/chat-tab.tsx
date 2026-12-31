@@ -2181,10 +2181,10 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
    * history meant being dragged back down over and over (bw-n6yh).
    */
   const { mounted: paneMounted, atBottom: atTheEnd, toTheEnd, stand, onAdjusted, onHeaderResize, paneRef, contentRef } = useStickToBottom(pane);
-  const previousTop = useRef(0);
+  const syncPane = useRef<() => void>(null);
   const resizeChecklist = useCallback((delta: number) => {
     onHeaderResize(delta);
-    if (pane.current) previousTop.current = pane.current.scrollTop;
+    syncPane.current?.();
   }, [onHeaderResize]);
   const edge = useWindowEdge();
 
@@ -4076,7 +4076,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             toTheEnd={toTheEnd}
             stand={stand}
             onAdjusted={onAdjusted}
-            previousTop={previousTop}
+            syncPane={syncPane}
           />
           </ImageMenuArea>
           </AddImageContext.Provider>

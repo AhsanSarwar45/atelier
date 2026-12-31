@@ -182,3 +182,30 @@ for (const width of [1376, 390]) {
     });
   });
 }
+
+test.describe('scrolling while the checklist opens', () => {
+  test.use({ viewport: { width: 1376, height: 900 } });
+
+  test('a wheel gesture during Create task moves the message by exactly the wheel distance', async ({ page, request, project }) => {
+    await page.goto(project);
+    await choose(page, 'Review Index');
+    const pane = page.getByTestId('transcript');
+    await expect(pane).toContainText('Review index 103');
+    await propose(request, (await page.getByTestId('chat-tab').getAttribute('data-session-id'))!);
+    const action = page.getByTestId('waiting-bar').getByRole('button', { name: 'Create task' });
+    await expect(action).toBeVisible();
+    await pane.hover();
+    await page.mouse.wheel(0, -582);
+    await expect(page.getByTestId('back-to-now')).toBeInViewport();
+    await page.waitForTimeout(450);
+    const frames = await observe(page, async () => {
+      await action.press('Enter');
+      await page.waitForFunction(() => document.querySelector('[data-testid="waiting-bar"]')?.closest('[inert]'));
+      await page.mouse.wheel(0, -126);
+    });
+    const y = frames[0].y!;
+    expect(frames.find(frame => frame.y !== y)!.bottom).toBeLessThan(frames.at(-1)!.bottom);
+    expect([...new Set(frames.map(frame => frame.y))]).toEqual([y, y + 126]);
+    await expect(page.getByTestId('todo-panel')).toBeVisible();
+  });
+});

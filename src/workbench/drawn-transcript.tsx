@@ -8,7 +8,7 @@
  */
 'use client';
 
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
+import { memo, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
 
 import { defaultRangeExtractor, useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 
@@ -60,8 +60,8 @@ interface DrawnTranscriptProps {
   toTheEnd: StickToBottom['toTheEnd'];
   stand: StickToBottom['stand'];
   onAdjusted?: StickToBottom['onAdjusted'];
-  /** Layout corrections update this too, so they cannot trigger history loads. */
-  previousTop?: React.MutableRefObject<number>;
+  /** Update the virtual range after a layout correction outside the transcript. */
+  syncPane?: React.Ref<() => void>;
   /** These rows stay mounted out of view. */
   used: UsedRows;
 }
@@ -169,14 +169,13 @@ export const DrawnTranscript = memo(function DrawnTranscript({
   toTheEnd,
   stand,
   onAdjusted,
-  previousTop,
+  syncPane,
   used,
 }: DrawnTranscriptProps) {
   const loading = useRef(false);
   const historyRequest = useRef(0);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const localTop = useRef(0);
-  const lastTop = previousTop ?? localTop;
+  const lastTop = useRef(0);
   /** A page has been asked for and the rows it adds have not arrived yet. */
   const awaiting = useRef(false);
   /** Stops anchoring the scroll position to a row, when this chat is closed. */
@@ -431,7 +430,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
       box.removeEventListener('wheel', wheeled);
       clearTimeout(announcing.current);
     };
-  }, [sessionId, pane, onOlder, lastTop]);
+  }, [sessionId, pane, onOlder]);
 
   // Where the user leaves the chat is where it opens next time: the row they
   // is reading, or nowhere while they are watching the end. Laid out before the
@@ -468,15 +467,18 @@ export const DrawnTranscript = memo(function DrawnTranscript({
   const opening = useRef(true);
   const height = virtual.getTotalSize();
 
-  // The pane moves during layout, but the browser sends its scroll event
-  // later. Render the opening range now, before the first visible frame.
-  const syncOpeningRange = () => {
+  // Scroll events arrive after layout. Measurements in this frame must
+  // already use the corrected position, even during a wheel gesture.
+  const syncRange = useCallback(() => {
     const box = pane.current;
-    if (!box || box.scrollTop === virtual.scrollOffset) return false;
-    virtual.scrollOffset = lastTop.current = box.scrollTop;
+    if (!box) return false;
+    lastTop.current = box.scrollTop;
+    if (box.scrollTop === virtual.scrollOffset) return false;
+    virtual.scrollOffset = box.scrollTop;
     refreshRange(n => n + 1);
     return true;
-  };
+  }, [pane, virtual]);
+  useImperativeHandle(syncPane, () => syncRange, [syncRange]);
 
   // The first rows can be taller than the spacer that React just committed.
   // Finish the opening layout with the measured spacer before handing
@@ -487,7 +489,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
     opening.current = false;
     if (goal?.at == null) {
       toTheEnd();
-      const moved = syncOpeningRange();
+      const moved = syncRange();
       opening.current = !goal && (moved || height !== virtual.getTotalSize());
     }
   });
@@ -519,7 +521,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
       const place = { key, at: goal.at ?? Math.round((pane.current?.clientHeight ?? 0) / 3) };
       places.set(sessionId, place);
       standOn(place);
-      syncOpeningRange();
+      syncRange();
       if (goal.at === null) {
         setFound(key);
         setTimeout(() => setFound((now) => (now === key ? null : now)), 6000);
