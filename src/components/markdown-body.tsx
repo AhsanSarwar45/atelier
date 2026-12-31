@@ -49,6 +49,8 @@ import { peelLines, type AtelierKind } from "@/workbench/references";
 export interface Mentions {
   /** The text, split into plain words and the things in it that open. */
   split: (text: string) => Piece[];
+  /** A possible Git reference, with the original Markdown as its fallback. */
+  git?: (name: string, original: ReactNode) => ReactNode;
   /**
    * A file named in the words, drawn as the user wrote it (bw-khe.13).
    *
@@ -731,6 +733,8 @@ export function MarkdownBody({
     // stays a span, so nothing about ordinary text changes.
     span: ({ node: _node, ...props }) => {
       const marks = props as Record<string, string | undefined>;
+      const gitName = marks['data-git-mention'];
+      if (gitName && mentions?.git) return mentions.git(gitName, props.children);
       const chip = chipFor(marks, props.children, mentions);
       // What it stands for rides on a box that draws nothing (`copyWritten`).
       return chip === null ? <span {...props} /> : <span data-copy={marks['data-copy']} className="contents">{chip}</span>;
@@ -740,7 +744,7 @@ export function MarkdownBody({
     () => [
       ...(html ? HTML_PLUGINS : []),
       rehypeHighlightOnce,
-      ...(mentions ? [[rehypeMentions, mentions.split] as PluggableList[number]] : []),
+      ...(mentions ? [[rehypeMentions, mentions.split, Boolean(mentions.git)] as PluggableList[number]] : []),
     ],
     [html, mentions],
   );

@@ -56,7 +56,7 @@ export const QUALIFIER_WORDS: Record<Qualifier, string> = {
  * `added`, `face` and `decade` are all hex, and a person searching for the
  * word added does not want the search quietly widened to a commit.
  */
-const LOOKS_LIKE_A_NAME = /^[0-9a-f]{7,40}$/i;
+export const COMMIT_ID = /^[0-9a-f]{7,40}$/i;
 
 function known(name: string): name is Qualifier {
   return (QUALIFIERS as readonly string[]).includes(name);
@@ -174,7 +174,7 @@ export function asLogQuery(query: CommitQuery, limit: number, skip = 0): GitLogQ
     author: query.author,
     since: query.since,
     until: query.until,
-    sha: query.sha ?? (LOOKS_LIKE_A_NAME.test(text) ? text : undefined),
+    sha: query.sha ?? (COMMIT_ID.test(text) ? text : undefined),
     file: query.path,
     ref: query.ref,
   };
