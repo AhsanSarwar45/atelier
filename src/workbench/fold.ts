@@ -741,41 +741,90 @@ const noteOf = (e: Extract<WbpEvent, { type: 'note' }>): TranscriptNote => ({
   ...eventAt(e),
 });
 
-/** Applies one event to the view. Pure, so replay and live tail agree by construction. */
-export function reduce(view: SessionView, e: WbpEvent): SessionView {
-  const items = view.items;
-  const next: SessionView = { ...view, lastSeq: Math.max(view.lastSeq, e.seq) };
+type IndexedKind = 'message' | 'thinking' | 'tool' | 'ask' | 'question' | 'plan';
+type IndexedItem<K extends IndexedKind> = Extract<TranscriptItem, { kind: K }>;
+
+interface FoldTarget {
+  readonly view: SessionView;
+  pushItem(item: TranscriptItem): void;
+  hasItem(kind: IndexedKind, id: string): boolean;
+  getItem<K extends IndexedKind>(kind: K, id: string): IndexedItem<K> | undefined;
+  mutateItem<K extends IndexedKind>(
+    kind: K,
+    id: string,
+    mutate: (item: IndexedItem<K>) => void,
+  ): void;
+  replaceItem<K extends IndexedKind>(
+    kind: K,
+    id: string,
+    replace: (item: IndexedItem<K>) => IndexedItem<K>,
+  ): void;
+  removeItem(kind: IndexedKind, id: string): void;
+  supersedeProposedPlans(): void;
+  closePendingSignIns(): void;
+  getAgent(id: string): SubagentRow | undefined;
+  pushAgent(agent: SubagentRow): void;
+  mutateAgent(id: string, mutate: (agent: SubagentRow) => void): void;
+  setAgentWaiting(sentBy: string | null, waiting: boolean): void;
+  stopDrivingAgents(state: SessionState): void;
+  resetTranscript(): void;
+}
+
+/** A notice as its own row, named by where it happened, like `notice-<seq>`. */
+function providerMessageRow(e: { seq: number; at?: string; signal: ProviderMessageSignal }): TranscriptItem {
+  return { kind: 'provider_message', id: `provider-message-${e.seq}`, signal: e.signal, ...eventAt(e) };
+}
+
+/**
+ * The change the wire worked out, lifted off an event that may not carry one.
+ *
+ * An event stored before the server began compacting diffs has none of these
+ * fields, and a row built from it must come out the shape it always was rather
+ * than one carrying a pile of undefineds (bw-vl3q.2).
+ */
+function changeFields(e: Partial<EditChange>): Partial<EditChange> {
+  return {
+    ...(e.hunks ? { hunks: e.hunks } : {}),
+    ...(e.added === undefined ? {} : { added: e.added }),
+    ...(e.removed === undefined ? {} : { removed: e.removed }),
+    ...(e.beforeLines === undefined ? {} : { beforeLines: e.beforeLines }),
+    ...(e.afterLines === undefined ? {} : { afterLines: e.afterLines }),
+    ...(e.omittedHunks === undefined ? {} : { omittedHunks: e.omittedHunks }),
+    ...(e.omittedLines === undefined ? {} : { omittedLines: e.omittedLines }),
+  };
+}
+
+function applyEvent(target: FoldTarget, e: WbpEvent): void {
+  const { view } = target;
+  if (e.seq > view.lastSeq) view.lastSeq = e.seq;
 
   switch (e.type) {
     case 'session.started':
-      if (switchedAccount(view, e)) {
-        const closed = closeSignInRequests(items);
-        if (closed.length) next.items = [...items, ...closed];
-      }
+      if (switchedAccount(view, e)) target.closePendingSignIns();
       // A menu is one provider's; a chat moved to another waits for that one's.
-      if (view.provider !== null && e.provider !== view.provider) next.menu = NO_MENU;
-      next.provider = e.provider;
-      next.permissionMode = e.permissionMode || null;
-      next.autoApprove = e.autoApprove === true;
-      next.collaborationMode = e.collaborationMode ?? null;
-      next.model = e.model;
-      next.effort = e.effort ?? null;
-      next.profile = e.profile ?? null;
-      return next;
+      if (view.provider !== null && e.provider !== view.provider) view.menu = NO_MENU;
+      view.provider = e.provider;
+      view.permissionMode = e.permissionMode || null;
+      view.autoApprove = e.autoApprove === true;
+      view.collaborationMode = e.collaborationMode ?? null;
+      view.model = e.model;
+      view.effort = e.effort ?? null;
+      view.profile = e.profile ?? null;
+      break;
 
     case 'session.state': {
       const times = nextStateTimestamps(view, e);
-      next.state = e.state;
-      next.stateLabel = e.label ?? '';
-      next.stateDetail = e.detail ?? null;
-      next.stateCall = e.call ?? null;
-      next.stateSince = times.stateSince;
-      next.turnSince = times.turnSince;
-      if (e.state !== 'errored') next.error = null;
+      view.state = e.state;
+      view.stateLabel = e.label ?? '';
+      view.stateDetail = e.detail ?? null;
+      view.stateCall = e.call ?? null;
+      view.stateSince = times.stateSince;
+      view.turnSince = times.turnSince;
+      if (e.state !== 'errored') view.error = null;
       // A turn that is over owes no thinking count to the next one.
-      if (e.state === 'idle' || e.state === 'errored' || e.state === 'stopped') next.thinkingTokens = 0;
-      next.agents = nothingIsDriving(view.agents, e.state);
-      return next;
+      if (e.state === 'idle' || e.state === 'errored' || e.state === 'stopped') view.thinkingTokens = 0;
+      target.stopDrivingAgents(e.state);
+      break;
     }
 
     case 'prompt.queued':
@@ -786,106 +835,93 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
       // A message sent now goes to the front of the queue: the turn is being
       // ended for it, so it is the next message the chat reads.
       if (e.first) {
-        next.queued = [e.message, ...view.queued.filter((queued) => queued.id !== e.message.id)];
-        return next;
+        view.queued = [e.message, ...view.queued.filter((queued) => queued.id !== e.message.id)];
+      } else {
+        view.queued = view.queued.some((queued) => queued.id === e.message.id)
+          ? view.queued.map((queued) => (queued.id === e.message.id ? e.message : queued))
+          : [...view.queued, e.message];
       }
-      next.queued = view.queued.some((queued) => queued.id === e.message.id)
-        ? view.queued.map((queued) => (queued.id === e.message.id ? e.message : queued))
-        : [...view.queued, e.message];
-      return next;
+      break;
 
     case 'prompt.released':
-      next.queued = view.queued.filter((queued) => queued.id !== e.queuedId);
-      return next;
+      view.queued = view.queued.filter((queued) => queued.id !== e.queuedId);
+      break;
 
     case 'message.started':
       // One id is one message. A line sent again after a refused send starts
       // over in its own row rather than drawing a second copy of itself.
-      next.items = [
-        ...items.filter((it) => it.kind !== 'message' || it.id !== e.messageId),
-        {
-          kind: 'message',
-          id: e.messageId,
-          role: e.role,
-          text: '',
-          images: [],
-          comparisons: [],
-          widgets: [],
-          done: false,
-          parentId: e.parentToolCallId ?? null,
-          ...(e.composedHere ? { composedHere: true } : {}),
-          ...(e.from ? { from: e.from } : {}),
-          ...(e.execution ? { execution: e.execution } : {}),
-          ...eventAt(e),
-        },
-      ];
-      return next;
+      target.removeItem('message', e.messageId);
+      target.pushItem({
+        kind: 'message',
+        id: e.messageId,
+        role: e.role,
+        text: '',
+        images: [],
+        comparisons: [],
+        widgets: [],
+        done: false,
+        parentId: e.parentToolCallId ?? null,
+        ...(e.composedHere ? { composedHere: true } : {}),
+        ...(e.from ? { from: e.from } : {}),
+        ...(e.execution ? { execution: e.execution } : {}),
+        ...eventAt(e),
+      });
+      break;
 
     case 'image':
-      next.items = items.map((it) =>
-        e.toolCallId
-          ? it.kind === 'tool' && it.id === e.toolCallId
-            ? { ...it, images: [...(it.images ?? []), e.image] }
-            : it
-          : it.kind === 'message' && it.id === e.messageId
-            ? { ...it, images: [...it.images, e.image] }
-            : it,
-      );
-      return next;
+      if (e.toolCallId) {
+        target.mutateItem('tool', e.toolCallId, (it) => { it.images = [...(it.images ?? []), e.image]; });
+      } else if (e.messageId !== null) {
+        target.mutateItem('message', e.messageId, (it) => { it.images = [...it.images, e.image]; });
+      }
+      break;
 
     case 'image.compare':
-      next.items = items.map((it) =>
-        it.kind === 'message' && it.id === e.messageId
-          ? { ...it, comparisons: [...(it.comparisons ?? []), e.comparison] }
-          : it,
-      );
-      return next;
+      target.mutateItem('message', e.messageId, (it) => {
+        it.comparisons = [...(it.comparisons ?? []), e.comparison];
+      });
+      break;
 
     case 'widget':
-      next.items = items.map((it) =>
-        it.kind === 'message' && it.id === e.messageId
-          ? { ...it, widgets: [...(it.widgets ?? []), e.widget] }
-          : it,
-      );
-      return next;
+      target.mutateItem('message', e.messageId, (it) => {
+        it.widgets = [...(it.widgets ?? []), e.widget];
+      });
+      break;
 
     case 'text.delta':
-      next.items = items.map((it) =>
-        it.kind === 'message' && it.id === e.messageId ? { ...it, text: it.text + e.text } : it,
-      );
-      return next;
+      target.mutateItem('message', e.messageId, (it) => { it.text += e.text; });
+      break;
 
-    case 'thinking.delta': {
+    case 'thinking.delta':
       // One block per thinking id, grown by its deltas — the same fold as text,
       // so replay and the live tail cannot disagree (§4).
-      const known = items.some((it) => it.kind === 'thinking' && it.id === e.messageId);
-      next.items = known
-        ? items.map((it) =>
-            it.kind === 'thinking' && it.id === e.messageId ? { ...it, text: it.text + e.text } : it,
-          )
-        : [
-            ...items,
-            {
-              kind: 'thinking', id: e.messageId, text: e.text, done: false,
-              parentId: e.parentToolCallId ?? null,
-              ...(e.execution ? { execution: e.execution } : {}),
-              ...eventAt(e),
-            },
-          ];
-      return next;
-    }
+      if (target.hasItem('thinking', e.messageId)) {
+        target.mutateItem('thinking', e.messageId, (it) => { it.text += e.text; });
+      } else {
+        target.pushItem({
+          kind: 'thinking',
+          id: e.messageId,
+          text: e.text,
+          done: false,
+          parentId: e.parentToolCallId ?? null,
+          ...(e.execution ? { execution: e.execution } : {}),
+          ...eventAt(e),
+        });
+      }
+      break;
 
     case 'message.completed':
-      next.items = items.map((it) =>
-        (it.kind === 'message' || it.kind === 'thinking') && it.id === e.messageId
-          ? { ...it, done: true, ...(it.kind === 'message' && e.machine ? { machine: e.machine } : {}) }
-          : it,
-      );
-      return next;
+      target.mutateItem('message', e.messageId, (it) => {
+        it.done = true;
+        if (e.machine) it.machine = e.machine;
+      });
+      target.mutateItem('thinking', e.messageId, (it) => { it.done = true; });
+      break;
 
     case 'message.retracted':
-      next.items = items.filter((it) => !((it.kind === 'message' || it.kind === 'thinking') && it.id === e.messageId));
-      return next;
+      target.removeItem('message', e.messageId);
+      target.removeItem('thinking', e.messageId);
+      break;
 
     case 'tool.started': {
       const row: TranscriptTool = {
@@ -920,355 +956,333 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
       // call answered with arrives on its own events -- a diff, an image --
       // and rebuilding the row from the announcement alone threw those away
       // the moment the agent said one more thing about the call (bw-t26l.20).
-      const twice = items.some((it) => it.kind === 'tool' && it.id === e.toolCallId);
-      next.items = twice
-        ? items.map((it) =>
-            it.kind === 'tool' && it.id === e.toolCallId
-              ? {
-                  ...row,
-                  diff: it.diff ?? row.diff,
-                  ...(it.images ? { images: it.images } : {}),
-                  ...(it.media ? { media: it.media } : {}),
-                  // A later word about the call is not a new start
-                  // (projection.rs agrees).
-                  startedAt: it.startedAt || row.startedAt,
-                  endedAt: it.endedAt ?? 0,
-                  ...(it.at || row.at ? { at: it.at || row.at } : {}),
-                }
-              : it,
-          )
-        : [...items, row];
-      return next;
+      if (target.hasItem('tool', e.toolCallId)) {
+        target.replaceItem('tool', e.toolCallId, (it) => ({
+          ...row,
+          diff: it.diff ?? row.diff,
+          ...(it.images ? { images: it.images } : {}),
+          ...(it.media ? { media: it.media } : {}),
+          // A later word about the call is not a new start
+          // (projection.rs agrees).
+          startedAt: it.startedAt || row.startedAt,
+          endedAt: it.endedAt ?? 0,
+          ...(it.at || row.at ? { at: it.at || row.at } : {}),
+        }));
+      } else {
+        target.pushItem(row);
+      }
+      break;
     }
 
     case 'tool.completed':
       // The output is KEPT. It always crossed the wire and was thrown away
       // here, which is why a command could never be opened (bw-1u1).
-      next.items = items.map((it) =>
-        it.kind === 'tool' && it.id === e.toolCallId
-          ? {
-              ...it,
-              status: e.ok ? 'ok' : 'failed',
-              output: e.output,
-              endedAt: Date.parse(e.at) || 0,
-              title: e.title ?? it.title,
-              ...(e.ok && e.media?.length ? { media: e.media } : {}),
-              ...(e.presented?.length ? { presented: e.presented } : {}),
-              // The last reading wins, and a ping that carried none leaves the
-              // one already on the row: a terminal that has closed is still
-              // the terminal that ran, and blanking it would take the output
-              // off the screen at the moment the user goes to read it.
-              ...(e.terminal ? { terminal: e.terminal } : {}),
-            }
-          : it,
-      );
-      return next;
+      target.mutateItem('tool', e.toolCallId, (it) => {
+        it.status = e.ok ? 'ok' : 'failed';
+        it.output = e.output;
+        it.endedAt = Date.parse(e.at) || 0;
+        if (e.title) it.title = e.title;
+        if (e.ok && e.media?.length) it.media = e.media;
+        if (e.presented?.length) it.presented = e.presented;
+        // The last reading wins, and a ping that carried none leaves the
+        // one already on the row: a terminal that has closed is still
+        // the terminal that ran, and blanking it would take the output
+        // off the screen at the moment the user goes to read it.
+        if (e.terminal) it.terminal = e.terminal;
+      });
+      break;
 
     case 'note':
-      next.items = [
-        ...items,
-        noteOf(e),
-      ];
-      return next;
+      target.pushItem(noteOf(e));
+      break;
 
     case 'tool.progress':
       // A summary that did not come with this one leaves the last one standing:
       // the line says what the subagent is doing, and it is still doing it.
-      next.items = items.map((it) =>
-        it.kind === 'tool' && it.id === e.toolCallId
-          ? {
-              ...it,
-              seconds: Math.max(it.seconds, e.seconds),
-              summary: e.summary || it.summary,
-              ...(e.terminal ? { terminal: e.terminal } : {}),
-            }
-          : it,
-      );
-      return next;
+      target.mutateItem('tool', e.toolCallId, (it) => {
+        it.seconds = Math.max(it.seconds, e.seconds);
+        if (e.summary) it.summary = e.summary;
+        if (e.terminal) it.terminal = e.terminal;
+      });
+      break;
 
-    case 'agent.started': {
+    case 'agent.started':
       // Named work: an SDK that says the same thing twice — the level list and
       // the edge, which the SDK's own note says may arrive in either order —
       // must not draw two rows for one subagent (bw-7ks.22.3).
-      const known = view.agents.some((a) => a.id === e.agentId);
-      next.agents = known
-        ? view.agents.map((a) =>
-            a.id === e.agentId
-              ? { ...a, toolCallId: a.toolCallId ?? e.toolCallId, what: a.what || e.what, model: a.model ?? e.model, effort: a.effort ?? e.effort ?? null }
-              : a,
-          )
-        : [
-            ...view.agents,
-            {
-              id: e.agentId,
-              toolCallId: e.toolCallId,
-              kind: e.kind,
-              what: e.what,
-              agentType: e.agentType,
-              model: e.model,
-              effort: e.effort ?? null,
-              state: 'running' as AgentState,
-              startedAt: Date.parse(e.at) || 0,
-              seconds: 0,
-              tokens: 0,
-              calls: 0,
-              doing: null,
-              result: null,
-              relayed: [],
-              ...(e.execution ? { execution: e.execution } : {}),
-            },
-          ];
-      return next;
-    }
+      if (target.getAgent(e.agentId)) {
+        target.mutateAgent(e.agentId, (a) => {
+          a.toolCallId = a.toolCallId ?? e.toolCallId;
+          a.what = a.what || e.what;
+          a.model = a.model ?? e.model;
+          a.effort = a.effort ?? e.effort ?? null;
+        });
+      } else {
+        target.pushAgent({
+          id: e.agentId,
+          toolCallId: e.toolCallId,
+          kind: e.kind,
+          what: e.what,
+          agentType: e.agentType,
+          model: e.model,
+          effort: e.effort ?? null,
+          state: 'running',
+          startedAt: Date.parse(e.at) || 0,
+          seconds: 0,
+          tokens: 0,
+          calls: 0,
+          doing: null,
+          result: null,
+          relayed: [],
+          ...(e.execution ? { execution: e.execution } : {}),
+        });
+      }
+      break;
 
     case 'agent.progress':
-      next.agents = view.agents.map((a) =>
-        a.id === e.agentId
-          ? isOver(a.state)
-            ? // A row that is over says what it ended with. Something still
-              // A native provider may report final usage after its terminal
-              // edge. Take only monotonic totals and model identity: a stale
-              // running ping can neither lower the figures nor reopen the row.
-              {
-                ...a,
-                seconds: e.finalUsage ? Math.max(a.seconds, e.seconds) : a.seconds,
-                tokens: e.finalUsage ? Math.max(a.tokens, e.tokens) : a.tokens,
-                calls: e.finalUsage ? Math.max(a.calls, e.calls) : a.calls,
-                model: a.model || e.model || null,
-                effort: a.effort || e.effort || null,
-                ...(e.workflow ? { workflow: e.workflow } : {}),
-              }
-            : {
-                ...a,
-                seconds: Math.max(a.seconds, e.seconds),
-                tokens: Math.max(a.tokens, e.tokens),
-                calls: Math.max(a.calls, e.calls),
-                // Absent means "still whatever it last said", the same bargain
-                // tool.progress makes: a blank line would erase it.
-                doing: e.doing || a.doing,
-                model: e.model || a.model,
-                effort: e.effort || a.effort,
-                state: e.state ?? a.state,
-                ...(e.workflow ? { workflow: e.workflow } : {}),
-              }
-          : a,
-      );
-      return next;
+      target.mutateAgent(e.agentId, (a) => {
+        if (e.workflow) a.workflow = e.workflow;
+        if (isOver(a.state)) {
+          // A row that is over says what it ended with. A native provider may
+          // report final usage after its terminal edge. Take only monotonic
+          // totals and model identity: a stale running ping can neither lower
+          // the figures nor reopen the row.
+          if (e.finalUsage) {
+            a.seconds = Math.max(a.seconds, e.seconds);
+            a.tokens = Math.max(a.tokens, e.tokens);
+            a.calls = Math.max(a.calls, e.calls);
+          }
+          a.model = a.model || e.model || null;
+          a.effort = a.effort || e.effort || null;
+          return;
+        }
+        a.seconds = Math.max(a.seconds, e.seconds);
+        a.tokens = Math.max(a.tokens, e.tokens);
+        a.calls = Math.max(a.calls, e.calls);
+        // Absent means "still whatever it last said", the same bargain
+        // tool.progress makes: a blank line would erase it.
+        if (e.doing) a.doing = e.doing;
+        if (e.model) a.model = e.model;
+        if (e.effort) a.effort = e.effort;
+        if (e.state) a.state = e.state;
+      });
+      break;
 
     case 'agent.relayed':
-      next.agents = view.agents.map((a) => (a.id === e.agentId ? { ...a, relayed: [...a.relayed, e.text] } : a));
-      return next;
+      target.mutateAgent(e.agentId, (a) => { a.relayed = [...a.relayed, e.text]; });
+      break;
 
     case 'agent.identified':
-      next.agents = view.agents.map((a) =>
-        a.id === e.agentId
-          ? { ...a, agentType: e.agentType || a.agentType, model: e.model || a.model, effort: e.effort || a.effort }
-          : a,
-      );
-      return next;
+      target.mutateAgent(e.agentId, (a) => {
+        if (e.agentType) a.agentType = e.agentType;
+        if (e.model) a.model = e.model;
+        if (e.effort) a.effort = e.effort;
+      });
+      break;
 
     case 'agent.resumed': {
       // A finished subagent restarted. Over is over for every other edge; only
       // this one runs the row again.
-      const resumed = view.agents.find((a) => a.id === e.agentId);
-      if (!resumed) return next;
+      const resumed = target.getAgent(e.agentId);
+      if (!resumed) break;
       const actor = resumed.agentType || resumed.execution?.actorName || `subagent ${e.agentId.slice(0, 8)}`;
       if (resumed.toolCallId) {
-        next.items = next.items.map((item) => item.kind === 'tool' && item.id === resumed.toolCallId
-          ? { ...item, title: `${actor} resumed`, status: 'running' }
-          : item);
+        target.mutateItem('tool', resumed.toolCallId, (item) => {
+          item.title = `${actor} resumed`;
+          item.status = 'running';
+        });
       }
-      next.agents = view.agents.map((a) =>
-        a.id === e.agentId ? { ...a, state: 'running' as AgentState, result: null, doing: null } : a,
-      );
-      return next;
+      target.mutateAgent(e.agentId, (a) => {
+        a.state = 'running';
+        a.result = null;
+        a.doing = null;
+      });
+      break;
     }
 
-    case 'agent.finished':
-      {
-      const finished = view.agents.find((a) => a.id === e.agentId);
-      const operationId = finished?.toolCallId;
-      const actor = finished?.agentType || finished?.execution?.actorName || `subagent ${e.agentId.slice(0, 8)}`;
+    case 'agent.finished': {
+      const finished = target.getAgent(e.agentId);
+      if (!finished) break;
+      const operationId = finished.toolCallId;
+      const actor = finished.agentType || finished.execution?.actorName || `subagent ${e.agentId.slice(0, 8)}`;
       if (operationId) {
-        next.items = next.items.map((item) => item.kind === 'tool' && item.id === operationId
-          ? {
-              ...item,
-              title: e.state === 'done' ? `${actor} finished`
-                : e.state === 'failed' ? `${actor} failed` : `${actor} stopped`,
-              status: e.state === 'done' ? 'ok' : 'failed',
-            }
-          : item);
+        target.mutateItem('tool', operationId, (item) => {
+          item.title = e.state === 'done' ? `${actor} finished`
+            : e.state === 'failed' ? `${actor} failed` : `${actor} stopped`;
+          item.status = e.state === 'done' ? 'ok' : 'failed';
+        });
       }
-      next.agents = view.agents.map((a) =>
-        a.id === e.agentId
-          ? {
-              ...a,
-              // They stopped it, and that stays said. The SDK ends a row twice
-              // over — its own notification about the work, and the receipt of
-              // the call that dispatched it — and an interrupted call's receipt
-              // can land after the notification saying it was stopped. Taking
-              // the later one would quietly rewrite what they did into a clean
-              // finish, with nothing on the screen to say otherwise
-              // (bw-7ks.22.27).
-              state: a.state === 'stopped' ? 'stopped' : e.state,
-              result: a.state === 'stopped' ? a.result : e.result,
-              // The SDK's own numbers where it sent them, and what the row
-              // already had where it did not: a finished row that blanks its
-              // spend is worse than one carrying the last figure it was given.
-              seconds: e.seconds || a.seconds,
-              tokens: e.tokens || a.tokens,
-              calls: e.calls || a.calls,
-              model: e.model ?? a.model,
-              effort: e.effort ?? a.effort,
-              ...(e.workflow ? { workflow: e.workflow } : {}),
-            }
-          : a,
-      );
-      return next;
-      }
+      target.mutateAgent(e.agentId, (a) => {
+        // They stopped it, and that stays said. The SDK ends a row twice
+        // over — its own notification about the work, and the receipt of
+        // the call that dispatched it — and an interrupted call's receipt
+        // can land after the notification saying it was stopped. Taking
+        // the later one would quietly rewrite what they did into a clean
+        // finish, with nothing on the screen to say otherwise
+        // (bw-7ks.22.27).
+        const stopped = a.state === 'stopped';
+        a.state = stopped ? 'stopped' : e.state;
+        if (!stopped) a.result = e.result;
+        // The SDK's own numbers where it sent them, and what the row
+        // already had where it did not: a finished row that blanks its
+        // spend is worse than one carrying the last figure it was given.
+        a.seconds = e.seconds || a.seconds;
+        a.tokens = e.tokens || a.tokens;
+        a.calls = e.calls || a.calls;
+        a.model = e.model ?? a.model;
+        a.effort = e.effort ?? a.effort;
+        if (e.workflow) a.workflow = e.workflow;
+      });
+      break;
+    }
 
     case 'diff':
-      next.items = items.map((it) =>
-        it.kind === 'tool' && it.id === e.toolCallId
-          ? { ...it, diff: { path: e.path, before: e.before, after: e.after, ...(e.line ? { line: e.line } : {}), ...changeFields(e) } }
-          : it,
-      );
-      return next;
+      target.mutateItem('tool', e.toolCallId, (it) => {
+        it.diff = { path: e.path, before: e.before, after: e.after, ...(e.line ? { line: e.line } : {}), ...changeFields(e) };
+      });
+      break;
 
     case 'todo':
-      next.todos = e.items;
-      return next;
+      view.todos = e.items;
+      break;
 
     // Left by the retired board in older transcripts; nothing reads it now.
     case 'link.bead':
-      return next;
+      break;
 
     case 'ask.permission':
-      next.items = [
-        ...items,
-        {
-          kind: 'ask',
-          id: e.askId,
-          toolName: e.toolName,
-          ...(e.mcp ? { mcp: e.mcp } : {}),
-          title: e.title,
-          options: e.options,
-          question: e.question,
-          allowText: e.allowText,
-          secret: e.secret,
-          href: e.href,
-          reason: e.reason,
-          chosen: null,
-          parentId: e.parentToolCallId ?? null,
-          ...(e.execution ? { execution: e.execution } : {}),
-          askedBy: briefOf(view.agents, e.parentToolCallId ?? null),
-          ...eventAt(e),
-        },
-      ];
-      next.agents = nowWaiting(view.agents, e.parentToolCallId ?? null, true);
-      return next;
+      target.pushItem({
+        kind: 'ask',
+        id: e.askId,
+        toolName: e.toolName,
+        ...(e.mcp ? { mcp: e.mcp } : {}),
+        title: e.title,
+        options: e.options,
+        question: e.question,
+        allowText: e.allowText,
+        secret: e.secret,
+        href: e.href,
+        reason: e.reason,
+        chosen: null,
+        parentId: e.parentToolCallId ?? null,
+        ...(e.execution ? { execution: e.execution } : {}),
+        askedBy: briefOf(view.agents, e.parentToolCallId ?? null),
+        ...eventAt(e),
+      });
+      target.setAgentWaiting(e.parentToolCallId ?? null, true);
+      break;
 
     case 'ask.resolved': {
-      const asked = items.find((it) => it.kind === 'ask' && it.id === e.askId) as TranscriptAsk | undefined;
-      next.items = items.map((it) =>
-        it.kind === 'ask' && it.id === e.askId ? { ...it, chosen: e.chosen, chosenBy: e.by } : it,
-      );
-      next.agents = nowWaiting(view.agents, asked?.parentId ?? null, false);
-      return next;
+      const asked = target.getItem('ask', e.askId);
+      target.mutateItem('ask', e.askId, (it) => {
+        it.chosen = e.chosen;
+        it.chosenBy = e.by;
+      });
+      target.setAgentWaiting(asked?.parentId ?? null, false);
+      break;
     }
 
     case 'question.requested':
-      next.items = [...items, {
-        kind: 'question', id: e.requestId, blocking: e.blocking, questions: e.questions,
-        answers: null, parentId: e.parentToolCallId ?? null,
+      target.pushItem({
+        kind: 'question',
+        id: e.requestId,
+        blocking: e.blocking,
+        questions: e.questions,
+        answers: null,
+        parentId: e.parentToolCallId ?? null,
         askedBy: briefOf(view.agents, e.parentToolCallId ?? null),
         ...(e.execution ? { execution: e.execution } : {}),
         ...eventAt(e),
-      }];
-      next.agents = nowWaiting(view.agents, e.parentToolCallId ?? null, true);
-      return next;
+      });
+      target.setAgentWaiting(e.parentToolCallId ?? null, true);
+      break;
 
     case 'question.resolved': {
-      const asked = items.find((it) => it.kind === 'question' && it.id === e.requestId) as
-        | TranscriptQuestion
-        | undefined;
-      next.items = items.map((it) => it.kind === 'question' && it.id === e.requestId
-        ? { ...it, answers: e.answers ?? null, ...(e.answers ? {} : { unanswered: true }) }
-        : it);
-      next.agents = nowWaiting(view.agents, asked?.parentId ?? null, false);
-      return next;
+      const asked = target.getItem('question', e.requestId);
+      target.mutateItem('question', e.requestId, (it) => {
+        it.answers = e.answers ?? null;
+        if (!e.answers) it.unanswered = true;
+      });
+      target.setAgentWaiting(asked?.parentId ?? null, false);
+      break;
     }
 
     case 'plan.proposed':
-      if (items.some((it) => it.kind === 'plan' && it.id === e.proposalId)) {
-        next.items = items.map((it) => it.kind === 'plan' && it.id === e.proposalId
-          ? { ...it, markdown: e.markdown, actions: e.actions }
-          : it);
+      if (target.hasItem('plan', e.proposalId)) {
+        target.mutateItem('plan', e.proposalId, (it) => {
+          it.markdown = e.markdown;
+          it.actions = e.actions;
+        });
       } else {
-        next.items = [
-          ...items.map((it) => it.kind === 'plan' && it.status === 'proposed'
-            ? { ...it, status: 'superseded' as const }
-            : it),
-          {
-          kind: 'plan', id: e.proposalId, markdown: e.markdown, actions: e.actions,
-          status: 'proposed', actionId: null, feedback: null,
+        target.supersedeProposedPlans();
+        target.pushItem({
+          kind: 'plan',
+          id: e.proposalId,
+          markdown: e.markdown,
+          actions: e.actions,
+          status: 'proposed',
+          actionId: null,
+          feedback: null,
           parentId: e.parentToolCallId ?? null,
           askedBy: briefOf(view.agents, e.parentToolCallId ?? null),
           ...(e.execution ? { execution: e.execution } : {}),
           ...eventAt(e),
-          },
-        ];
+        });
       }
-      next.agents = nowWaiting(view.agents, e.parentToolCallId ?? null, true);
-      return next;
+      target.setAgentWaiting(e.parentToolCallId ?? null, true);
+      break;
 
     case 'plan.resolved': {
-      const asked = items.find((it) => it.kind === 'plan' && it.id === e.proposalId) as
-        | TranscriptPlan
-        | undefined;
-      next.items = items.map((it) => it.kind === 'plan' && it.id === e.proposalId
-        ? { ...it, status: e.status, actionId: e.actionId, feedback: e.feedback ?? null }
-        : it);
-      next.agents = nowWaiting(view.agents, asked?.parentId ?? null, false);
-      return next;
+      const asked = target.getItem('plan', e.proposalId);
+      target.mutateItem('plan', e.proposalId, (it) => {
+        it.status = e.status;
+        it.actionId = e.actionId;
+        it.feedback = e.feedback ?? null;
+      });
+      target.setAgentWaiting(asked?.parentId ?? null, false);
+      break;
     }
 
     case 'thinking.progress':
-      next.thinkingTokens = e.tokens;
-      return next;
+      view.thinkingTokens = e.tokens;
+      break;
 
     case 'session.menu':
-      next.menu = menuOf(e);
-      return next;
+      view.menu = menuOf(e);
+      break;
 
     case 'session.pinned':
       // A null field says nothing about that setting; what was there stays.
       // The tool changing the mode by itself reports only the mode, and it must
       // not blank the model on its way past (bw-1u1.43).
-      if (e.permissionMode !== null) next.permissionMode = e.permissionMode;
-      if (typeof e.autoApprove === 'boolean') next.autoApprove = e.autoApprove;
-      if (e.workers !== undefined) next.workers = e.workers;
-      if (e.model !== null) next.model = e.model;
-      if (e.effort != null) next.effort = e.effort;
-      if (e.collaborationMode != null) next.collaborationMode = e.collaborationMode;
+      if (e.permissionMode !== null) view.permissionMode = e.permissionMode;
+      if (typeof e.autoApprove === 'boolean') view.autoApprove = e.autoApprove;
+      if (e.workers !== undefined) view.workers = e.workers;
+      if (e.model !== null) view.model = e.model;
+      if (e.effort != null) view.effort = e.effort;
+      if (e.collaborationMode != null) view.collaborationMode = e.collaborationMode;
       if (e.configOptions?.length) {
         const selected = new Map(e.configOptions.map((option) => [option.id, option.currentValue]));
-        next.menu = { ...next.menu, configOptions: next.menu.configOptions.map((option) =>
-          selected.has(option.id) ? { ...option, currentValue: selected.get(option.id)! } : option) };
+        view.menu = {
+          ...view.menu,
+          configOptions: view.menu.configOptions.map((option) =>
+            selected.has(option.id) ? { ...option, currentValue: selected.get(option.id)! } : option,
+          ),
+        };
       }
-      return next;
+      break;
 
     case 'cost':
-      next.cost = e.cost;
-      return next;
+      view.cost = e.cost;
+      break;
 
     case 'context':
-      next.context = { used: e.used, window: e.window };
-      return next;
+      view.context = { used: e.used, window: e.window };
+      break;
 
     case 'error':
-      next.error = e.message;
-      return next;
+      view.error = e.message;
+      break;
 
     case 'provider.message':
       // Every notice is a line of the transcript, kept where it happened like
@@ -1276,600 +1290,310 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
       // not remove it; it only means this one is no longer the current one
       // (`currentProviderMessages`). Nothing here ever removes a row, so a
       // reload, a reconnect and a page read back all draw the same lines.
-      next.error = null;
-      next.items = [...next.items, providerMessageRow(e)];
-      return next;
+      view.error = null;
+      target.pushItem(providerMessageRow(e));
+      break;
 
     case 'notice':
-      next.items = [...next.items, { kind: 'notice', id: `notice-${e.seq}`, text: e.text, family: e.family, audience: e.audience, ...eventAt(e) }];
-      return next;
+      target.pushItem({
+        kind: 'notice',
+        id: `notice-${e.seq}`,
+        text: e.text,
+        family: e.family,
+        audience: e.audience,
+        ...eventAt(e),
+      });
+      break;
 
     // What follows replaces what came before: a chat re-read under a newer
     // reading of the record republishes its whole transcript, and a browser
     // already drawing the old copy must drop it rather than append (bw-1u1.27).
     case 'transcript.reset':
-      next.items = [];
-      next.historyCursor = null;
-      next.hasOlder = false;
-      next.agents = [];
-      if (view.finishedAgentCount !== undefined) next.finishedAgentCount = 0;
-      return next;
+      target.resetTranscript();
+      break;
 
     default:
-      return next;
+      break;
   }
+}
+
+class ImmutableTarget implements FoldTarget {
+  readonly view: SessionView;
+  private itemsOwned = false;
+  private agentsOwned = false;
+
+  constructor(input: SessionView) {
+    this.view = { ...input };
+  }
+
+  private ownItems(): TranscriptItem[] {
+    if (!this.itemsOwned) {
+      this.view.items = [...this.view.items];
+      this.itemsOwned = true;
+    }
+    return this.view.items;
+  }
+
+  private ownAgents(): SubagentRow[] {
+    if (!this.agentsOwned) {
+      this.view.agents = [...this.view.agents];
+      this.agentsOwned = true;
+    }
+    return this.view.agents;
+  }
+
+  pushItem(item: TranscriptItem): void {
+    this.ownItems().push(item);
+  }
+
+  hasItem(kind: IndexedKind, id: string): boolean {
+    return this.view.items.some((it) => it.kind === kind && it.id === id);
+  }
+
+  getItem<K extends IndexedKind>(kind: K, id: string): IndexedItem<K> | undefined {
+    return this.view.items.find((it) => it.kind === kind && it.id === id) as IndexedItem<K> | undefined;
+  }
+
+  mutateItem<K extends IndexedKind>(
+    kind: K,
+    id: string,
+    mutate: (item: IndexedItem<K>) => void,
+  ): void {
+    const items = this.view.items;
+    for (let i = 0; i < items.length; i += 1) {
+      const it = items[i]!;
+      if (it.kind === kind && it.id === id) {
+        const clone = { ...it } as IndexedItem<K>;
+        mutate(clone);
+        this.ownItems()[i] = clone;
+      }
+    }
+  }
+
+  replaceItem<K extends IndexedKind>(
+    kind: K,
+    id: string,
+    replace: (item: IndexedItem<K>) => IndexedItem<K>,
+  ): void {
+    const items = this.view.items;
+    for (let i = 0; i < items.length; i += 1) {
+      const it = items[i]!;
+      if (it.kind === kind && it.id === id) {
+        this.ownItems()[i] = replace(it as IndexedItem<K>);
+      }
+    }
+  }
+
+  removeItem(kind: IndexedKind, id: string): void {
+    if (!this.hasItem(kind, id)) return;
+    this.view.items = this.view.items.filter((it) => it.kind !== kind || it.id !== id);
+    this.itemsOwned = true;
+  }
+
+  supersedeProposedPlans(): void {
+    const items = this.view.items;
+    for (let i = 0; i < items.length; i += 1) {
+      const it = items[i]!;
+      if (it.kind === 'plan' && it.status === 'proposed') {
+        this.ownItems()[i] = { ...it, status: 'superseded' };
+      }
+    }
+  }
+
+  closePendingSignIns(): void {
+    const closed = closeSignInRequests(this.view.items);
+    if (closed.length) this.ownItems().push(...closed);
+  }
+
+  getAgent(id: string): SubagentRow | undefined {
+    return this.view.agents.find((a) => a.id === id);
+  }
+
+  pushAgent(agent: SubagentRow): void {
+    this.ownAgents().push(agent);
+  }
+
+  mutateAgent(id: string, mutate: (agent: SubagentRow) => void): void {
+    const agents = this.view.agents;
+    for (let i = 0; i < agents.length; i += 1) {
+      const agent = agents[i]!;
+      if (agent.id === id) {
+        const clone = { ...agent };
+        mutate(clone);
+        this.ownAgents()[i] = clone;
+      }
+    }
+  }
+
+  setAgentWaiting(sentBy: string | null, waiting: boolean): void {
+    const next = nowWaiting(this.view.agents, sentBy, waiting);
+    if (next !== this.view.agents) {
+      this.view.agents = next;
+      this.agentsOwned = true;
+    }
+  }
+
+  stopDrivingAgents(state: SessionState): void {
+    const next = nothingIsDriving(this.view.agents, state);
+    if (next !== this.view.agents) {
+      this.view.agents = next;
+      this.agentsOwned = true;
+    }
+  }
+
+  resetTranscript(): void {
+    this.view.items = [];
+    this.itemsOwned = true;
+    this.view.historyCursor = null;
+    this.view.hasOlder = false;
+    this.view.agents = [];
+    this.agentsOwned = true;
+    if (this.view.finishedAgentCount !== undefined) this.view.finishedAgentCount = 0;
+  }
+}
+
+class BatchTarget implements FoldTarget {
+  readonly view: SessionView;
+  private accountStart = 0;
+  // Where each item sits, by name. A message and a block of thinking can carry
+  // the same name — they are the same turn of the conversation — so they are
+  // looked up apart from one another.
+  private readonly index: Record<IndexedKind, Map<string, number>> = {
+    message: new Map(),
+    thinking: new Map(),
+    tool: new Map(),
+    ask: new Map(),
+    question: new Map(),
+    plan: new Map(),
+  };
+  private readonly agentAt = new Map<string, number>();
+
+  constructor() {
+    this.view = { ...EMPTY, items: [], agents: [], todos: [], queued: [] };
+  }
+
+  pushItem(item: TranscriptItem): void {
+    const at = this.view.items.length;
+    this.view.items.push(item);
+    if (item.kind in this.index) {
+      this.index[item.kind as IndexedKind].set(item.id, at);
+    }
+  }
+
+  hasItem(kind: IndexedKind, id: string): boolean {
+    return this.index[kind].has(id);
+  }
+
+  getItem<K extends IndexedKind>(kind: K, id: string): IndexedItem<K> | undefined {
+    const at = this.index[kind].get(id);
+    return at === undefined ? undefined : (this.view.items[at] as IndexedItem<K>);
+  }
+
+  mutateItem<K extends IndexedKind>(
+    kind: K,
+    id: string,
+    mutate: (item: IndexedItem<K>) => void,
+  ): void {
+    const at = this.index[kind].get(id);
+    if (at !== undefined) {
+      mutate(this.view.items[at] as IndexedItem<K>);
+    }
+  }
+
+  replaceItem<K extends IndexedKind>(
+    kind: K,
+    id: string,
+    replace: (item: IndexedItem<K>) => IndexedItem<K>,
+  ): void {
+    const at = this.index[kind].get(id);
+    if (at !== undefined) {
+      this.view.items[at] = replace(this.view.items[at] as IndexedItem<K>);
+    }
+  }
+
+  removeItem(kind: IndexedKind, id: string): void {
+    const map = this.index[kind];
+    const at = map.get(id);
+    if (at === undefined) return;
+    this.view.items.splice(at, 1);
+    map.delete(id);
+    if (at < this.accountStart) this.accountStart -= 1;
+    for (const idx of Object.values(this.index)) {
+      idx.forEach((row, key) => {
+        if (row > at) idx.set(key, row - 1);
+      });
+    }
+  }
+
+  supersedeProposedPlans(): void {
+    this.index.plan.forEach((at) => {
+      const item = this.view.items[at] as TranscriptPlan;
+      if (item.status === 'proposed') item.status = 'superseded';
+    });
+  }
+
+  closePendingSignIns(): void {
+    // Visit each account's rows only once, even on a long replay.
+    const closed = closeSignInRequests(this.view.items.slice(this.accountStart));
+    for (const item of closed) this.pushItem(item);
+    this.accountStart = this.view.items.length;
+  }
+
+  getAgent(id: string): SubagentRow | undefined {
+    const at = this.agentAt.get(id);
+    return at === undefined ? undefined : this.view.agents[at];
+  }
+
+  pushAgent(agent: SubagentRow): void {
+    this.agentAt.set(agent.id, this.view.agents.length);
+    this.view.agents.push(agent);
+  }
+
+  mutateAgent(id: string, mutate: (agent: SubagentRow) => void): void {
+    const at = this.agentAt.get(id);
+    if (at !== undefined) {
+      mutate(this.view.agents[at]!);
+    }
+  }
+
+  setAgentWaiting(sentBy: string | null, waiting: boolean): void {
+    waited(this.view.agents, sentBy, waiting);
+  }
+
+  stopDrivingAgents(state: SessionState): void {
+    this.view.agents = nothingIsDriving(this.view.agents, state);
+  }
+
+  resetTranscript(): void {
+    this.view.items.length = 0;
+    this.accountStart = 0;
+    for (const idx of Object.values(this.index)) idx.clear();
+    this.view.agents.length = 0;
+    this.agentAt.clear();
+    this.view.historyCursor = null;
+    this.view.hasOlder = false;
+    if (this.view.finishedAgentCount !== undefined) this.view.finishedAgentCount = 0;
+  }
+}
+
+/** Applies one event to the view. Pure, so replay and live tail agree by construction. */
+export function reduce(view: SessionView, e: WbpEvent): SessionView {
+  const target = new ImmutableTarget(view);
+  applyEvent(target, e);
+  return target.view;
 }
 
 /**
  * The whole log in one pass.
  *
- * `reduce` looks over every item drawn so far to find the one an event is
- * about, which is right for a single arriving event and ruinous for a replay:
- * a chat of three thousand events and two thousand rows walked six million of
- * them before it could be drawn. Here each item is found by name instead, and
- * the conversation is built in place, so the price is the log's length and
- * nothing more.
- *
- * The answer is the same view `events.reduce(reduce, EMPTY)` gives — proved
- * case by case in src/workbench/__tests__/reading-a-chat.test.ts against the
- * real fold.
+ * `reduce` copies on write and scans for each event, which is right for a
+ * single arriving event and quadratic for a replay. Here each item is indexed
+ * by name and the conversation is built in place through the same `applyEvent`
+ * rules, so the price is the log's length and both paths stay identical by
+ * construction.
  */
-
-/** A notice as its own row, named by where it happened, like `notice-<seq>`. */
-function providerMessageRow(e: { seq: number; at?: string; signal: ProviderMessageSignal }): TranscriptItem {
-  return { kind: 'provider_message', id: `provider-message-${e.seq}`, signal: e.signal, ...eventAt(e) };
-}
-
-/**
- * The change the wire worked out, lifted off an event that may not carry one.
- *
- * An event stored before the server began compacting diffs has none of these
- * fields, and a row built from it must come out the shape it always was rather
- * than one carrying a pile of undefineds (bw-vl3q.2).
- */
-function changeFields(e: Partial<EditChange>): Partial<EditChange> {
-  return {
-    ...(e.hunks ? { hunks: e.hunks } : {}),
-    ...(e.added === undefined ? {} : { added: e.added }),
-    ...(e.removed === undefined ? {} : { removed: e.removed }),
-    ...(e.beforeLines === undefined ? {} : { beforeLines: e.beforeLines }),
-    ...(e.afterLines === undefined ? {} : { afterLines: e.afterLines }),
-    ...(e.omittedHunks === undefined ? {} : { omittedHunks: e.omittedHunks }),
-    ...(e.omittedLines === undefined ? {} : { omittedLines: e.omittedLines }),
-  };
-}
-
 export function foldAll(events: readonly WbpEvent[]): SessionView {
-  const items: TranscriptItem[] = [];
-  let accountStart = 0;
-  // Where each item sits, by name. A message and a block of thinking can carry
-  // the same name — they are the same turn of the conversation — so they are
-  // looked up apart from one another.
-  const messageAt = new Map<string, number>();
-  const thinkingAt = new Map<string, number>();
-  const toolAt = new Map<string, number>();
-  const askAt = new Map<string, number>();
-  const agents: SubagentRow[] = [];
-  const agentAt = new Map<string, number>();
-
-  const view: SessionView = { ...EMPTY, items, agents, todos: [] };
-
-  const forget = () => {
-    items.length = 0;
-    accountStart = 0;
-    messageAt.clear();
-    thinkingAt.clear();
-    toolAt.clear();
-    askAt.clear();
-    agents.length = 0;
-    agentAt.clear();
-  };
-
-  for (const e of events) {
-    if (e.seq > view.lastSeq) view.lastSeq = e.seq;
-
-    switch (e.type) {
-      case 'session.started':
-        if (switchedAccount(view, e)) {
-          // Visit each account's rows only once, even on a long replay.
-          items.push(...closeSignInRequests(items.slice(accountStart)));
-          accountStart = items.length;
-        }
-        if (view.provider !== null && e.provider !== view.provider) view.menu = NO_MENU;
-        view.provider = e.provider;
-        view.permissionMode = e.permissionMode || null;
-        view.autoApprove = e.autoApprove === true;
-        view.model = e.model;
-        view.effort = e.effort ?? null;
-        view.collaborationMode = e.collaborationMode ?? null;
-        view.profile = e.profile ?? null;
-        break;
-
-      case 'session.state': {
-        const times = nextStateTimestamps(view, e);
-        view.state = e.state;
-        view.stateLabel = e.label ?? '';
-        view.stateDetail = e.detail ?? null;
-        view.stateCall = e.call ?? null;
-        view.stateSince = times.stateSince;
-        view.turnSince = times.turnSince;
-        if (e.state !== 'errored') view.error = null;
-        if (e.state === 'idle' || e.state === 'errored' || e.state === 'stopped') view.thinkingTokens = 0;
-        view.agents = nothingIsDriving(view.agents, e.state);
-        break;
-      }
-
-      case 'message.started':
-        messageAt.set(e.messageId, items.length);
-        items.push({
-          kind: 'message',
-          id: e.messageId,
-          role: e.role,
-          text: '',
-          images: [],
-          comparisons: [],
-          widgets: [],
-          done: false,
-          parentId: e.parentToolCallId ?? null,
-          ...(e.composedHere ? { composedHere: true } : {}),
-          ...(e.from ? { from: e.from } : {}),
-          ...(e.execution ? { execution: e.execution } : {}),
-          ...eventAt(e),
-        });
-        break;
-
-      case 'image': {
-        if (e.toolCallId) {
-          const at = toolAt.get(e.toolCallId);
-          if (at !== undefined) {
-            const it = items[at] as TranscriptTool;
-            it.images = [...(it.images ?? []), e.image];
-          }
-          break;
-        }
-        const at = e.messageId === null ? undefined : messageAt.get(e.messageId);
-        if (at !== undefined) {
-          const it = items[at] as TranscriptMessage;
-          it.images = [...it.images, e.image];
-        }
-        break;
-      }
-
-      case 'image.compare': {
-        const at = messageAt.get(e.messageId);
-        if (at !== undefined) {
-          const it = items[at] as TranscriptMessage;
-          it.comparisons = [...(it.comparisons ?? []), e.comparison];
-        }
-        break;
-      }
-
-      case 'widget': {
-        const at = messageAt.get(e.messageId);
-        if (at !== undefined) {
-          const it = items[at] as TranscriptMessage;
-          it.widgets = [...(it.widgets ?? []), e.widget];
-        }
-        break;
-      }
-
-      case 'text.delta': {
-        const at = messageAt.get(e.messageId);
-        if (at !== undefined) (items[at] as TranscriptMessage).text += e.text;
-        break;
-      }
-
-      case 'thinking.delta': {
-        const at = thinkingAt.get(e.messageId);
-        if (at === undefined) {
-          thinkingAt.set(e.messageId, items.length);
-          items.push({
-            kind: 'thinking',
-            id: e.messageId,
-            text: e.text,
-            done: false,
-            parentId: e.parentToolCallId ?? null,
-            ...(e.execution ? { execution: e.execution } : {}),
-            ...eventAt(e),
-          });
-        } else {
-          (items[at] as TranscriptThinking).text += e.text;
-        }
-        break;
-      }
-
-      case 'message.completed': {
-        const said = messageAt.get(e.messageId);
-        if (said !== undefined) {
-          const it = items[said] as TranscriptMessage;
-          it.done = true;
-          if (e.machine) it.machine = e.machine;
-        }
-        const thought = thinkingAt.get(e.messageId);
-        if (thought !== undefined) (items[thought] as TranscriptThinking).done = true;
-        break;
-      }
-
-      case 'message.retracted': {
-        for (const written of [messageAt, thinkingAt]) {
-          const at = written.get(e.messageId);
-          if (at === undefined) continue;
-          items.splice(at, 1);
-          written.delete(e.messageId);
-          for (const index of [messageAt, thinkingAt, toolAt, askAt]) {
-            index.forEach((row, id) => {
-              if (row > at) index.set(id, row - 1);
-            });
-          }
-        }
-        break;
-      }
-
-      case 'tool.started': {
-        const row: TranscriptTool = {
-          kind: 'tool',
-          id: e.toolCallId,
-          name: e.name,
-          title: e.title,
-          status: 'running',
-          seconds: 0,
-          startedAt: Date.parse(e.at) || 0,
-          endedAt: 0,
-          ...eventAt(e),
-          summary: null,
-          parentId: e.parentToolCallId,
-          ...(e.execution ? { execution: e.execution } : {}),
-          diff: null,
-          input: argumentsOf(e.input),
-          output: null,
-          ...(e.acpKind ? { acpKind: e.acpKind } : {}),
-          ...(e.mcp ? { mcp: e.mcp } : {}),
-          ...(e.carries ? { carries: e.carries } : {}),
-          ...(e.locations ? { locations: e.locations } : {}),
-          ...(e.addressee ? { addressee: e.addressee } : {}),
-        };
-        // The same call twice is the same row: see the note on the other fold.
-        const at = toolAt.get(e.toolCallId);
-        if (at === undefined) {
-          toolAt.set(e.toolCallId, items.length);
-          items.push(row);
-        } else {
-          const was = items[at] as TranscriptTool;
-          items[at] = {
-            ...row,
-            diff: was.diff ?? row.diff,
-            ...(was.images ? { images: was.images } : {}),
-            ...(was.media ? { media: was.media } : {}),
-            startedAt: was.startedAt || row.startedAt,
-            endedAt: was.endedAt ?? 0,
-            ...(was.at || row.at ? { at: was.at || row.at } : {}),
-          };
-        }
-        break;
-      }
-
-      case 'tool.completed': {
-        const at = toolAt.get(e.toolCallId);
-        if (at !== undefined) {
-          const it = items[at] as TranscriptTool;
-          it.status = e.ok ? 'ok' : 'failed';
-          it.output = e.output;
-          it.endedAt = Date.parse(e.at) || 0;
-          if (e.title) it.title = e.title;
-          if (e.terminal) it.terminal = e.terminal;
-          if (e.ok && e.media?.length) it.media = e.media;
-          if (e.presented?.length) it.presented = e.presented;
-        }
-        break;
-      }
-
-      case 'tool.progress': {
-        const at = toolAt.get(e.toolCallId);
-        if (at !== undefined) {
-          const it = items[at] as TranscriptTool;
-          // Forward only: the line about what a subagent is doing carries no
-          // clock, and its zero must not erase the one already on the row.
-          it.seconds = Math.max(it.seconds, e.seconds);
-          if (e.summary) it.summary = e.summary;
-          if (e.terminal) it.terminal = e.terminal;
-        }
-        break;
-      }
-
-      case 'agent.started': {
-        const at = agentAt.get(e.agentId);
-        if (at === undefined) {
-          agentAt.set(e.agentId, agents.length);
-          agents.push({
-            id: e.agentId,
-            toolCallId: e.toolCallId,
-            kind: e.kind,
-            what: e.what,
-            agentType: e.agentType,
-            model: e.model,
-            effort: e.effort ?? null,
-            state: 'running',
-            startedAt: Date.parse(e.at) || 0,
-            seconds: 0,
-            tokens: 0,
-            calls: 0,
-            doing: null,
-            result: null,
-              relayed: [],
-              ...(e.execution ? { execution: e.execution } : {}),
-          });
-        } else {
-          const row = agents[at]!;
-          row.toolCallId = row.toolCallId ?? e.toolCallId;
-          row.what = row.what || e.what;
-          row.model = row.model ?? e.model;
-          row.effort = row.effort ?? e.effort ?? null;
-        }
-        break;
-      }
-
-      case 'agent.progress': {
-        const at = agentAt.get(e.agentId);
-        if (at !== undefined) {
-          const row = agents[at]!;
-          if (e.workflow) row.workflow = e.workflow;
-          // Over is over here too. Only monotonic totals and model identity
-          // may enrich a terminal row; its state and last word stay final.
-          if (isOver(row.state)) {
-            if (e.finalUsage) {
-              row.seconds = Math.max(row.seconds, e.seconds);
-              row.tokens = Math.max(row.tokens, e.tokens);
-              row.calls = Math.max(row.calls, e.calls);
-            }
-            row.model = row.model || e.model || null;
-            row.effort = row.effort || e.effort || null;
-            break;
-          }
-          row.seconds = Math.max(row.seconds, e.seconds);
-          row.tokens = Math.max(row.tokens, e.tokens);
-          row.calls = Math.max(row.calls, e.calls);
-          if (e.doing) row.doing = e.doing;
-          if (e.model) row.model = e.model;
-          if (e.effort) row.effort = e.effort;
-          if (e.state) row.state = e.state;
-        }
-        break;
-      }
-
-      case 'agent.relayed': {
-        const at = agentAt.get(e.agentId);
-        if (at !== undefined) agents[at]!.relayed.push(e.text);
-        break;
-      }
-
-      case 'agent.identified': {
-        const at = agentAt.get(e.agentId);
-        if (at !== undefined) {
-          const row = agents[at]!;
-          if (e.agentType) row.agentType = e.agentType;
-          if (e.model) row.model = e.model;
-          if (e.effort) row.effort = e.effort;
-        }
-        break;
-      }
-
-      case 'agent.resumed': {
-        const at = agentAt.get(e.agentId);
-        if (at !== undefined) {
-          const row = agents[at]!;
-          row.state = 'running';
-          row.result = null;
-          row.doing = null;
-          if (row.toolCallId) {
-            const tool = toolAt.get(row.toolCallId);
-            if (tool !== undefined) {
-              const operation = items[tool] as TranscriptTool;
-              const actor = row.agentType || row.execution?.actorName || `subagent ${e.agentId.slice(0, 8)}`;
-              operation.title = `${actor} resumed`;
-              operation.status = 'running';
-            }
-          }
-        }
-        break;
-      }
-
-      case 'agent.finished': {
-        const at = agentAt.get(e.agentId);
-        if (at !== undefined) {
-          const row = agents[at]!;
-          // A stop they asked for is final here too, for the reason the live arm
-          // gives above: the second ending is the dispatching call's receipt,
-          // and it comes back clean whatever became of the work (bw-7ks.22.27).
-          const stopped = row.state === 'stopped';
-          row.state = stopped ? 'stopped' : e.state;
-          row.seconds = e.seconds || row.seconds;
-          row.tokens = e.tokens || row.tokens;
-          row.calls = e.calls || row.calls;
-          row.model = e.model ?? row.model;
-          row.effort = e.effort ?? row.effort;
-          if (e.workflow) row.workflow = e.workflow;
-          if (!stopped) row.result = e.result;
-          if (row.toolCallId) {
-            const tool = toolAt.get(row.toolCallId);
-            if (tool !== undefined) {
-              const operation = items[tool] as TranscriptTool;
-              const actor = row.agentType || row.execution?.actorName || `subagent ${e.agentId.slice(0, 8)}`;
-              operation.title = e.state === 'done' ? `${actor} finished`
-                : e.state === 'failed' ? `${actor} failed` : `${actor} stopped`;
-              operation.status = e.state === 'done' ? 'ok' : 'failed';
-            }
-          }
-        }
-        break;
-      }
-
-      case 'diff': {
-        const at = toolAt.get(e.toolCallId);
-        if (at !== undefined) {
-          (items[at] as TranscriptTool).diff = {
-            path: e.path,
-            before: e.before,
-            after: e.after,
-            ...(e.line ? { line: e.line } : {}),
-            ...changeFields(e),
-          };
-        }
-        break;
-      }
-
-      case 'note':
-        items.push(noteOf(e));
-        break;
-
-      case 'todo':
-        view.todos = e.items;
-        break;
-
-      case 'link.bead':
-        break;
-
-      case 'ask.permission':
-        askAt.set(e.askId, items.length);
-        items.push({
-          kind: 'ask',
-          id: e.askId,
-          toolName: e.toolName,
-          ...(e.mcp ? { mcp: e.mcp } : {}),
-          title: e.title,
-          options: e.options,
-          question: e.question,
-          allowText: e.allowText,
-          secret: e.secret,
-          href: e.href,
-          reason: e.reason,
-          chosen: null,
-          parentId: e.parentToolCallId ?? null,
-          askedBy: briefOf(agents, e.parentToolCallId ?? null),
-          ...eventAt(e),
-        });
-        waited(agents, e.parentToolCallId ?? null, true);
-        break;
-
-      case 'ask.resolved': {
-        const at = askAt.get(e.askId);
-        if (at !== undefined) {
-          const asked = items[at] as TranscriptAsk;
-          asked.chosen = e.chosen;
-          asked.chosenBy = e.by;
-          waited(agents, asked.parentId ?? null, false);
-        }
-        break;
-      }
-
-      case 'question.requested':
-        items.push({
-          kind: 'question', id: e.requestId, blocking: e.blocking, questions: e.questions,
-          answers: null, parentId: e.parentToolCallId ?? null,
-          askedBy: briefOf(agents, e.parentToolCallId ?? null),
-          ...(e.execution ? { execution: e.execution } : {}),
-          ...eventAt(e),
-        });
-        waited(agents, e.parentToolCallId ?? null, true);
-        break;
-
-      case 'question.resolved': {
-        const at = items.findIndex((item) => item.kind === 'question' && item.id === e.requestId);
-        if (at !== -1) {
-          const asked = items[at] as TranscriptQuestion;
-          asked.answers = e.answers ?? null;
-          if (!e.answers) asked.unanswered = true;
-          waited(agents, asked.parentId ?? null, false);
-        }
-        break;
-      }
-
-      case 'plan.proposed':
-        {
-          const at = items.findIndex((item) => item.kind === 'plan' && item.id === e.proposalId);
-          if (at !== -1) {
-            const plan = items[at] as TranscriptPlan;
-            plan.markdown = e.markdown;
-            plan.actions = e.actions;
-          } else {
-            for (const item of items) {
-              if (item.kind === 'plan' && item.status === 'proposed') item.status = 'superseded';
-            }
-            items.push({
-              kind: 'plan', id: e.proposalId, markdown: e.markdown, actions: e.actions,
-              status: 'proposed', actionId: null, feedback: null,
-              parentId: e.parentToolCallId ?? null,
-              askedBy: briefOf(agents, e.parentToolCallId ?? null),
-              ...(e.execution ? { execution: e.execution } : {}),
-              ...eventAt(e),
-            });
-          }
-          waited(agents, e.parentToolCallId ?? null, true);
-        }
-        break;
-
-      case 'plan.resolved': {
-        const at = items.findIndex((item) => item.kind === 'plan' && item.id === e.proposalId);
-        if (at !== -1) {
-          const plan = items[at] as TranscriptPlan;
-          plan.status = e.status;
-          plan.actionId = e.actionId;
-          plan.feedback = e.feedback ?? null;
-          waited(agents, plan.parentId ?? null, false);
-        }
-        break;
-      }
-
-      case 'thinking.progress':
-        view.thinkingTokens = e.tokens;
-        break;
-
-      case 'session.menu':
-        view.menu = menuOf(e);
-        break;
-
-      case 'session.pinned':
-        if (e.permissionMode !== null) view.permissionMode = e.permissionMode;
-        if (typeof e.autoApprove === 'boolean') view.autoApprove = e.autoApprove;
-        if (e.workers !== undefined) view.workers = e.workers;
-        if (e.model !== null) view.model = e.model;
-        if (e.effort != null) view.effort = e.effort;
-        if (e.collaborationMode != null) view.collaborationMode = e.collaborationMode;
-        if (e.configOptions?.length) {
-          const selected = new Map(e.configOptions.map((option) => [option.id, option.currentValue]));
-          view.menu = { ...view.menu, configOptions: view.menu.configOptions.map((option) =>
-            selected.has(option.id) ? { ...option, currentValue: selected.get(option.id)! } : option) };
-        }
-        break;
-
-      case 'cost':
-        view.cost = e.cost;
-        break;
-
-      case 'context':
-        view.context = { used: e.used, window: e.window };
-        break;
-
-      case 'error':
-        view.error = e.message;
-        break;
-
-      case 'provider.message':
-        view.error = null;
-        items.push(providerMessageRow(e));
-        break;
-
-      case 'notice':
-        items.push({ kind: 'notice', id: `notice-${e.seq}`, text: e.text, family: e.family, audience: e.audience, ...eventAt(e) });
-        break;
-
-      case 'transcript.reset':
-        forget();
-        break;
-
-      default:
-        break;
-    }
-  }
-
-  return view;
+  const target = new BatchTarget();
+  for (const e of events) applyEvent(target, e);
+  return target.view;
 }
