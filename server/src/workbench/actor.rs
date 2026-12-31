@@ -60,8 +60,8 @@ pub struct SnapshotParts {
     pub finished_agent_count: usize,
 }
 
-/// Maintenance the writer runs as one command: archiving, trimming, reclaiming.
-type Maintenance = Box<dyn FnOnce(&mut Store) -> Result<serde_json::Value, String> + Send>;
+/// One write command run on the single writer thread, between appends.
+type WriteJob = Box<dyn FnOnce(&mut Store, &LiveMenus) + Send>;
 
 enum Batch {
     Live,
@@ -70,74 +70,13 @@ enum Batch {
 }
 
 enum Command {
-    CreateSession(Session, Reply<()>),
-    Maintenance(Maintenance, Reply<serde_json::Value>),
-    /// Bring a chat's stored items up to date with its log, a run at a time
-    /// while the writer has nothing else to do. Sent by an open that found
-    /// them behind; nothing waits for it.
-    DeleteSession(String, Reply<()>),
-    Notices(Reply<HashMap<String, Notice>>),
-    MarkTold(String, Reply<()>),
-    MarkRead(Vec<(String, String)>, String, Reply<()>),
-    MarkAnnounced(String, String, String, Reply<()>),
-    ForgetNoticesForProject(String, Reply<usize>),
-    GetSession(String, Reply<Option<Session>>),
-    SessionByExternalId(String, Reply<Option<Session>>),
-    UpdateSession(String, SessionPatch, Option<String>, Reply<()>),
-    MarkSpoke(String, String, Reply<()>),
-    MarkBegunBy(String, String, Reply<()>),
-    CorrectFolders(Vec<(String, String, String)>, Reply<usize>),
-    ListSessions(Option<String>, Reply<Vec<Session>>),
-    LastModelForProvider(String, Reply<Option<String>>),
-    ListRestoreSessions(Option<String>, bool, Vec<std::path::PathBuf>, Reply<Vec<Session>>),
-    CloseOpenAsks(Reply<()>),
-    SaveAccountHandoff(String, String, Reply<()>),
-    SavedAccountHandoff(String, Reply<Option<String>>),
-    ClearAccountHandoff(String, Reply<()>),
-    SetSessionPage(String, SessionPage, Reply<()>),
-    SessionPageOf(String, Reply<Option<SessionPage>>),
+    /// Any serialized database write that does not publish live events.
+    Write(std::borrow::Cow<'static, str>, WriteJob),
     Append(Event, Reply<Option<Event>>),
     AppendIfStateAt(Event, Option<i64>, Reply<Option<Event>>),
     AppendMany(Vec<Event>, Batch, Reply<usize>),
-    EventCount(String, Reply<i64>),
-    TimelineCount(String, Reply<i64>),
-    FollowedTo(String, Reply<Option<i64>>),
-    ImportedBy(String, Reply<Option<i64>>),
-    MarkImported(String, Reply<()>),
-    MoveSession(String, String, Reply<usize>),
-    RememberFollowed(String, i64, Reply<()>),
-    WasDrivenHere(String, Reply<bool>),
-    BeginDriving(String, i64, Reply<()>),
-    EndDriving(String, Reply<()>),
-    DrivenFrom(String, Reply<Option<i64>>),
-    StillDriving(Reply<Vec<String>>),
-    SessionStatus(String, Reply<Option<serde_json::Value>>),
     Detached(String, String, bool),
-    NoteSummaryRun(String, String, String, i64, Reply<()>),
-    SummaryRuns(String, usize, Reply<Vec<i64>>),
-    SteeringMenu(String, Reply<serde_json::Value>),
-    OfferedMenu(String, Reply<serde_json::Value>),
     OfferCatalogue(String, Option<Event>, Vec<serde_json::Value>, Reply<()>),
-    QueueMessage(
-        String,
-        String,
-        String,
-        serde_json::Value,
-        Option<serde_json::Value>,
-        Option<serde_json::Value>,
-        String,
-        Reply<serde_json::Value>,
-    ),
-    QueuedMessages(String, Reply<Vec<serde_json::Value>>),
-    TakeHeld(String, Option<String>, Reply<Option<serde_json::Value>>),
-    ReleaseHeld(String, Reply<()>),
-    PutFirst(String, String, Reply<Option<serde_json::Value>>),
-    UnpushHeld(String, Reply<Vec<serde_json::Value>>),
-    DropHeld(String, String, Reply<Option<serde_json::Value>>),
-    ForgetHeld(String, Reply<()>),
-    /// A task change (workbench/tasks), run on the writer; it answers through
-    /// its own channel because its refusals are not database errors.
-    Tasks(String, Box<dyn FnOnce(&Store) + Send>, Reply<()>),
     Shutdown,
 }
 
@@ -145,63 +84,15 @@ impl Command {
     /// The name its reads and writes are counted under in the I/O report
     /// (`io_count`), so a busy writer says which command keeps it busy.
     fn name(&self) -> std::borrow::Cow<'static, str> {
-        std::borrow::Cow::Borrowed(match self {
-            Command::CreateSession(..) => "chat db: CreateSession",
-            Command::Maintenance(..) => "chat db: Maintenance",
-            Command::DeleteSession(..) => "chat db: DeleteSession",
-            Command::Notices(..) => "chat db: Notices",
-            Command::MarkTold(..) => "chat db: MarkTold",
-            Command::MarkRead(..) => "chat db: MarkRead",
-            Command::MarkAnnounced(..) => "chat db: MarkAnnounced",
-            Command::ForgetNoticesForProject(..) => "chat db: ForgetNoticesForProject",
-            Command::GetSession(..) => "chat db: GetSession",
-            Command::SessionByExternalId(..) => "chat db: SessionByExternalId",
-            Command::UpdateSession(..) => "chat db: UpdateSession",
-            Command::MarkSpoke(..) => "chat db: MarkSpoke",
-            Command::MarkBegunBy(..) => "chat db: MarkBegunBy",
-            Command::CorrectFolders(..) => "chat db: CorrectFolders",
-            Command::ListSessions(..) => "chat db: ListSessions",
-            Command::LastModelForProvider(..) => "chat db: LastModelForProvider",
-            Command::ListRestoreSessions(..) => "chat db: ListRestoreSessions",
-            Command::CloseOpenAsks(..) => "chat db: CloseOpenAsks",
-            Command::SaveAccountHandoff(..) => "chat db: SaveAccountHandoff",
-            Command::SavedAccountHandoff(..) => "chat db: SavedAccountHandoff",
-            Command::ClearAccountHandoff(..) => "chat db: ClearAccountHandoff",
-            Command::SetSessionPage(..) => "chat db: SetSessionPage",
-            Command::SessionPageOf(..) => "chat db: SessionPageOf",
-            Command::Append(..) => "chat db: Append",
-            Command::AppendIfStateAt(..) => "chat db: AppendIfStateAt",
-            Command::AppendMany(..) => "chat db: AppendMany",
-            Command::EventCount(..) => "chat db: EventCount",
-            Command::TimelineCount(..) => "chat db: TimelineCount",
-            Command::FollowedTo(..) => "chat db: FollowedTo",
-            Command::ImportedBy(..) => "chat db: ImportedBy",
-            Command::MarkImported(..) => "chat db: MarkImported",
-            Command::MoveSession(..) => "chat db: MoveSession",
-            Command::RememberFollowed(..) => "chat db: RememberFollowed",
-            Command::WasDrivenHere(..) => "chat db: WasDrivenHere",
-            Command::BeginDriving(..) => "chat db: BeginDriving",
-            Command::EndDriving(..) => "chat db: EndDriving",
-            Command::DrivenFrom(..) => "chat db: DrivenFrom",
-            Command::StillDriving(..) => "chat db: StillDriving",
-            Command::SessionStatus(..) => "chat db: SessionStatus",
-            Command::Detached(..) => "chat db: Detached",
-            Command::NoteSummaryRun(..) => "chat db: NoteSummaryRun",
-            Command::SummaryRuns(..) => "chat db: SummaryRuns",
-            Command::SteeringMenu(..) => "chat db: SteeringMenu",
-            Command::OfferedMenu(..) => "chat db: OfferedMenu",
-            Command::OfferCatalogue(..) => "chat db: OfferCatalogue",
-            Command::QueueMessage(..) => "chat db: QueueMessage",
-            Command::QueuedMessages(..) => "chat db: QueuedMessages",
-            Command::TakeHeld(..) => "chat db: TakeHeld",
-            Command::ReleaseHeld(..) => "chat db: ReleaseHeld",
-            Command::PutFirst(..) => "chat db: PutFirst",
-            Command::UnpushHeld(..) => "chat db: UnpushHeld",
-            Command::DropHeld(..) => "chat db: DropHeld",
-            Command::ForgetHeld(..) => "chat db: ForgetHeld",
-            Command::Tasks(name, ..) => return name.clone().into(),
-            Command::Shutdown => "chat db: Shutdown",
-        })
+        match self {
+            Command::Write(name, _) => name.clone(),
+            Command::Append(..) => std::borrow::Cow::Borrowed("chat db: Append"),
+            Command::AppendIfStateAt(..) => std::borrow::Cow::Borrowed("chat db: AppendIfStateAt"),
+            Command::AppendMany(..) => std::borrow::Cow::Borrowed("chat db: AppendMany"),
+            Command::Detached(..) => std::borrow::Cow::Borrowed("chat db: Detached"),
+            Command::OfferCatalogue(..) => std::borrow::Cow::Borrowed("chat db: OfferCatalogue"),
+            Command::Shutdown => std::borrow::Cow::Borrowed("chat db: Shutdown"),
+        }
     }
 }
 
@@ -210,6 +101,11 @@ struct Owner {
     worker: Mutex<Option<JoinHandle<()>>>,
     reads: Mutex<Option<std::sync::mpsc::Sender<ReadJob>>>,
     readers: Mutex<Vec<JoinHandle<()>>>,
+    /// Dedicated query-only lane for short control/metadata reads (such as
+    /// `get_session` and `queued_messages` on the send/stop path) so they
+    /// never queue behind slow snapshots, searches, or writer maintenance.
+    fast_reads: Mutex<Option<std::sync::mpsc::Sender<ReadJob>>>,
+    fast_reader: Mutex<Option<JoinHandle<()>>>,
     #[cfg(test)]
     stopped: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -224,6 +120,10 @@ impl Drop for Owner {
         // and stops.
         self.reads.lock().unwrap().take();
         for reader in self.readers.lock().unwrap().drain(..) {
+            let _ = reader.join();
+        }
+        self.fast_reads.lock().unwrap().take();
+        if let Some(reader) = self.fast_reader.lock().unwrap().take() {
             let _ = reader.join();
         }
     }
@@ -296,6 +196,21 @@ impl ChatDb {
                     .map_err(|error| error.to_string())?,
             );
         }
+        let (fast_reads, fast_queue) = std::sync::mpsc::channel::<ReadJob>();
+        let fast_reader = {
+            let reader = Store::open_reader(path, live.clone()).map_err(|error| error.to_string())?;
+            let menus = live_menus.clone();
+            thread::Builder::new()
+                .name("atelier-chat-fast-read".to_string())
+                .spawn(move || {
+                    while let Ok(job) = fast_queue.recv() {
+                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            job(&reader, &menus)
+                        }));
+                    }
+                })
+                .map_err(|error| error.to_string())?
+        };
         let worker_menus = live_menus.clone();
         let (commands, receiver) = mpsc::unbounded_channel();
         let (global, _) = broadcast::channel(1024);
@@ -321,6 +236,8 @@ impl ChatDb {
                 worker: Mutex::new(Some(worker)),
                 reads: Mutex::new(Some(reads)),
                 readers: Mutex::new(readers),
+                fast_reads: Mutex::new(Some(fast_reads)),
+                fast_reader: Mutex::new(Some(fast_reader)),
                 #[cfg(test)]
                 stopped,
             }),
@@ -330,8 +247,10 @@ impl ChatDb {
         })
     }
 
-    /// Run a read on the user pool, never queued behind the writer.
-    async fn read<T, W>(&self, work: W) -> Result<T, String>
+    async fn read_on<T, W>(
+        lane: &Mutex<Option<std::sync::mpsc::Sender<ReadJob>>>,
+        work: W,
+    ) -> Result<T, String>
     where
         T: Send + 'static,
         W: FnOnce(&Store, &LiveMenus) -> rusqlite::Result<T> + Send + 'static,
@@ -344,9 +263,7 @@ impl ChatDb {
             name_a_heavy_read(std::any::type_name::<W>(), before);
             let _ = reply.send(answer);
         });
-        self.owner
-            .reads
-            .lock()
+        lane.lock()
             .unwrap()
             .as_ref()
             .ok_or_else(|| "chat database readers stopped".to_string())?
@@ -355,6 +272,25 @@ impl ChatDb {
         receive
             .await
             .map_err(|_| "chat database reader stopped before replying".to_string())?
+    }
+
+    /// Run a read on the user pool, never queued behind the writer.
+    async fn read<T, W>(&self, work: W) -> Result<T, String>
+    where
+        T: Send + 'static,
+        W: FnOnce(&Store, &LiveMenus) -> rusqlite::Result<T> + Send + 'static,
+    {
+        Self::read_on(&self.owner.reads, work).await
+    }
+
+    /// Run a short control/metadata read on the dedicated fast-read lane so it
+    /// never waits behind slow snapshots/searches or the writer thread.
+    async fn fast_read<T, W>(&self, work: W) -> Result<T, String>
+    where
+        T: Send + 'static,
+        W: FnOnce(&Store, &LiveMenus) -> rusqlite::Result<T> + Send + 'static,
+    {
+        Self::read_on(&self.owner.fast_reads, work).await
     }
 
     async fn request<T>(&self, make: impl FnOnce(Reply<T>) -> Command) -> Result<T, String> {
@@ -368,14 +304,54 @@ impl ChatDb {
             .map_err(|_| "chat database worker stopped before replying".to_string())?
     }
 
-    pub async fn create_session(&self, session: Session) -> Result<(), String> {
-        self.request(|reply| Command::CreateSession(session, reply))
+    async fn write_raw<T: Send + 'static>(
+        &self,
+        name: impl Into<std::borrow::Cow<'static, str>>,
+        work: impl FnOnce(&mut Store, &LiveMenus) -> Result<T, String> + Send + 'static,
+    ) -> Result<T, String> {
+        let (reply, receive) = oneshot::channel();
+        self.owner
+            .commands
+            .send(Command::Write(
+                name.into(),
+                Box::new(move |store, menus| {
+                    let _ = reply.send(work(store, menus));
+                }),
+            ))
+            .map_err(|_| "chat database worker stopped".to_string())?;
+        receive
             .await
+            .map_err(|_| "chat database worker stopped before replying".to_string())?
+    }
+
+    async fn write<T: Send + 'static>(
+        &self,
+        name: &'static str,
+        work: impl FnOnce(&mut Store, &LiveMenus) -> rusqlite::Result<T> + Send + 'static,
+    ) -> Result<T, String> {
+        self.write_raw(name, move |store, menus| {
+            work(store, menus).map_err(|error| error.to_string())
+        })
+        .await
+    }
+
+    pub async fn create_session(&self, session: Session) -> Result<(), String> {
+        self.write("chat db: CreateSession", move |store, _| {
+            store.create_session(&session)
+        })
+        .await
     }
 
     pub async fn delete_session(&self, id: String) -> Result<(), String> {
-        self.request(|reply| Command::DeleteSession(id, reply))
-            .await
+        self.write("chat db: DeleteSession", move |store, menus| {
+            store.delete_session_with(&id, |transaction| {
+                let mut live_menus = menus.lock().unwrap();
+                transaction.commit()?;
+                live_menus.remove(&id);
+                Ok(())
+            })
+        })
+        .await
     }
 
     /// Run maintenance on the writer, between appends: archiving or restoring a
@@ -384,11 +360,12 @@ impl ChatDb {
         &self,
         work: impl FnOnce(&mut Store) -> Result<serde_json::Value, String> + Send + 'static,
     ) -> Result<serde_json::Value, String> {
-        self.request(|reply| Command::Maintenance(Box::new(work), reply)).await
+        self.write_raw("chat db: Maintenance", move |store, _| work(store))
+            .await
     }
 
     pub async fn get_session(&self, id: String) -> Result<Option<Session>, String> {
-        self.request(|reply| Command::GetSession(id, reply)).await
+        self.fast_read(move |store, _| store.get_session(&id)).await
     }
 
     /// Change tasks on the writer, between appends (workbench/tasks).
@@ -396,21 +373,8 @@ impl ChatDb {
     where
         W: FnOnce(&Store) -> T + Send + 'static,
     {
-        let (sender, receiver) = oneshot::channel();
         let name = work_name("chat db write", std::any::type_name::<W>());
-        self.request(|reply| {
-            Command::Tasks(
-                name,
-                Box::new(move |store| {
-                    let _ = sender.send(work(store));
-                }),
-                reply,
-            )
-        })
-        .await?;
-        receiver
-            .await
-            .map_err(|_| "the task write stopped before replying".to_string())
+        self.write_raw(name, move |store, _| Ok(work(store))).await
     }
 
     /// Read tasks on the user pool.
@@ -423,25 +387,32 @@ impl ChatDb {
 
     /// What has already been said about each chat, and to whom.
     pub async fn notices(&self) -> Result<HashMap<String, Notice>, String> {
-        self.request(Command::Notices).await
+        self.fast_read(|store, _| store.notices()).await
     }
 
     /// Write down that the user has read these chats, in the states given.
     /// The user knows what the chat last had to say, whatever it was.
     pub async fn mark_told(&self, session_id: String) -> Result<(), String> {
-        self.request(|reply| Command::MarkTold(session_id, reply)).await
+        self.write("chat db: MarkTold", move |store, _| {
+            store.mark_told(&session_id)
+        })
+        .await
     }
 
     pub async fn mark_read(&self, states: Vec<(String, String)>, at: String) -> Result<(), String> {
-        self.request(|reply| Command::MarkRead(states, at, reply))
-            .await
+        self.write("chat db: MarkRead", move |store, _| {
+            store.mark_read(&states, &at)
+        })
+        .await
     }
 
     /// Forget everything said about every chat in one project, for when the
     /// project is deleted and nothing will announce them again.
     pub async fn forget_notices_for_project(&self, project_id: String) -> Result<usize, String> {
-        self.request(|reply| Command::ForgetNoticesForProject(project_id, reply))
-            .await
+        self.write("chat db: ForgetNoticesForProject", move |store, _| {
+            store.forget_notices_for_project(&project_id)
+        })
+        .await
     }
 
     /// Write down that a device has been told about this chat, in this state.
@@ -451,15 +422,17 @@ impl ChatDb {
         state: String,
         at: String,
     ) -> Result<(), String> {
-        self.request(|reply| Command::MarkAnnounced(session_id, state, at, reply))
-            .await
+        self.write("chat db: MarkAnnounced", move |store, _| {
+            store.mark_announced(&session_id, &state, &at)
+        })
+        .await
     }
 
     pub async fn session_by_external_id(
         &self,
         external_id: String,
     ) -> Result<Option<Session>, String> {
-        self.request(|reply| Command::SessionByExternalId(external_id, reply))
+        self.fast_read(move |store, _| store.session_by_external_id(&external_id))
             .await
     }
 
@@ -469,23 +442,41 @@ impl ChatDb {
         patch: SessionPatch,
         touch_at: Option<String>,
     ) -> Result<(), String> {
-        self.request(|reply| Command::UpdateSession(id, patch, touch_at, reply))
-            .await
+        self.write("chat db: UpdateSession", move |store, menus| {
+            // A chat moved to another provider is offered that provider's
+            // choices, never the ones the one it left announced.
+            let moved = patch.provider.is_some();
+            let mut live_menus = moved.then(|| menus.lock().unwrap());
+            let result = store.update_session(&id, patch, touch_at.as_deref());
+            if result.is_ok() {
+                if let Some(live_menus) = live_menus.as_mut() {
+                    live_menus.remove(&id);
+                }
+            }
+            result
+        })
+        .await
     }
 
     pub async fn mark_spoke(&self, id: String, at: String) -> Result<(), String> {
-        self.request(|reply| Command::MarkSpoke(id, at, reply))
-            .await
+        self.write("chat db: MarkSpoke", move |store, _| {
+            store.mark_spoke(&id, &at)
+        })
+        .await
     }
 
     pub async fn correct_folders(&self, found: Vec<(String, String, String)>) -> Result<usize, String> {
-        self.request(|reply| Command::CorrectFolders(found, reply))
-            .await
+        self.write("chat db: CorrectFolders", move |store, _| {
+            store.correct_folders(&found)
+        })
+        .await
     }
 
     pub async fn mark_begun_by(&self, id: String, who: String) -> Result<(), String> {
-        self.request(|reply| Command::MarkBegunBy(id, who, reply))
-            .await
+        self.write("chat db: MarkBegunBy", move |store, _| {
+            store.mark_begun_by(&id, &who)
+        })
+        .await
     }
 
     /// The chats in the middle of a turn, by id.
@@ -537,8 +528,8 @@ impl ChatDb {
     pub async fn becomes(&self, session_id: &str, state: &str) {
         if state == "dormant" {
             drop(self.lease_of(session_id));
-            // Answered after the writer has told of the agent's end.
-            self.session_status(session_id.to_string()).await.unwrap();
+            // Wait for the writer to finish handling the fire-and-forget Detached command.
+            self.write("chat db: Sync", |_, _| Ok(())).await.unwrap();
             return;
         }
         if !self.live.is_attached(session_id) {
@@ -577,12 +568,12 @@ impl ChatDb {
     }
 
     pub async fn list_sessions(&self, project_id: Option<String>) -> Result<Vec<Session>, String> {
-        self.request(|reply| Command::ListSessions(project_id, reply))
+        self.fast_read(move |store, _| store.list_sessions(project_id.as_deref()))
             .await
     }
 
     pub async fn last_model_for_provider(&self, provider: String) -> Result<Option<String>, String> {
-        self.request(|reply| Command::LastModelForProvider(provider, reply))
+        self.fast_read(move |store, _| store.last_model_for_provider(&provider))
             .await
     }
 
@@ -592,12 +583,18 @@ impl ChatDb {
         everything: bool,
         others: Vec<std::path::PathBuf>,
     ) -> Result<Vec<Session>, String> {
-        self.request(|reply| Command::ListRestoreSessions(project_id, everything, others, reply))
-            .await
+        // Restore listing can invoke `git worktree list` and filesystem probes
+        // per project, so it belongs on the heavy reader pool rather than the
+        // dedicated fast-read lane.
+        self.read(move |store, _| {
+            store.list_restore_sessions(project_id.as_deref(), everything, &others)
+        })
+        .await
     }
 
     pub async fn close_open_asks(&self) -> Result<(), String> {
-        self.request(Command::CloseOpenAsks).await
+        self.write("chat db: CloseOpenAsks", |store, _| store.close_open_asks())
+            .await
     }
 
     pub async fn search(&self, query: String, limit: usize) -> Result<Vec<SearchHit>, String> {
@@ -627,19 +624,30 @@ impl ChatDb {
         self.read(move |store, _| store.last_reply(&id)).await
     }
     pub async fn save_account_handoff(&self, id: String, context: String) -> Result<(), String> {
-        self.request(|reply| Command::SaveAccountHandoff(id, context, reply)).await
+        self.write("chat db: SaveAccountHandoff", move |store, _| {
+            store.save_account_handoff(&id, &context)
+        })
+        .await
     }
     pub async fn saved_account_handoff(&self, id: String) -> Result<Option<String>, String> {
-        self.request(|reply| Command::SavedAccountHandoff(id, reply)).await
+        self.fast_read(move |store, _| store.saved_account_handoff(&id))
+            .await
     }
     pub async fn clear_account_handoff(&self, id: String) -> Result<(), String> {
-        self.request(|reply| Command::ClearAccountHandoff(id, reply)).await
+        self.write("chat db: ClearAccountHandoff", move |store, _| {
+            store.clear_account_handoff(&id)
+        })
+        .await
     }
     pub async fn set_session_page(&self, id: String, page: SessionPage) -> Result<(), String> {
-        self.request(|reply| Command::SetSessionPage(id, page, reply)).await
+        self.write("chat db: SetSessionPage", move |store, _| {
+            store.set_session_page(&id, &page)
+        })
+        .await
     }
     pub async fn session_page(&self, id: String) -> Result<Option<SessionPage>, String> {
-        self.request(|reply| Command::SessionPageOf(id, reply)).await
+        self.fast_read(move |store, _| store.session_page(&id))
+            .await
     }
     pub async fn spend(&self) -> Result<Vec<Spend>, String> {
         self.read(|store, _| store.spend()).await
@@ -744,47 +752,58 @@ impl ChatDb {
     }
 
     pub async fn event_count(&self, session_id: String) -> Result<i64, String> {
-        self.request(|reply| Command::EventCount(session_id, reply))
+        self.fast_read(move |store, _| store.event_count(&session_id))
             .await
     }
     pub async fn timeline_count(&self, session_id: String) -> Result<i64, String> {
-        self.request(|reply| Command::TimelineCount(session_id, reply))
+        self.fast_read(move |store, _| store.timeline_count(&session_id))
             .await
     }
     pub async fn followed_to(&self, session_id: String) -> Result<Option<i64>, String> {
-        self.request(|reply| Command::FollowedTo(session_id, reply))
+        self.fast_read(move |store, _| store.followed_to(&session_id))
             .await
     }
     pub async fn imported_by(&self, session_id: String) -> Result<Option<i64>, String> {
-        self.request(|reply| Command::ImportedBy(session_id, reply))
+        self.fast_read(move |store, _| store.imported_by(&session_id))
             .await
     }
     pub async fn move_session(&self, session_id: String, cwd: String) -> Result<usize, String> {
-        self.request(|reply| Command::MoveSession(session_id, cwd, reply)).await
+        self.write("chat db: MoveSession", move |store, _| {
+            store.move_session(&session_id, &cwd)
+        })
+        .await
     }
 
     pub async fn mark_imported(&self, session_id: String) -> Result<(), String> {
-        self.request(|reply| Command::MarkImported(session_id, reply))
-            .await
+        self.write("chat db: MarkImported", move |store, _| {
+            store.mark_imported(&session_id).map(|_| ())
+        })
+        .await
     }
     pub async fn remember_followed(&self, session_id: String, at: i64) -> Result<(), String> {
-        self.request(|reply| Command::RememberFollowed(session_id, at, reply))
-            .await
+        self.write("chat db: RememberFollowed", move |store, _| {
+            store.remember_followed(&session_id, at).map(|_| ())
+        })
+        .await
     }
     pub async fn begin_driving(&self, session_id: String, from: i64) -> Result<(), String> {
-        self.request(|reply| Command::BeginDriving(session_id, from, reply))
-            .await
+        self.write("chat db: BeginDriving", move |store, _| {
+            store.begin_driving(&session_id, from).map(|_| ())
+        })
+        .await
     }
     pub async fn end_driving(&self, session_id: String) -> Result<(), String> {
-        self.request(|reply| Command::EndDriving(session_id, reply))
-            .await
+        self.write("chat db: EndDriving", move |store, _| {
+            store.end_driving(&session_id).map(|_| ())
+        })
+        .await
     }
     pub async fn driven_from(&self, session_id: String) -> Result<Option<i64>, String> {
-        self.request(|reply| Command::DrivenFrom(session_id, reply))
+        self.fast_read(move |store, _| store.driven_from(&session_id))
             .await
     }
     pub async fn still_driving(&self) -> Result<Vec<String>, String> {
-        self.request(Command::StillDriving).await
+        self.fast_read(|store, _| store.still_driving()).await
     }
     pub async fn open_questions(&self, session_id: String) -> Result<Vec<serde_json::Value>, String> {
         self.read(move |store, _| store.open_questions(&session_id)).await
@@ -803,7 +822,7 @@ impl ChatDb {
         .await
     }
     pub async fn was_driven_here(&self, session_id: String) -> Result<bool, String> {
-        self.request(|reply| Command::WasDrivenHere(session_id, reply))
+        self.fast_read(move |store, _| store.was_driven_here(&session_id))
             .await
     }
     pub fn session_activity(&self, session_id: &str) -> SessionActivity {
@@ -813,7 +832,7 @@ impl ChatDb {
         &self,
         session_id: String,
     ) -> Result<Option<serde_json::Value>, String> {
-        self.request(|reply| Command::SessionStatus(session_id, reply))
+        self.fast_read(move |store, _| store.session_status(&session_id))
             .await
     }
     /// The activity of every chat that has an agent. It is behind every
@@ -831,11 +850,13 @@ impl ChatDb {
         at: String,
         ms: i64,
     ) -> Result<(), String> {
-        self.request(|reply| Command::NoteSummaryRun(project, session_id, at, ms, reply))
-            .await
+        self.write("chat db: NoteSummaryRun", move |store, _| {
+            store.note_summary_run(&project, &session_id, &at, ms)
+        })
+        .await
     }
     pub async fn summary_runs(&self, project: String, limit: usize) -> Result<Vec<i64>, String> {
-        self.request(|reply| Command::SummaryRuns(project, limit, reply))
+        self.fast_read(move |store, _| store.summary_runs(&project, limit))
             .await
     }
 
@@ -850,8 +871,11 @@ impl ChatDb {
     }
 
     pub async fn steering_menu(&self, session_id: String) -> Result<serde_json::Value, String> {
-        self.request(|reply| Command::SteeringMenu(session_id, reply))
-            .await
+        self.fast_read(move |store, menus| {
+            let live = menus.lock().unwrap().get(&session_id).cloned();
+            steering_menu(store, live.as_ref(), &session_id)
+        })
+        .await
     }
 
     /// The choices a chat is offered, including those a stopped chat is
@@ -876,8 +900,11 @@ impl ChatDb {
     }
 
     pub async fn offered_menu(&self, session_id: String) -> Result<serde_json::Value, String> {
-        self.request(|reply| Command::OfferedMenu(session_id, reply))
-            .await
+        self.fast_read(move |store, menus| {
+            let menus = menus.lock().unwrap().clone();
+            Ok(offered_menu(store, &menus, &session_id))
+        })
+        .await
     }
 
     /// Hold one message the user wrote but has not sent (bw-r54j.1).
@@ -891,15 +918,17 @@ impl ChatDb {
         from: Option<serde_json::Value>,
         at: String,
     ) -> Result<serde_json::Value, String> {
-        self.request(|reply| Command::QueueMessage(session_id, id, text, images, parts, from, at, reply))
-            .await
+        self.write("chat db: QueueMessage", move |store, _| {
+            store.queue_message(&session_id, &id, &text, &images, parts.as_ref(), from.as_ref(), &at)
+        })
+        .await
     }
 
     pub async fn queued_messages(
         &self,
         session_id: String,
     ) -> Result<Vec<serde_json::Value>, String> {
-        self.request(|reply| Command::QueuedMessages(session_id, reply))
+        self.fast_read(move |store, _| store.queued_messages(&session_id))
             .await
     }
 
@@ -909,8 +938,10 @@ impl ChatDb {
         session_id: String,
         id: Option<String>,
     ) -> Result<Option<serde_json::Value>, String> {
-        self.request(|reply| Command::TakeHeld(session_id, id, reply))
-            .await
+        self.write("chat db: TakeHeld", move |store, _| {
+            store.take_queued(&session_id, id.as_deref())
+        })
+        .await
     }
 
     /// Move a queued message to the front of the queue; nothing when it is
@@ -920,17 +951,27 @@ impl ChatDb {
         session_id: String,
         id: String,
     ) -> Result<Option<serde_json::Value>, String> {
-        self.request(|reply| Command::PutFirst(session_id, id, reply))
-            .await
+        self.write("chat db: PutFirst", move |store, _| {
+            store.put_first(&session_id, &id)
+        })
+        .await
     }
 
-    pub async fn unpush_queued(&self, session_id: String,
+    pub async fn unpush_queued(
+        &self,
+        session_id: String,
     ) -> Result<Vec<serde_json::Value>, String> {
-        self.request(|reply| Command::UnpushHeld(session_id, reply)).await
+        self.write("chat db: UnpushHeld", move |store, _| {
+            store.unpush_queued(&session_id)
+        })
+        .await
     }
 
     pub async fn release_queued(&self, id: String) -> Result<(), String> {
-        self.request(|reply| Command::ReleaseHeld(id, reply)).await
+        self.write("chat db: ReleaseHeld", move |store, _| {
+            store.release_queued(&id)
+        })
+        .await
     }
 
     pub async fn drop_queued(
@@ -938,12 +979,17 @@ impl ChatDb {
         session_id: String,
         id: String,
     ) -> Result<Option<serde_json::Value>, String> {
-        self.request(|reply| Command::DropHeld(session_id, id, reply))
-            .await
+        self.write("chat db: DropHeld", move |store, _| {
+            store.drop_queued(&session_id, &id)
+        })
+        .await
     }
 
     pub async fn forget_queued(&self, id: String) -> Result<(), String> {
-        self.request(|reply| Command::ForgetHeld(id, reply)).await
+        self.write("chat db: ForgetHeld", move |store, _| {
+            store.forget_queued(&id)
+        })
+        .await
     }
 
     pub async fn snapshot(&self, session_id: String) -> Result<SnapshotParts, String> {
@@ -1076,10 +1122,6 @@ fn name_a_heavy_read(asked_by: &'static str, before: Option<crate::maintenance::
     if read >= HEAVY_READ {
         tracing::info!(asked_by, mb = read / (1024 * 1024), "a heavy read of the chat database");
     }
-}
-
-fn respond<T>(reply: Reply<T>, result: rusqlite::Result<T>) {
-    let _ = reply.send(result.map_err(|error| error.to_string()));
 }
 
 fn string(event: &Event, name: &str) -> Option<String> {
@@ -1724,11 +1766,11 @@ fn offered_menu(
 
 fn steering_menu(
     store: &Store,
-    live_menus: &HashMap<String, Event>,
+    live: Option<&Event>,
     session_id: &str,
 ) -> rusqlite::Result<serde_json::Value> {
     let selected = store.steering_menu(session_id)?;
-    let Some(live) = live_menus.get(session_id) else {
+    let Some(live) = live else {
         return Ok(selected);
     };
     let mut menu = live.fields.clone();
@@ -1807,9 +1849,6 @@ fn run(
             tracing::warn!(%error, "could not store a streamed reply's text");
         }
         drop(waited);
-        // Locked for one command at a time; a reader copies the menus and
-        // releases the lock.
-        let mut live_menus = shared_menus.lock().unwrap();
         // Checked here, in the writer, so nothing lands between the check and
         // the append.
         let command = match command {
@@ -1853,69 +1892,16 @@ fn run(
         match command {
             // Made an append above.
             Command::Detached(..) => {}
-            Command::CreateSession(session, reply) => {
-                respond(reply, store.create_session(&session))
+            Command::Write(_, work) => {
+                work(&mut store, &shared_menus);
             }
-            Command::DeleteSession(id, reply) => {
-                let result = store.delete_session(&id);
-                if result.is_ok() {
-                    live_menus.remove(&id);
-                }
-                respond(reply, result)
-            }
-            Command::Tasks(_, work, reply) => {
-                work(&store);
-                let _ = reply.send(Ok(()));
-            }
-            Command::Maintenance(work, reply) => {
-                let _ = reply.send(work(&mut store));
-            }
-            Command::GetSession(id, reply) => respond(reply, store.get_session(&id)),
-            Command::Notices(reply) => respond(reply, store.notices()),
-            Command::MarkTold(session_id, reply) => respond(reply, store.mark_told(&session_id)),
-            Command::MarkRead(states, at, reply) => respond(reply, store.mark_read(&states, &at)),
-            Command::ForgetNoticesForProject(project_id, reply) => {
-                respond(reply, store.forget_notices_for_project(&project_id))
-            }
-            Command::MarkAnnounced(session_id, state, at, reply) => {
-                respond(reply, store.mark_announced(&session_id, &state, &at))
-            }
-            Command::SessionByExternalId(id, reply) => {
-                respond(reply, store.session_by_external_id(&id))
-            }
-            Command::UpdateSession(id, patch, touch_at, reply) => {
-                // A chat moved to another provider is offered that provider's
-                // choices, never the ones the one it left announced.
-                let moved = patch.provider.is_some();
-                let result = store.update_session(&id, patch, touch_at.as_deref());
-                if moved && result.is_ok() {
-                    live_menus.remove(&id);
-                }
-                respond(reply, result)
-            }
-            Command::MarkSpoke(id, at, reply) => respond(reply, store.mark_spoke(&id, &at)),
-            Command::CorrectFolders(found, reply) => respond(reply, store.correct_folders(&found)),
-            Command::MarkBegunBy(id, who, reply) => {
-                respond(reply, store.mark_begun_by(&id, &who))
-            }
-            Command::LastModelForProvider(provider, reply) => {
-                respond(reply, store.last_model_for_provider(&provider))
-            }
-            Command::ListSessions(project_id, reply) => {
-                respond(reply, store.list_sessions(project_id.as_deref()))
-            }
-            Command::ListRestoreSessions(project_id, everything, others, reply) => respond(
-                reply,
-                store.list_restore_sessions(project_id.as_deref(), everything, &others),
-            ),
-            Command::CloseOpenAsks(reply) => respond(reply, store.close_open_asks()),
-            Command::SaveAccountHandoff(id, context, reply) => respond(reply, store.save_account_handoff(&id, &context)),
-            Command::SavedAccountHandoff(id, reply) => respond(reply, store.saved_account_handoff(&id)),
-            Command::ClearAccountHandoff(id, reply) => respond(reply, store.clear_account_handoff(&id)),
-            Command::SetSessionPage(id, page, reply) => respond(reply, store.set_session_page(&id, &page)),
-            Command::SessionPageOf(id, reply) => respond(reply, store.session_page(&id)),
             Command::Append(event, reply) => {
                 let lifecycle_before = agent_lifecycles.clone();
+                let is_menu = event.kind == EventKind::SessionMenu;
+                // Hold `shared_menus` across commit + map update whenever a
+                // `session.menu` commits so `snapshot()` cannot pair an old
+                // menu with a WAL watermark that already covers this seq.
+                let mut menu_guard = is_menu.then(|| shared_menus.lock().unwrap());
                 let result =
                     canonical_event(&store, &mut agent_lifecycles, event).and_then(|prepared| {
                         match prepared {
@@ -1934,17 +1920,20 @@ fn run(
                     });
                 match result {
                     Ok(Some((session_id, seq, mut event))) => {
-                        preserve_shared_library(&mut event, live_menus.get(&session_id));
-                        if event.kind == EventKind::SessionMenu {
-                            take_menu(&store, &mut live_menus, &session_id, &mut event);
+                        if let Some(live_menus) = menu_guard.as_mut() {
+                            preserve_shared_library(&mut event, live_menus.get(&session_id));
+                            take_menu(&store, live_menus, &session_id, &mut event);
                         }
+                        drop(menu_guard);
                         publish_event(&global, &sessions, session_id, seq, event.clone());
                         let _ = reply.send(Ok(Some(event)));
                     }
                     Ok(None) => {
+                        drop(menu_guard);
                         let _ = reply.send(Ok(None));
                     }
                     Err(error) => {
+                        drop(menu_guard);
                         agent_lifecycles = lifecycle_before;
                         let _ = reply.send(Err(error));
                     }
@@ -1963,6 +1952,11 @@ fn run(
                         name_agents_started_in_batch(&mut prepared);
                         prepared
                     });
+                let touches_menus = matches!(batch, Batch::MoveProvider { .. })
+                    || prepared
+                        .as_ref()
+                        .is_ok_and(|items| items.iter().flatten().any(|(_, e)| e.kind == EventKind::SessionMenu));
+                let mut menu_guard = None;
                 let result = prepared.and_then(|prepared| {
                     store
                         .begin_event_batch()
@@ -2003,7 +1997,13 @@ fn run(
                             return Err(error.to_string());
                         }
                     }
+                    // Lock `shared_menus` before committing when this batch
+                    // updates menus so `snapshot()` stays atomic with the commit.
+                    if touches_menus {
+                        menu_guard = Some(shared_menus.lock().unwrap());
+                    }
                     if let Err(error) = store.commit_event_batch() {
+                        menu_guard = None;
                         store.rollback_event_batch();
                         return Err(error.to_string());
                     }
@@ -2011,16 +2011,19 @@ fn run(
                 });
                 match result {
                     Ok(mut stored) => {
-                        if let Batch::MoveProvider { session_id, .. } = &batch {
-                            live_menus.remove(session_id);
-                        }
-                        let count = stored.len();
-                        for (session_id, _, event) in &mut stored {
-                            preserve_shared_library(event, live_menus.get(session_id));
-                            if event.kind == EventKind::SessionMenu {
-                                take_menu(&store, &mut live_menus, session_id, event);
+                        if let Some(live_menus) = menu_guard.as_mut() {
+                            if let Batch::MoveProvider { session_id, .. } = &batch {
+                                live_menus.remove(session_id);
+                            }
+                            for (session_id, _, event) in &mut stored {
+                                if event.kind == EventKind::SessionMenu {
+                                    preserve_shared_library(event, live_menus.get(session_id));
+                                    take_menu(&store, live_menus, session_id, event);
+                                }
                             }
                         }
+                        drop(menu_guard);
+                        let count = stored.len();
                         if matches!(batch, Batch::Replay) {
                             let mut ranges = HashMap::<String, (i64, i64, Event)>::new();
                             for (session_id, seq, event) in stored {
@@ -2062,82 +2065,12 @@ fn run(
                     }
                 }
             }
-            Command::EventCount(session_id, reply) => {
-                respond(reply, store.event_count(&session_id))
-            }
-            Command::TimelineCount(session_id, reply) => {
-                respond(reply, store.timeline_count(&session_id))
-            }
-            Command::FollowedTo(session_id, reply) => {
-                respond(reply, store.followed_to(&session_id))
-            }
-            Command::ImportedBy(session_id, reply) => {
-                respond(reply, store.imported_by(&session_id))
-            }
-            Command::MoveSession(session_id, cwd, reply) => {
-                respond(reply, store.move_session(&session_id, &cwd))
-            }
-            Command::MarkImported(session_id, reply) => {
-                respond(reply, store.mark_imported(&session_id).map(|_| ()))
-            }
-            Command::RememberFollowed(session_id, at, reply) => {
-                respond(reply, store.remember_followed(&session_id, at).map(|_| ()))
-            }
-            Command::WasDrivenHere(session_id, reply) => {
-                respond(reply, store.was_driven_here(&session_id))
-            }
-            Command::BeginDriving(session_id, from, reply) => {
-                respond(reply, store.begin_driving(&session_id, from).map(|_| ()))
-            }
-            Command::EndDriving(session_id, reply) => {
-                respond(reply, store.end_driving(&session_id).map(|_| ()))
-            }
-            Command::DrivenFrom(session_id, reply) => {
-                respond(reply, store.driven_from(&session_id))
-            }
-            Command::StillDriving(reply) => respond(reply, store.still_driving()),
-            Command::SessionStatus(session_id, reply) => {
-                respond(reply, store.session_status(&session_id))
-            }
-            Command::NoteSummaryRun(project, session_id, at, ms, reply) => respond(
-                reply,
-                store.note_summary_run(&project, &session_id, &at, ms),
-            ),
-            Command::SummaryRuns(project, limit, reply) => {
-                respond(reply, store.summary_runs(&project, limit))
-            }
-            Command::QueueMessage(session_id, id, text, images, parts, from, at, reply) => respond(
-                reply,
-                store.queue_message(&session_id, &id, &text, &images, parts.as_ref(), from.as_ref(), &at),
-            ),
-            Command::QueuedMessages(session_id, reply) => {
-                respond(reply, store.queued_messages(&session_id))
-            }
-            Command::TakeHeld(session_id, id, reply) => {
-                respond(reply, store.take_queued(&session_id, id.as_deref()))
-            }
-            Command::ReleaseHeld(id, reply) => respond(reply, store.release_queued(&id)),
-            Command::PutFirst(session_id, id, reply) => {
-                respond(reply, store.put_first(&session_id, &id))
-            }
-            Command::UnpushHeld(session_id, reply) => {
-                respond(reply, store.unpush_queued(&session_id))
-            }
-            Command::DropHeld(session_id, id, reply) => {
-                respond(reply, store.drop_queued(&session_id, &id))
-            }
-            Command::ForgetHeld(id, reply) => respond(reply, store.forget_queued(&id)),
-            Command::SteeringMenu(session_id, reply) => {
-                respond(reply, steering_menu(&store, &live_menus, &session_id))
-            }
-            Command::OfferedMenu(session_id, reply) => {
-                let _ = reply.send(Ok(offered_menu(&store, &live_menus, &session_id)));
-            }
             Command::OfferCatalogue(session_id, menu, shared, reply) => {
                 let answered = menu.is_some();
                 if let Some(menu) = &menu {
                     remember_catalogue(&store, &session_id, menu);
                 }
+                let live_menus = shared_menus.lock().unwrap().clone();
                 // A chat whose own session named the provider's models and
                 // commands -- one that woke meanwhile -- already shows them.
                 // Any other, asleep, stopped or failed, is offered these. Never
@@ -2198,7 +2131,6 @@ fn run(
             Command::Shutdown => break,
             Command::AppendIfStateAt(..) => unreachable!("made an append above"),
         }
-        drop(live_menus);
     }
 }
 
@@ -2208,10 +2140,23 @@ fn run(
 /// watermark. A chat whose id rows are not filled yet is read without filling
 /// them; the writer's background fill does that.
 fn snapshot(store: &Store, menus: &LiveMenus, session_id: &str) -> rusqlite::Result<SnapshotParts> {
-    let menus = menus.lock().unwrap().clone();
     store.begin_read()?;
     let result = (|| {
         let started = std::time::Instant::now();
+        // `BEGIN DEFERRED` only pins a SQLite WAL read snapshot on its first
+        // table read. Perform a lightweight indexed probe and clone `menus`
+        // under the same mutex that menu-changing commits hold, so the cloned
+        // live menu and the transaction's watermark are always mutually
+        // consistent.
+        let menus = {
+            let guard = menus.lock().unwrap();
+            let _ = store.connection().query_row(
+                "SELECT 1 FROM session WHERE id = ?1",
+                [session_id],
+                |_| Ok(()),
+            );
+            guard.clone()
+        };
         let live = live_steering_menu(store, &menus, session_id);
         let history = view_with_live_menu(store.view_events(session_id)?, live.as_ref());
         let after_history = started.elapsed();
@@ -2260,15 +2205,154 @@ mod tests {
         list_open_tasks(&database).await;
         database.write_tasks(|store| store.connection().execute_batch("SELECT 1")).await.unwrap().unwrap();
         database.notices().await.unwrap();
+        database.mark_told("chat-io".into()).await.unwrap();
 
         let names: Vec<String> = crate::io_count::report().into_iter().map(|job| job.name).collect();
         for expected in [
             "chat db read: tests::list_open_tasks",
+            "chat db read: ChatDb::notices",
             "chat db write: tests::the_io_report_names_the_function_that_asked_for_each_read_and_write",
-            "chat db: Notices",
+            "chat db: MarkTold",
         ] {
             assert!(names.iter().any(|name| name == expected), "{expected} is not in the I/O report: {names:?}");
         }
+    }
+
+    /// Control/metadata reads execute on the dedicated fast-read lane and never
+    /// stall behind a slow writer OR saturated heavy readers.
+    #[tokio::test]
+    async fn read_queries_do_not_block_behind_a_slow_writer_command() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = ChatDb::fixture(&directory);
+        let entered = Arc::new(std::sync::Barrier::new(2 + READERS));
+        let release = Arc::new(std::sync::Barrier::new(2 + READERS));
+
+        let writer_db = database.clone();
+        let entered_w = entered.clone();
+        let release_w = release.clone();
+        let held_writer = tokio::spawn(async move {
+            writer_db
+                .maintenance(move |_| {
+                    entered_w.wait();
+                    release_w.wait();
+                    Ok(json!({ "ok": true }))
+                })
+                .await
+                .unwrap()
+        });
+
+        let held_readers: Vec<_> = (0..READERS)
+            .map(|_| {
+                let reader_db = database.clone();
+                let entered_r = entered.clone();
+                let release_r = release.clone();
+                tokio::spawn(async move {
+                    reader_db
+                        .read(move |_, _| {
+                            entered_r.wait();
+                            release_r.wait();
+                            Ok(())
+                        })
+                        .await
+                        .unwrap()
+                })
+            })
+            .collect();
+
+        // Wait until the writer AND every heavy reader are blocked.
+        tokio::task::spawn_blocking(move || entered.wait()).await.unwrap();
+
+        // Every control/metadata read must complete promptly via the fast-read lane.
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(500), async {
+            assert!(database.get_session("missing".into()).await.unwrap().is_none());
+            assert!(database.list_sessions(None).await.unwrap().is_empty());
+            assert!(database.notices().await.unwrap().is_empty());
+            assert_eq!(database.event_count("missing".into()).await.unwrap(), 0);
+            assert!(database.session_status("missing".into()).await.unwrap().is_none());
+            assert!(database.queued_messages("missing".into()).await.unwrap().is_empty());
+            let _ = database.steering_menu("missing".into()).await.unwrap();
+            let _ = database.offered_menu("missing".into()).await.unwrap();
+        })
+        .await
+        .expect("control reads stalled behind the blocked writer and heavy readers");
+
+        tokio::task::spawn_blocking(move || release.wait()).await.unwrap();
+        held_writer.await.unwrap();
+        for reader in held_readers {
+            reader.await.unwrap();
+        }
+    }
+
+    /// A snapshot taken concurrently with `session.menu` commits must never
+    /// observe a watermark `seq` that includes a committed menu while carrying
+    /// an older menu in its history.
+    #[tokio::test]
+    async fn snapshot_and_menu_append_stay_mutually_consistent() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = ChatDb::fixture(&directory);
+        database
+            .create_session(Session {
+                id: "chat-menu".into(),
+                provider: "claude".into(),
+                external_id: None,
+                project_id: "p".into(),
+                project_path: "/p".into(),
+                cwd: "/p".into(),
+                model: None,
+                permission_mode: "default".into(),
+                effort: None,
+                collaboration_mode: None,
+                profile: None,
+                title: None,
+                state: "idle".into(),
+                origin: "app".into(),
+                created_at: "2026-12-31T00:00:00Z".into(),
+                last_active_at: "2026-12-31T00:00:00Z".into(),
+                last_spoke_at: None,
+                begun_by: None,
+                named_by_owner: false,
+                auto_approve: false,
+                parent_session_id: None,
+                workers: None,
+            })
+            .await
+            .unwrap();
+
+        let writer_db = database.clone();
+        let writer = tokio::spawn(async move {
+            for round in 1..=40_i64 {
+                let event: Event = serde_json::from_value(json!({
+                    "type": "session.menu",
+                    "sessionId": "chat-menu",
+                    "seq": 0,
+                    "at": format!("2026-12-31T00:00:{round:02}Z"),
+                    "models": [{"value": format!("model-{round}")}],
+                }))
+                .unwrap();
+                writer_db.append(event).await.unwrap();
+            }
+        });
+
+        for _ in 0..80 {
+            let snap = database.snapshot("chat-menu".into()).await.unwrap();
+            let watermark = snap.page.newest_seq;
+            let menu = snap.history.iter().find(|e| e.kind == EventKind::SessionMenu);
+            if watermark > 0 {
+                let menu = menu.expect("snapshot with watermark > 0 must include committed session.menu");
+                let menu_seq = menu.fields.get("seq").and_then(serde_json::Value::as_i64).unwrap_or(0);
+                let model = menu.fields["models"][0]["value"].as_str().unwrap_or("");
+                assert_eq!(
+                    menu_seq, watermark,
+                    "snapshot paired menu seq {menu_seq} with mismatched watermark {watermark}"
+                );
+                assert_eq!(
+                    model,
+                    format!("model-{watermark}"),
+                    "snapshot paired watermark {watermark} with mismatched model {model:?}"
+                );
+            }
+        }
+        writer.await.unwrap();
     }
 
     /// The record goes through the actor the way every other write does, so a

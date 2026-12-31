@@ -19,7 +19,7 @@ use std::time::Duration;
 use regex::Regex;
 
 use super::store::{trim_saves, TRIM_OVER};
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 
 /// How long to rest after measuring a chat this large, so the first fill of a
 /// large store is never the heavy read that slows the chats themselves.
@@ -236,11 +236,9 @@ impl StorageIndex {
 
     fn open(&self) -> rusqlite::Result<Connection> {
         let _opening = self.opening.lock().unwrap_or_else(|p| p.into_inner());
-        let connection = Connection::open(&self.path)?;
-        connection.busy_timeout(Duration::from_secs(10))?;
+        let connection = crate::sqlite::open_wal(&self.path)?;
         connection.execute_batch(
-            "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;
-             CREATE TABLE IF NOT EXISTS measured (
+            "CREATE TABLE IF NOT EXISTS measured (
                session_id TEXT PRIMARY KEY,
                through_seq INTEGER NOT NULL,
                bytes INTEGER NOT NULL
@@ -321,12 +319,7 @@ impl StorageIndex {
     }
 
     fn open_chats(&self) -> rusqlite::Result<Connection> {
-        let connection = Connection::open_with_flags(
-            &self.chats,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        connection.busy_timeout(Duration::from_secs(10))?;
-        Ok(connection)
+        crate::sqlite::open_read_only(&self.chats, crate::sqlite::DEFAULT_BUSY_TIMEOUT)
     }
 
     /// Catch every chat up to its newest event, and forget the chats that are
@@ -753,12 +746,10 @@ impl AssetReferences {
 
     fn open(&self) -> rusqlite::Result<Connection> {
         super::store::legacy_names::rename_asset_reference_file(&self.media, Self::FILE);
-        let connection = Connection::open(&self.path)?;
-        connection.busy_timeout(Duration::from_secs(10))?;
+        let connection = crate::sqlite::open_wal(&self.path)?;
         super::store::legacy_names::rename_asset_reference_table(&connection)?;
         connection.execute_batch(
-            "PRAGMA journal_mode = WAL;
-             CREATE TABLE IF NOT EXISTS asset_reference (
+            "CREATE TABLE IF NOT EXISTS asset_reference (
                copy TEXT NOT NULL,
                asset TEXT NOT NULL,
                PRIMARY KEY (copy, asset)

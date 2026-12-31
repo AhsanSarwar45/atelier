@@ -3,7 +3,6 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::de::DeserializeOwned;
@@ -32,9 +31,8 @@ impl Store {
     pub fn open(folder: &Path) -> Result<Self, String> {
         let file = folder.join("sift.db");
         let connect = || -> rusqlite::Result<Connection> {
-            let connection = Connection::open(&file)?;
-            connection.busy_timeout(Duration::from_secs(10))?;
-            connection.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA cache_size = -16000; PRAGMA temp_store = MEMORY;")?;
+            let connection = crate::sqlite::open_wal(&file)?;
+            connection.execute_batch("PRAGMA foreign_keys = ON; PRAGMA cache_size = -16000; PRAGMA temp_store = MEMORY;")?;
             connection.set_prepared_statement_cache_capacity(64);
             Ok(connection)
         };

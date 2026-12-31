@@ -25,7 +25,7 @@ use super::store::SearchHit;
 use crate::provider_cli::records::{Place, Words as Reading};
 use crate::provider_cli;
 use rusqlite::types::Value as Sql;
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -214,13 +214,7 @@ fn text(error: impl std::fmt::Display) -> String {
 }
 
 fn open_index(path: &Path) -> Result<Connection, String> {
-    let connection = Connection::open(path).map_err(text)?;
-    connection
-        .busy_timeout(Duration::from_secs(10))
-        .map_err(text)?;
-    connection
-        .execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")
-        .map_err(text)?;
+    let connection = crate::sqlite::open_wal(path).map_err(text)?;
     connection.execute_batch(SCHEMA).map_err(text)?;
     Ok(connection)
 }
@@ -905,14 +899,8 @@ impl SearchIndex {
 
 impl Inner {
     fn open_reader(&self) -> Result<Connection, String> {
-        let connection = Connection::open_with_flags(
-            &self.index_path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .map_err(text)?;
-        connection
-            .busy_timeout(Duration::from_secs(5))
-            .map_err(text)?;
+        let connection =
+            crate::sqlite::open_read_only(&self.index_path, Duration::from_secs(5)).map_err(text)?;
         connection
             .execute(
                 "ATTACH DATABASE ?1 AS chats",
@@ -957,12 +945,11 @@ impl Inner {
     /// connection that stays open so the count means something.
     fn chats_version(&self, kept: &mut Kept) -> Result<i64, String> {
         if kept.chats.is_none() {
-            let chats = Connection::open_with_flags(
+            let chats = crate::sqlite::open_read_only(
                 &self.chats_path,
-                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+                crate::sqlite::DEFAULT_BUSY_TIMEOUT,
             )
             .map_err(text)?;
-            chats.busy_timeout(Duration::from_secs(10)).map_err(text)?;
             kept.chats = Some(chats);
         }
         kept.chats

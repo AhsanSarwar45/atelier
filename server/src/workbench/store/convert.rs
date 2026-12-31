@@ -11,6 +11,7 @@
 use super::*;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 
 /// How many events a chat's items are built from at a time.
 const RUN: i64 = 256;
