@@ -3,7 +3,7 @@
  * message when its turn ends: six messages from two chats cost one turn.
  *
  * - A chat runs a long command. Two other chats send it three messages each
- *   with `atelier tool chat send`.
+ *   with `atelier tool chat send --queue`.
  * - The queue shows one card naming both senders, and it unfolds to the six
  *   messages. The user's own queued message stays a card of its own.
  * - When the turn ends, the transcript gets one automated row for the six,
@@ -59,9 +59,9 @@ async function command(request: APIRequestContext, data: Record<string, unknown>
   return answer.json();
 }
 
-/** `atelier tool chat send` from chat `from` to chat `to`. */
+/** `atelier tool chat send --queue` from chat `from` to chat `to`. */
 function send(from: string, to: string, text: string): string {
-  return execFileSync(ATELIER, ['tool', 'chat', 'send', to, '--text', text], {
+  return execFileSync(ATELIER, ['tool', 'chat', 'send', to, '--queue', '--text', text], {
     cwd: ROOT,
     encoding: 'utf8',
     env: { ...process.env, ATELIER_PORT: process.env.BEADS_WEB_PORT, ATELIER_CHAT_SESSION_ID: from },
@@ -105,6 +105,13 @@ test('six messages from two chats wait as one card and go as one message', async
   await group.getByRole('button', { name: 'Show the 6 messages' }).click();
   await expect(group.getByTestId('queued-message-part')).toHaveCount(6);
   await page.screenshot({ path: `${SHOTS}/2-the-card-unfolded.png` });
+  // Each message in the group opens in full.
+  await group.getByTestId('queued-message-part').first().getByRole('button', { name: 'Show full message' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Queued message' });
+  await expect(dialog).toContainText('Tiles update 1: the lookup is at 9 ms');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(group.getByTestId('queued-message-part')).toHaveCount(6);
 
   // The long command ends; the six go as one message, answered once.
   const rows = page.getByTestId('automated-message').filter({ hasText: '6 messages' });
