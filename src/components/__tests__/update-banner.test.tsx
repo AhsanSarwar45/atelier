@@ -151,7 +151,7 @@ describe('UpdateBanner', () => {
     const refusal =
       'Refused: the downloaded atelier-linux-x64 is not the one we published. ' +
       'Nothing was replaced and the download was deleted.';
-    mockPerform.mockRejectedValue(new Error(`API error: 502 ${refusal}`));
+    mockPerform.mockRejectedValue(new Error(`${refusal}`));
 
     render(<UpdateBanner />);
 

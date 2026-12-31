@@ -310,7 +310,7 @@ fn folder_ids_cannot_be_shadowed_and_changes_invalidate_customization_source_rev
 }
 
 #[test]
-fn moving_project_settings_keeps_complete_skill_folders_and_refuses_collisions() {
+fn moving_project_settings_keeps_complete_skill_folders_and_sets_an_old_copy_aside() {
     let (data, project) = setup();
     put(project.path(), ".atelier/skills/move-me/SKILL.md", "Read assets/data.bin");
     put(project.path(), ".atelier/skills/move-me/assets/data.bin", [0, 255, 8]);
@@ -319,8 +319,11 @@ fn moving_project_settings_keeps_complete_skill_folders_and_refuses_collisions()
     assert_eq!(fs::read(destination.with_file_name("skills/move-me/assets/data.bin")).unwrap(), [0,255,8]);
     assert!(library::resolve(data.path(), Some(project.path())).unwrap().read_skill("move-me", None).is_ok());
     put(project.path(), ".atelier/skills/conflict/SKILL.md", "Keep me");
-    assert!(project_manifest::move_to(project.path(), data.path(), ManifestStorage::Repository).unwrap_err().contains("already exist"));
-    assert!(destination.exists());
+    project_manifest::move_to(project.path(), data.path(), ManifestStorage::Repository).unwrap();
+    assert_eq!(fs::read(project.path().join(".atelier/skills/move-me/assets/data.bin")).unwrap(), [0,255,8]);
+    assert!(!project.path().join(".atelier/skills/conflict").exists(), "an old copy's skill is mixed with the current ones");
+    let old = fs::read_dir(destination.with_file_name("replaced-settings")).unwrap().next().unwrap().unwrap().path();
+    assert_eq!(fs::read_to_string(old.join("skills/conflict/SKILL.md")).unwrap(), "Keep me");
 }
 
 #[test]

@@ -125,9 +125,7 @@ impl Switch {
         let accounts = ai::Accounts::open(&store)?;
         let limiters = Site::ALL.map(|site| Limiter::open(site, &store));
         let project = self.database.show_managed_project("Sift", &self.chats().to_string_lossy()).map_err(|error| error.to_string())?;
-        if let Some(folder) = tasks::switch::project_folder(&self.data, &self.chats()) {
-            tasks::switch::write(&folder, Some(false))?;
-        }
+        tasks::switch::write(&tasks::switch::project_folder(&self.data, &self.chats()), Some(false))?;
         let sift = Arc::new(Sift {
             store, settings, clock: Clock::new(), web: Web::default(),
             downloads: Downloads::new(&folder),
@@ -221,9 +219,7 @@ impl Switch {
             }
             self.database.delete_project(&project).map_err(|error| error.to_string())?;
         }
-        if let Some(folder) = tasks::switch::project_folder(&self.data, &self.chats()) {
-            remove(&folder)?;
-        }
+        remove(&tasks::switch::project_folder(&self.data, &self.chats()))?;
         remove(&self.folder())?;
         *self.failed.lock().unwrap_or_else(PoisonError::into_inner) = None;
         self.report().await;

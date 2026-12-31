@@ -78,11 +78,6 @@ function SwitchServerButton() {
   return <ToolButton icon={<ArrowLeftRight />} label="Switch server" onClick={switchServer} data-testid="switch-server" />;
 }
 
-/** The links to the app's own pages, for every bar. */
-export function AppLinks() {
-  return <SiftLink />;
-}
-
 /**
  * The same two ways out, folded into one button on a phone.
  *
@@ -143,7 +138,7 @@ export function ShellLinks({
   return (
     <div className="ml-auto flex shrink-0 items-center gap-1">
       <div className="hidden items-center gap-1 md:flex">
-        {pages && <AppLinks />}
+        {pages && <SiftLink />}
         <TerminalButton />
         <SwitchServerButton />
         <GlobalSettingsButton href={settings} />

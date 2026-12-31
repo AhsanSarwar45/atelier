@@ -213,7 +213,7 @@ describe('AboutSettings', () => {
     const refusal =
       'Refused: the downloaded atelier-linux-x64 is not the one we published. ' +
       'Nothing was replaced and the download was deleted.';
-    mockPerform.mockRejectedValue(new Error(`API error: 502 ${refusal}`));
+    mockPerform.mockRejectedValue(new Error(`${refusal}`));
 
     render(<AboutSettings />);
     fireEvent.click(await screen.findByTestId('about-update-now'));
@@ -227,7 +227,7 @@ describe('AboutSettings', () => {
   it('joins an update that is already running instead of calling it failed', async () => {
     mockCheck.mockResolvedValue(WAITING);
     mockPerform.mockRejectedValue(
-      Object.assign(new Error('API error: 409 An update is already running'), { status: 409 }),
+      Object.assign(new Error('An update is already running'), { status: 409 }),
     );
 
     render(<AboutSettings />);
@@ -307,7 +307,7 @@ describe('AboutSettings', () => {
   });
 
   it('says when it could not reach the release at all', async () => {
-    mockCheck.mockRejectedValue(new Error('API error: 503 GitHub did not respond'));
+    mockCheck.mockRejectedValue(new Error('GitHub did not respond'));
 
     render(<AboutSettings />);
 

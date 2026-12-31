@@ -326,7 +326,7 @@ export function useProjectPage({
     <ReadFailed className="mb-8" what="Couldn’t load the project settings." why={unread} onRetry={() => setAttempt((n) => n + 1)} />
   );
   const saveButton = (
-    <Button size="sm" disabled={!generalDirty || saving} onClick={saveGeneral} data-testid="project-settings-save">
+    <Button size="sm" data-reach="band" disabled={!generalDirty || saving} onClick={saveGeneral} data-testid="project-settings-save">
       {saving && <Spinner />} Save
     </Button>
   );

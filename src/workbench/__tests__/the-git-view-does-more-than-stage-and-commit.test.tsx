@@ -267,7 +267,7 @@ describe('committing', () => {
   });
 
   it('does not push when the commit is refused', async () => {
-    calls.commit.mockRejectedValue(new Error('API error: 500 nothing to commit'));
+    calls.commit.mockRejectedValue(new Error('nothing to commit'));
     await panel(STAGED);
     fireEvent.change(await screen.findByTestId('git-commit-message'), {
       target: { value: 'Change a' },

@@ -35,7 +35,7 @@ describe('project onboarding', () => {
   it('says which project already holds a folder that is added twice', async () => {
     mocks.toast.mockClear();
     mocks.initialize.mockRejectedValueOnce(
-      new Error('API error: 409 Keystone is already on the home screen'),
+      new Error('Keystone is already on the home screen'),
     );
     render(<AddProjectDialog open onOpenChange={vi.fn()} onInitialized={vi.fn()} />);
     fireEvent.change(screen.getByLabelText('Folder'), { target: { value: '/dev/keystone' } });

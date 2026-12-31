@@ -69,6 +69,13 @@ describe('control widgets', () => {
     expect(window.open).toHaveBeenCalledWith('https://auth.example.test/authorize', '_blank', 'noopener');
   });
 
+  it('offers the sign-in of a server whose sign-in state its provider does not know', async () => {
+    answer = (body) => body.type === 'mcp.list' ? { ...server('notSignedIn'), servers: [{ ...server('notSignedIn').servers[0], auth: undefined }] } : {};
+    render(<ChatWidgetView widget={mcp} />);
+    expect(await screen.findByRole('button', { name: 'Sign in to linear' })).toBeVisible();
+    expect(screen.queryByText('Not signed in')).toBeNull();
+  });
+
   it('says Signed in once the server reports it, without being drawn again', async () => {
     let auth: 'signedIn' | 'notSignedIn' = 'notSignedIn';
     answer = (body) => body.type === 'mcp.list' ? server(auth) : {};

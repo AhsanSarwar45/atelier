@@ -111,7 +111,7 @@ fn carry_over(before: &Path, now: &Path) -> Result<(), String> {
     copy_tree(before, now).map_err(|e| format!("{} -> {}: {e}", before.display(), now.display()))
 }
 
-fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;

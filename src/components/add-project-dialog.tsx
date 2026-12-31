@@ -17,8 +17,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Panel } from "@/components/ui/panel";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tooltip } from "@/components/ui/tooltip";
 import { Spinner } from "@/components/ui/spinner";
+import { Tooltip } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
 import * as api from "@/lib/api";
 import type { ManifestStorage, ProjectManifest } from "@/lib/api";
@@ -26,15 +26,11 @@ import { cn } from "@/lib/utils";
 
 
 /**
- * What the server said about a refusal, without the wrapper's own prefix.
- *
- * A folder already on the home screen is answered deliberately — the server
- * names the project that already holds the path — and that sentence is the
- * whole of what a reader needs. `API error: 409` in front of it reads as a
- * fault in the app and buries the reason (bw-uk0k.2).
+ * What the server said about a refusal. For a folder already on the home
+ * screen it names the project that already holds the path (bw-uk0k.2).
  */
 function refusal(err: Error): string {
-  return err.message.replace(/^API error: \d+ /, "").trim() || "Please try again.";
+  return err.message.trim() || "Please try again.";
 }
 
 interface AddProjectDialogProps {
@@ -105,8 +101,7 @@ export function AddProjectDialog({
       setBrowsing(false);
     } catch (err) {
       console.error("Error validating path:", err);
-      const message = err instanceof Error ? err.message : String(err);
-      setPathError(message.includes("API error")
+      setPathError(err instanceof api.ApiError
         ? "Folder unavailable. Choose a local folder."
         : "Folder unavailable. Check the path.");
     } finally {

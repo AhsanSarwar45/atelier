@@ -42,7 +42,7 @@ fn clean(program: &mut Command) -> &mut Command {
     program
 }
 
-fn git(cwd: &Path, args: &[&str]) -> String {
+pub(crate) fn git(cwd: &Path, args: &[&str]) -> String {
     let out = Command::new("git").arg("-C").arg(cwd)
         .args(["-c", "core.hooksPath=/dev/null", "-c", "user.name=Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false"])
         .args(args).output().unwrap();

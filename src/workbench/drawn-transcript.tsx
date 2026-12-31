@@ -8,12 +8,12 @@
  */
 'use client';
 
-import { memo, useLayoutEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
 
 import { defaultRangeExtractor, useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 
 import type { Mentions } from '@/components/markdown-body';
-import { NEAR, type StickToBottom } from '@/hooks/use-stick-to-bottom';
+import { NEAR, scrollsInside, type StickToBottom } from '@/hooks/use-stick-to-bottom';
 import { itemKeysFor } from '@/workbench/item-links';
 import type { OnLook } from '@/workbench/protocol';
 import type { DrawnRow } from '@/workbench/system-messages';
@@ -40,6 +40,7 @@ interface DrawnTranscriptProps {
   /** What moves the pane: to the end, or onto a row. */
   toTheEnd: StickToBottom['toTheEnd'];
   stand: StickToBottom['stand'];
+  onAdjusted?: StickToBottom['onAdjusted'];
 }
 
 const rowKey = (row: DrawnRow): string => row.row === 'machine'
@@ -98,6 +99,25 @@ function readingRow(box: HTMLElement): Place | null {
   return found;
 }
 
+/** Loading a parent can hide its previously orphaned child. In that case
+ * the virtualizer's top key no longer exists. Keep the next visible row. */
+function survivingRow(box: HTMLElement, rows: DrawnRow[]): Place | null {
+  const keys = new Set(rows.map(rowKey));
+  const top = box.scrollTop;
+  let first: Place | null = null;
+  let next: Place | null = null;
+  for (const node of box.querySelectorAll<HTMLElement>('[data-transcript-key]')) {
+    const key = node.dataset.transcriptKey!;
+    const at = Number(node.dataset.start) - top;
+    if (at <= 0) {
+      if (!first || at > first.at) first = { key, at };
+    } else if (at < box.clientHeight && keys.has(key) && (!next || at < next.at)) {
+      next = { key, at };
+    }
+  }
+  return first && !keys.has(first.key) ? next : null;
+}
+
 /**
  * The conversation, drawn.
  *
@@ -124,6 +144,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
   onArrived,
   toTheEnd,
   stand,
+  onAdjusted,
 }: DrawnTranscriptProps) {
   const loading = useRef(false);
   const historyRequest = useRef(0);
@@ -131,39 +152,42 @@ export const DrawnTranscript = memo(function DrawnTranscript({
   const lastTop = useRef(0);
   /** A page has been asked for and the rows it adds have not arrived yet. */
   const awaiting = useRef(false);
-  /**
-   * Where the pane stood in the render that first saw the older rows, read
-   * BEFORE the browser was given them.
-   *
-   * Read in the render body rather than when the page was asked for. A page
-   * takes a while to come back and the user goes on scrolling the whole time;
-   * an anchor taken at the moment of asking says where they were, and putting the
-   * pane back to it throws away every pixel they have scrolled since — which is
-   * the jump they see, and it is as big as the wait was long (bw-cdav.1).
-   */
-  const standing = useRef<{ height: number; top: number } | null>(null);
-  /**
-   * The row the user is reading, and its offset from the top of the pane, read
-   * in the same render as `standing` and for the same reason.
-   *
-   * Putting the pane back by how much taller the conversation got is only right
-   * while the rows above are the height they will end up. They are not: a row
-   * arrives as a 112px guess and is measured a frame or two later at whatever
-   * it really is. The virtualiser makes that good for every row that ends up
-   * ABOVE the top of the pane, and deliberately does not for the row that
-   * straddles it. The user is reading a line some way down the pane, not its
-   * top, and any height the straddling row gains pushes that line down. So the
-   * scroll position is anchored to the row, not to the offset (bw-cdav.5).
-   */
-  const anchorRow = useRef<Place | null>(null);
   /** Stops anchoring the scroll position to a row, when this chat is closed. */
   const stopStanding = useRef<() => void>(() => {});
   /** The timer that decides a page is slow enough to be worth announcing. */
   const announcing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const previous = useRef({ sessionId, many: loadedItems });
+  const previousSession = useRef(sessionId);
   /** The newest row list, for the settling below to find its anchor in. */
   const latest = useRef(rows);
-  latest.current = rows;
+  const groupKeys = useRef(new Map<string, string>());
+  const previousHead = latest.current[0];
+  const sameChat = previousSession.current === sessionId;
+  const changedHead = sameChat && previousHead && rows[0] && rowKey(previousHead) !== rowKey(rows[0]);
+  // An older page can extend the first group of notices. The oldest ID
+  // changes, but the same group should remain open.
+  const keys = useMemo(() => {
+    if (!sameChat) return new Map<string, string>();
+    const previous = groupKeys.current;
+    if (!changedHead || previousHead.row !== 'machine') return previous;
+    const link = previousHead.lines[0]!.linkId;
+    const joined = rows.find(row => row.row === 'machine' && row.id !== previousHead.id &&
+      row.lines.some(line => line.linkId === link));
+    if (!joined) return previous;
+    const oldKey = rowKey(previousHead);
+    return new Map(previous).set(rowKey(joined), previous.get(oldKey) ?? oldKey);
+  }, [sameChat, changedHead, previousHead, rows]);
+  const getItemKey = useCallback((index: number) => {
+    const key = rowKey(rows[index]!);
+    return keys.get(key) ?? key;
+  }, [keys, rows]);
+  const fallback = changedHead && pane.current && keys === groupKeys.current ? survivingRow(pane.current, rows) : null;
+
+  const adjust = (box: HTMLElement, top: number) => {
+    box.scrollTop = top;
+    // A measurement correction is not a request for another page.
+    lastTop.current = box.scrollTop;
+    onAdjusted?.(box.scrollTop);
+  };
 
   /**
    * The rows whose control the user has used. They stay mounted out of view,
@@ -181,7 +205,18 @@ export const DrawnTranscript = memo(function DrawnTranscript({
       if (row?.row === 'other' && (row.item.kind === 'question' || row.item.kind === 'plan')) return 180;
       return 52;
     },
-    getItemKey: (index) => rowKey(rows[index]!),
+    getItemKey,
+    // Resolve the visible key before rendering the new range. Restoring the
+    // offset after mounting a different range would discard open widgets.
+    anchorTo: 'end',
+    // Only useStickToBottom knows whether to follow the end of the whole
+    // pane, including the status and padding below the virtual rows.
+    scrollEndThreshold: -1,
+    scrollToFn: (offset, { adjustments = 0 }, instance) => {
+      const box = instance.scrollElement;
+      if (!box) return;
+      adjust(box, offset + adjustments);
+    },
     overscan: OVERSCAN,
     rangeExtractor: (range) => {
       const seen = defaultRangeExtractor(range);
@@ -192,27 +227,33 @@ export const DrawnTranscript = memo(function DrawnTranscript({
     initialMeasurementsCache: heights.get(sessionId),
   });
 
-  if (previous.current.sessionId !== sessionId) {
-    previous.current = { sessionId, many: loadedItems };
+  // Correct estimates above the viewport in both scroll directions. Once
+  // measured, a row spanning the top can grow below the line being read.
+  virtual.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
+    const top = instance.scrollOffset ?? 0;
+    return instance.itemSizeCache.has(item.key) ? item.end <= top : item.start < top;
+  };
+
+  // Match the virtualizer's keyed prepend: select the new range before
+  // drawing its children, then move the pane once its spacer has grown.
+  if (fallback) {
+    virtual.getTotalSize();
+    const index = rows.findIndex(row => rowKey(row) === fallback.key);
+    virtual.scrollOffset = Math.max(0, virtual.measurementsCache[index]!.start - fallback.at);
+  }
+  useLayoutEffect(() => {
+    latest.current = rows;
+    groupKeys.current = keys;
+    if (fallback && pane.current && virtual.scrollOffset !== null) adjust(pane.current, virtual.scrollOffset);
+  });
+
+  if (previousSession.current !== sessionId) {
+    previousSession.current = sessionId;
     historyRequest.current += 1;
     awaiting.current = false;
-    standing.current = null;
-    anchorRow.current = null;
     lastTop.current = 0;
     loading.current = false;
     setLoadingOlder(false);
-  }
-
-  // Read here, in the render body, because this runs BEFORE the browser is
-  // given the added rows: `scrollHeight` is still the height without them and
-  // `scrollTop` is wherever the user has scrolled to by now, including
-  // everything they did while the page was on its way. The layout effect below
-  // runs after they are in, and the difference between the two heights is
-  // exactly how much was put above them.
-  if (awaiting.current && loadedItems !== previous.current.many && pane.current) {
-    const box = pane.current;
-    standing.current = { height: box.scrollHeight, top: box.scrollTop };
-    anchorRow.current = readingRow(box);
   }
 
   /**
@@ -252,34 +293,11 @@ export const DrawnTranscript = memo(function DrawnTranscript({
     [],
   );
 
+  // A page may add items without adding visible rows when notices fold
+  // together. Keep the request guard separate from scroll positioning.
   useLayoutEffect(() => {
-    const box = pane.current;
-    const stood = standing.current;
-    // Adding older parents can collapse formerly orphaned subagent rows, so the
-    // drawn projection may grow or shrink even though storage was prepended.
-    const changed = loadedItems !== previous.current.many;
-    previous.current = { sessionId, many: loadedItems };
-    if (!changed) return;
     awaiting.current = false;
-    standing.current = null;
-    const anchor = anchorRow.current;
-    anchorRow.current = null;
-    if (!box || !stood) return;
-    // Before paint, so no frame is ever drawn with the conversation shifted.
-    box.scrollTop = stood.top + (box.scrollHeight - stood.height);
-    lastTop.current = box.scrollTop;
-    if (!anchor) return;
-
-    // And again until measuring is done. The rows just inserted above the user
-    // arrive as estimates (a message is estimated at 112px, while a forty-line
-    // answer is about 500px) and each is measured only once rendered. So the
-    // row the user is reading is anchored using the virtualiser's measurements
-    // rather than by finding it in the DOM: when the page arrives that row may
-    // not be rendered at all.
-    standOn(anchor);
-    // `standOn` reads the newest rows and measurements, not this render's.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadedItems, sessionId, pane]);
+  }, [loadedItems]);
 
   // Loading is caused only by the user travelling or wheeling upward.
   // A page already at scrollTop 0 cannot emit upward scroll movement, so its
@@ -330,7 +348,9 @@ export const DrawnTranscript = memo(function DrawnTranscript({
       if (upward) requestOlder(now);
     };
     const wheeled = (event: WheelEvent) => {
-      if (event.deltaY < 0) requestOlder(box.scrollTop);
+      if (event.deltaY < 0 && !event.ctrlKey && !scrollsInside(box, event.target, event.deltaY)) {
+        requestOlder(box.scrollTop);
+      }
     };
     box.addEventListener('scroll', scrolled, { passive: true });
     box.addEventListener('wheel', wheeled, { passive: true });

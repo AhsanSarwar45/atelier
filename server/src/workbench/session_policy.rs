@@ -242,7 +242,7 @@ mod tests {
     fn a_projects_tasks_switch_wins_over_the_installs() {
         let data = tempfile::tempdir().unwrap();
         let root = tempfile::tempdir().unwrap();
-        let project = super::super::tasks::catalog::project_dir(data.path(), root.path()).unwrap();
+        let project = super::super::tasks::switch::project_folder(data.path(), root.path());
         switch_tasks(&project, false);
         let told = told_of_tasks(data.path(), root.path());
         assert!(told.is_empty(), "the chat is told about tasks while they are off: {told:?}");

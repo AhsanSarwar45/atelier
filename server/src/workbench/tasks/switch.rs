@@ -1,7 +1,8 @@
 //! The user's "Use tasks" switch (docs/tasks.md, "Turning tasks off").
 //!
 //! The install's choice lives in `tasks.json` in the data folder, a project's
-//! in `tasks.json` beside its task types (`catalog::project_dir`). A project's
+//! in `tasks.json` in its own folder there (`project_folder`), never in the
+//! repository: it is the user's, and every worktree follows it. A project's
 //! choice wins; with neither set, tasks are on. Where tasks are off, a chat
 //! is told nothing of tasks or grids and `atelier task` and `atelier grid`
 //! refuse.
@@ -16,14 +17,17 @@
 //! target branch (docs/tasks.md, "Require merge").
 
 use serde_json::json;
-use std::{fs, path::{Path, PathBuf}};
+use std::{collections::HashSet, fs, path::{Path, PathBuf}, sync::{LazyLock, Mutex}};
 
 const FILE: &str = "tasks.json";
+/// Where older versions saved a project's choices when its settings were in
+/// the repository.
+const IN_REPOSITORY: &str = ".atelier/tasks.json";
 
 /// What `atelier task` and `atelier grid` print where tasks are off, naming
 /// the switch that disabled them: the project's own, or the app's.
 pub fn off_message(data: &Path, root: Option<&Path>) -> String {
-    let project = root.and_then(|root| project_folder(data, root)).and_then(|folder| read(&folder));
+    let project = root.and_then(|root| read(&project_folder(data, root)));
     let scope = if project == Some(false) { "this project" } else { "this app" };
     format!("Tasks are disabled for {scope}. The user can enable them in Settings → Tasks.")
 }
@@ -66,7 +70,8 @@ pub fn read_key(folder: &Path, key: &str) -> Option<bool> {
 }
 
 /// Saves `value` under `key` in `folder`, or forgets it when it is `None`,
-/// keeping the file's other choices. A file left with no choice is removed.
+/// keeping the file's other choices. A file left with no choice stays, so
+/// that `adopt` knows the project's choices were already carried over.
 pub fn write_key(folder: &Path, key: &str, value: Option<bool>) -> Result<(), String> {
     write_value(folder, key, value.map(|on| json!(on)))
 }
@@ -78,11 +83,8 @@ fn write_value(folder: &Path, key: &str, value: Option<serde_json::Value>) -> Re
         Some(value) => { choices.insert(key.to_string(), value); }
         None => { choices.remove(key); }
     }
-    if choices.is_empty() {
-        return match fs::remove_file(&path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{}: {e}", path.display())),
-            _ => Ok(()),
-        };
+    if choices.is_empty() && !path.exists() {
+        return Ok(());
     }
     fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     crate::workbench::provider_defaults::atomic_write(&path, serde_json::Value::Object(choices).to_string().as_bytes())
@@ -96,9 +98,48 @@ fn saved(folder: &Path) -> serde_json::Map<String, serde_json::Value> {
         .unwrap_or_default()
 }
 
-/// The folder a project's choice is saved in.
-pub fn project_folder(data: &Path, root: &Path) -> Option<PathBuf> {
-    super::catalog::project_dir(data, root)
+/// The folder a project's choice is saved in, whatever its Settings location.
+pub fn project_folder(data: &Path, root: &Path) -> PathBuf {
+    let folder = crate::project_manifest::personal_folder(root, data);
+    if let Err(error) = adopt(root, &folder) {
+        tracing::warn!(root = %root.display(), %error, "could not move the project's choices for tasks out of the repository");
+    }
+    folder
+}
+
+/// Carries over the choices an older version saved in the repository.
+///
+/// The main folder's file is the one that applied, so it wins over one in the
+/// data folder, and it is moved. A committed file is the repository's: it is
+/// read once, while the data folder has none, and left where it is.
+fn adopt(root: &Path, folder: &Path) -> Result<(), String> {
+    use crate::project_manifest::{is_tracked, main_folder};
+    let saved_in = |root: &Path| root.join(IN_REPOSITORY);
+    let main = main_folder(root);
+    let in_main = saved_in(&main).is_file();
+    if !in_main && !saved_in(root).is_file() {
+        return Ok(());
+    }
+    // A committed file stays, so git is asked about it once.
+    static COMMITTED: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Default::default);
+    let mut committed = COMMITTED.lock().unwrap_or_else(|held| held.into_inner());
+    let root = if in_main { main.as_path() } else { root };
+    let (old, new) = (saved_in(root), folder.join(FILE));
+    let carried = new.is_file();
+    if carried && (!in_main || committed.contains(&old)) {
+        return Ok(());
+    }
+    let Ok(text) = fs::read_to_string(&old) else { return Ok(()) };
+    let tracked = is_tracked(root, IN_REPOSITORY);
+    if tracked {
+        committed.insert(old.clone());
+        if carried {
+            return Ok(());
+        }
+    }
+    fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    crate::workbench::provider_defaults::atomic_write(&new, text.as_bytes())?;
+    if tracked { Ok(()) } else { fs::remove_file(&old).map_err(|e| format!("{}: {e}", old.display())) }
 }
 
 /// Whether tasks are on for the project in `root` (or the install alone).
@@ -149,8 +190,7 @@ fn applies(data: &Path, root: Option<&Path>, key: &str) -> bool {
 
 /// What the project's folder says, else what the install's says.
 fn scoped<T>(data: &Path, root: Option<&Path>, read: impl Fn(&Path) -> Option<T>) -> Option<T> {
-    root.and_then(|root| project_folder(data, root))
-        .and_then(|folder| read(&folder))
+    root.and_then(|root| read(&project_folder(data, root)))
         .or_else(|| read(data))
 }
 
@@ -178,7 +218,7 @@ mod tests {
         assert!(enabled(data.path(), Some(root.path())));
         write(data.path(), Some(false)).unwrap();
         assert!(!enabled(data.path(), Some(root.path())));
-        let project = project_folder(data.path(), root.path()).unwrap();
+        let project = project_folder(data.path(), root.path());
         write(&project, Some(true)).unwrap();
         assert!(enabled(data.path(), Some(root.path())));
         write(&project, None).unwrap();
@@ -193,7 +233,7 @@ mod tests {
     fn require_merge_is_off_unless_a_scope_turns_it_on_and_the_project_wins() {
         let data = tempfile::tempdir().unwrap();
         let root = tempfile::tempdir().unwrap();
-        let project = project_folder(data.path(), root.path()).unwrap();
+        let project = project_folder(data.path(), root.path());
         assert_eq!(merge_rule(data.path(), Some(root.path())), None);
         write_text(data.path(), MERGE_BRANCH, Some("main")).unwrap();
         assert_eq!(merge_rule(data.path(), Some(root.path())), None, "a branch alone does not turn it on");

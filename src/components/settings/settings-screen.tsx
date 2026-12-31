@@ -32,7 +32,7 @@ import { SettingIcon } from '@/components/settings/setting-icon';
 import type { SettingsHit, SettingsPageDef } from '@/components/settings/settings-map';
 import { SettingsResults, SettingsSearchField, useFindSetting, useSettingsSearch } from '@/components/settings/settings-search';
 import { confirmLeave, UnsavedChangesDialog } from '@/components/settings/unsaved-changes';
-import { AppLinks, ToolButton } from '@/components/shell';
+import { ToolButton } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Row } from '@/components/ui/row';
@@ -164,10 +164,7 @@ export function SettingsScreen({
         <h1 className="truncate text-lg font-semibold text-t-primary">
           {phone && open ? open.label : title}
         </h1>
-        <div className="ml-auto flex shrink-0 items-center">
-          {save}
-          <AppLinks />
-        </div>
+        {save && <div className="ml-auto flex shrink-0 items-center">{save}</div>}
       </div>
       <div className="flex min-h-0 flex-1">
         <nav

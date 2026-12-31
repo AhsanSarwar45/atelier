@@ -259,6 +259,9 @@ atelier init
 It asks two things: the project's name, and whether to keep its shared
 settings in `.atelier/project.toml` inside the repository. Answer no and they
 stay in Atelier's own data folder, so nothing is written into the project.
+Shared settings are the project's name, summary, chat names, instructions,
+skills, task types and workflows. Your own choices, such as Use tasks and
+Require merge, always stay in the data folder.
 `atelier init --name=NAME` skips the first question; `--repository-config` or
 `--personal-config` skips the second. Run it on a project set up by an older
 version and it also takes out the hooks that version wired in.

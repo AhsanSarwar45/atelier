@@ -1,6 +1,6 @@
 ---
 name: atelier-settings
-description: Read before reading or changing the app's settings, such as the new chat defaults, search or updates, when a connector (Slack, Google, GitHub, an MCP server) is missing or signed out, or before showing the user one of the app's controls (a sign-in, a plugin switch, a settings page).
+description: Read before reading or changing the app's settings, when a connector (Slack, Google, GitHub, an MCP server) or a plugin is missing or signed out, or before showing the user a setting, a sign-in or a settings page.
 ---
 
 # Atelier settings
@@ -13,8 +13,8 @@ description: Read before reading or changing the app's settings, such as the new
 | Find the control that does something | `atelier app find TEXT` |
 | List every control | `atelier app controls` |
 | Show the user a setting or a settings page, live in the chat | `atelier app show CONTROL NAME=VALUE ...` |
-| List the connectors and MCP servers of this chat, and what the user can connect | `atelier connector list [WORDS]` |
-| Show the user a connector or an MCP server, to connect it, sign in or turn it on | `atelier connector show NAME` |
+| List the connectors and MCP servers of this chat, and what the user can connect | `atelier connector list [WORDS]`, or `atelier mcp list` |
+| Show the user a connector or an MCP server, to connect it, sign in or turn it on | `atelier connector show NAME`, or `atelier mcp login NAME` |
 | Show the user a sign-out | `atelier mcp logout ID` |
 | List or search plugins | `atelier plugin list`, `atelier plugin find WORDS` |
 | Show the user a plugin, to install it or turn it on | `atelier plugin show ID` |

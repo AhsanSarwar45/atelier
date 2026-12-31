@@ -50,7 +50,7 @@ fn the_refusal_names_who_turned_tasks_off() {
     assert!(app.contains("disabled for this app"), "the app-wide switch is blamed on the project: {app}");
 
     fs::remove_file(data.join("tasks.json")).unwrap();
-    let folder = atelier::workbench::tasks::switch::project_folder(&data, &root).unwrap();
+    let folder = atelier::workbench::tasks::switch::project_folder(&data, &root);
     atelier::workbench::tasks::switch::write(&folder, Some(false)).unwrap();
     let project = said(run(&root, &data, &["task", "list"]));
     assert!(project.contains("disabled for this project"), "the project's switch is not named: {project}");

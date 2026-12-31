@@ -224,7 +224,7 @@ describe('the picker on the screen', () => {
   it('offers no worktree choice at all when the project is not a git repository', async () => {
     const { ApiError } = await import('@/lib/api');
     trees.mockRejectedValue(
-      new ApiError('API error: 422 fatal: not a git repository', 422, { notARepository: true }),
+      new ApiError('fatal: not a git repository', 422, { notARepository: true }),
     );
     draw();
     await waitFor(() => expect(screen.queryByTestId('workspace-picker')).toBeNull());

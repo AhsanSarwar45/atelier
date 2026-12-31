@@ -23,8 +23,7 @@ export interface Note {
 const SCOPE_LABEL: Record<string, string> = { cell: 'Cell', row: 'Row', column: 'Column', grid: 'Grid' };
 
 function message(e: unknown): string {
-  const said = e instanceof Error ? e.message : String(e);
-  return said.replace(/^API error: \d+\s*/, '');
+  return e instanceof Error ? e.message : String(e);
 }
 
 /** The notes, oldest first, and a box to add one. `onAdd` throws a refusal. */

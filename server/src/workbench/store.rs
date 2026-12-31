@@ -528,7 +528,7 @@ pub struct SessionActivity {
 impl From<Now> for SessionActivity {
     fn from(now: Now) -> Self {
         let text = |name: &str| now.event[name].as_str().unwrap_or_default().to_string();
-        let counting = super::status::is_active(now.state()) && now.state() != "compacting";
+        let counting = super::status::is_active(now.state());
         if !counting {
             return Self { label: text("label"), ..Self::default() };
         }
@@ -1815,7 +1815,15 @@ fn belongs_to_its_project(
     /// The chat's status now, as a `session.state` event.
     pub fn session_status(&self, session_id: &str) -> rusqlite::Result<Option<Value>> {
         if let Some(now) = self.live.now(session_id) {
-            return Ok(Some(now.event));
+            let mut event = now.event;
+            let state = event["state"].as_str().unwrap_or_default().to_string();
+            event["since"] = if super::status::is_active(&state) {
+                json!(now.since)
+            } else {
+                Value::Null
+            };
+            event["turnSince"] = json!(now.turn_since);
+            return Ok(Some(event));
         }
         Ok(self.get_session(session_id)?.map(|session| {
             let (state, label) = live_status::CLOSED;

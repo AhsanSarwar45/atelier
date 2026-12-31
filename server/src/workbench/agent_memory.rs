@@ -87,7 +87,7 @@ pub fn global_dir(data: &Path) -> PathBuf {
     data.join("memory")
 }
 pub fn project_dir(data: &Path, root: &Path) -> PathBuf {
-    crate::project_manifest::personal_path(root, data).with_file_name("memory")
+    crate::project_manifest::personal_folder(root, data).join("memory")
 }
 fn dir(data: &Path, scope: Scope, root: Option<&Path>) -> Result<PathBuf, String> {
     match (scope, root) {

@@ -287,7 +287,7 @@ function UndoChange({ task, onChanged }: { task: Task; onChanged: (task: Task) =
       const { task: next } = await tasksApi.act(task.projectId, task.number, 'undo_amend', undefined);
       onChanged(next);
     } catch (e) {
-      setError((e instanceof Error ? e.message : String(e)).replace(/^API error: \d+\s*/, ''));
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }

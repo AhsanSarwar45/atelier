@@ -97,6 +97,7 @@ mod worktree_cleanup;
 mod grid_without_approvals;
 mod grid_branches;
 mod ledger;
+mod active_command_elapsed;
 mod app_controls;
 mod made_up_adapter;
 mod made_up_provider;
@@ -115,6 +116,7 @@ mod provider_model_default;
 mod provider_names;
 mod provider_model_lists;
 mod provider_updates;
+mod project_settings_location;
 mod transcript_timestamps;
 mod working_never_idle;
 

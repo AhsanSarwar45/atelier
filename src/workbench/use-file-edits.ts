@@ -174,7 +174,7 @@ export function useFileEdits(path: string | null, read: FileOnDisk | null): File
           // is simply nothing to offer as the other side of it.
         }
       } else {
-        setError(failure instanceof Error ? failure.message.replace(/^API error: \d+ /, '') : 'The file could not be saved.');
+        setError(failure instanceof Error ? failure.message : 'The file could not be saved.');
       }
       return false;
     } finally {

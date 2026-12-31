@@ -184,7 +184,28 @@ pub fn project_id(root: &Path) -> String {
 }
 
 pub fn personal_path(root: &Path, data_dir: &Path) -> PathBuf {
-    data_dir.join("projects").join(project_id(root)).join("project.toml")
+    personal_folder(root, data_dir).join("project.toml")
+}
+
+/// The project's own folder in the data folder, the same for every worktree.
+/// What belongs to the user rather than to the project stays here whatever
+/// its Settings location is: its memory and its choices for tasks.
+pub fn personal_folder(root: &Path, data_dir: &Path) -> PathBuf {
+    data_dir.join("projects").join(project_id(root))
+}
+
+/// The main folder of the repository `root` belongs to, or `root` itself.
+pub fn main_folder(root: &Path) -> PathBuf {
+    let identity = git_identity(root);
+    match identity.parent() {
+        Some(main) if identity.file_name().is_some_and(|name| name == ".git") => main.to_path_buf(),
+        _ => root.to_path_buf(),
+    }
+}
+
+/// Whether git tracks `file`, a path from `root`.
+pub fn is_tracked(root: &Path, file: &str) -> bool {
+    !git(root, &["ls-files", "--", file]).is_empty()
 }
 
 pub fn repository_path(root: &Path) -> PathBuf { root.join(REPOSITORY_MANIFEST) }
@@ -443,45 +464,60 @@ pub fn carry_retired_fields_forward(path: &Path) -> Result<bool, String> {
         .map_err(|error| format!("{} kept its retired settings: {error}", path.display()))
 }
 
+/// What a project shares: everything that follows its Settings location.
+/// `project.toml` is last, because its place decides where the rest is read.
+const SHARED: [&str; 6] = [INSTRUCTIONS_FILE, "library.json", "skills", "task-types.json", "workflows.json", "project.toml"];
+
+/// Moves everything a project shares to `storage`.
+///
+/// An old copy at the destination is one that nothing reads. It is set aside
+/// in the project's folder in the data folder, never deleted and never mixed
+/// with the current settings. A failure puts every file back.
 pub fn move_to(root: &Path, data_dir: &Path, storage: ManifestStorage) -> Result<PathBuf, String> {
     let located = locate(root, data_dir).ok_or_else(|| "project has no manifest".to_string())?;
     if located.storage == storage { return Ok(located.path); }
     let destination = match storage { ManifestStorage::Personal => personal_path(root, data_dir), ManifestStorage::Repository => repository_path(root) };
-    if destination.exists() { return Err(format!("{} already exists", destination.display())); }
-    let library_source = located.path.with_file_name("library.json");
-    let library_destination = destination.with_file_name("library.json");
-    if library_source.exists() && library_destination.exists() {
-        return Err("A shared library already exists at the destination; resolve it before moving project settings".into());
+    let old = unused_folder(&personal_folder(root, data_dir).join("replaced-settings"));
+    let steps = SHARED.iter().map(|name| (destination.with_file_name(name), old.join(name)))
+        .chain(SHARED.iter().map(|name| (located.path.with_file_name(name), destination.with_file_name(name))));
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for (from, to) in steps {
+        if fs::symlink_metadata(&from).is_err() { continue; }
+        if let Err(error) = relocate(&from, &to) {
+            let mut said = format!("Could not move {}: {error}", from.display());
+            for (from, to) in moved.iter().rev() {
+                if let Err(error) = relocate(to, from) {
+                    said.push_str(&format!("; {} remains at {}: {error}", from.display(), to.display()));
+                }
+            }
+            return Err(said);
+        }
+        moved.push((from, to));
     }
-    let skills_source = located.path.with_file_name("skills");
-    let skills_destination = destination.with_file_name("skills");
-    if skills_source.exists() && skills_destination.exists() {
-        return Err("Skill folders already exist at the destination; resolve them before moving project settings".into());
+    Ok(destination)
+}
+
+/// A folder in `parent` named for the current time that does not exist yet.
+fn unused_folder(parent: &Path) -> PathBuf {
+    let name = chrono::Local::now().format("%Y-%m-%d-%H%M%S").to_string();
+    std::iter::once(name.clone()).chain((2..).map(|n| format!("{name}-{n}")))
+        .map(|name| parent.join(name)).find(|folder| !folder.exists()).unwrap()
+}
+
+/// Moves a file or a folder, also to another file system.
+fn relocate(from: &Path, to: &Path) -> std::io::Result<()> {
+    if let Some(parent) = to.parent() { fs::create_dir_all(parent)?; }
+    match fs::rename(from, to) {
+        Err(error) if error.kind() == std::io::ErrorKind::CrossesDevices => {}
+        done => return done,
     }
-    let library = if library_source.exists() { Some(fs::read(&library_source).map_err(|e| e.to_string())?) } else { None };
-    // Move the complete tree, not just SKILL.md. Refuse a cross-device move
-    // before touching manifests rather than leaving half a skill behind.
-    let moved_skills = skills_source.exists();
-    if moved_skills {
-        fs::create_dir_all(destination.parent().unwrap()).map_err(|e| e.to_string())?;
-        fs::rename(&skills_source, &skills_destination).map_err(|e| format!("Cannot move skill folders; project settings remain unchanged: {e}"))?;
-    }
-    let written = (|| -> Result<(), String> {
-    if let Some(bytes) = &library { crate::workbench::provider_defaults::atomic_write(&library_destination, bytes)?; }
-    write_atomic(&destination, &located.manifest)?;
-    // The instructions are half of what a project says about itself; a move
-    // that left them behind would look like a move that erased them.
-    write_instructions(&destination, &located.instructions)?;
-    Ok(())
-    })();
-    if let Err(error) = written {
-        if moved_skills { fs::rename(&skills_destination, &skills_source).map_err(|e| format!("{error}; skill folders remain at {}: {e}", skills_destination.display()))?; }
+    let folder = fs::symlink_metadata(from)?.is_dir();
+    let copied = if folder { crate::identity::copy_tree(from, to) } else { fs::copy(from, to).map(drop) };
+    if let Err(error) = copied {
+        let _ = if folder { fs::remove_dir_all(to) } else { fs::remove_file(to) };
         return Err(error);
     }
-    write_instructions(&located.path, "")?;
-    fs::remove_file(&located.path).map_err(|error| format!("new manifest was written but {} could not be removed: {error}", located.path.display()))?;
-    if library.is_some() { fs::remove_file(library_source).map_err(|e| e.to_string())?; }
-    Ok(destination)
+    if folder { fs::remove_dir_all(from) } else { fs::remove_file(from) }
 }
 
 #[cfg(test)]
@@ -526,6 +562,49 @@ mod tests {
         move_to(&repo, &data, ManifestStorage::Repository).unwrap();
         assert!(!personal_path(&repo, &data).exists());
         assert_eq!(locate(&repo, &data).unwrap().storage, ManifestStorage::Repository);
+    }
+
+    /// The data folder and the repository may be on different file systems,
+    /// where a rename fails and the files are copied.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn settings_move_between_file_systems() {
+        use std::os::unix::fs::MetadataExt;
+        let disk = tempdir().unwrap();
+        let Ok(memory) = tempfile::tempdir_in("/dev/shm") else { return };
+        if fs::metadata(disk.path()).unwrap().dev() == fs::metadata(memory.path()).unwrap().dev() { return; }
+        let (repo, data) = (disk.path().join("example"), memory.path().join("data"));
+        fs::create_dir_all(&repo).unwrap();
+        let path = create(&repo, &data, ManifestStorage::Personal, &infer(&repo)).unwrap();
+        write_instructions(&path, "Never touch port 3008.").unwrap();
+        let skill = "skills/review/scripts/check.sh";
+        fs::create_dir_all(path.with_file_name(skill).parent().unwrap()).unwrap();
+        fs::write(path.with_file_name(skill), "exit 0").unwrap();
+
+        let moved = move_to(&repo, &data, ManifestStorage::Repository).unwrap();
+        assert_eq!(read_instructions(&moved), "Never touch port 3008.");
+        assert_eq!(fs::read_to_string(moved.with_file_name(skill)).unwrap(), "exit 0");
+        assert!(!path.exists() && !path.with_file_name("skills").exists());
+    }
+
+    /// A move that fails partway leaves the settings as they were.
+    #[test]
+    fn a_failed_move_puts_every_file_back() {
+        let tmp = tempdir().unwrap();
+        let repo = tmp.path().join("example");
+        let data = tmp.path().join("data");
+        fs::create_dir_all(repo.join(".atelier")).unwrap();
+        let path = create(&repo, &data, ManifestStorage::Personal, &infer(&repo)).unwrap();
+        write_instructions(&path, "Never touch port 3008.").unwrap();
+        fs::write(repo.join(".atelier/instructions.md"), "old").unwrap();
+        fs::write(repo.join(".atelier/library.json"), "{}").unwrap();
+        // The old copy cannot be set aside: a file is in the way.
+        fs::write(personal_folder(&repo, &data).join("replaced-settings"), "").unwrap();
+        assert!(move_to(&repo, &data, ManifestStorage::Repository).is_err());
+        assert_eq!(locate(&repo, &data).unwrap().storage, ManifestStorage::Personal);
+        assert_eq!(locate(&repo, &data).unwrap().instructions, "Never touch port 3008.");
+        assert_eq!(fs::read_to_string(repo.join(".atelier/instructions.md")).unwrap(), "old");
+        assert_eq!(fs::read_to_string(repo.join(".atelier/library.json")).unwrap(), "{}");
     }
 
     /// A chat name template is written as a list of tables the manager could

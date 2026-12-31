@@ -26,8 +26,7 @@ export function ownerActions(task: Pick<Task, 'status' | 'sessionId' | 'mergePer
 }
 
 function failure(e: unknown): string {
-  const message = e instanceof Error ? e.message : String(e);
-  return message.replace(/^API error: \d+\s*/, '');
+  return e instanceof Error ? e.message : String(e);
 }
 
 /** Decisions shared by chat cards and the task detail. */

@@ -70,13 +70,13 @@ const NOTHING_TO_FOLLOW: GitStatus = {
 
 /** The refusal the server marks as one a passphrase could clear. */
 function lockedKey() {
-  return new ApiError(`API error: 401 ${DENIED}`, 401, { error: DENIED, needsPassphrase: true });
+  return new ApiError(`${DENIED}`, 401, { error: DENIED, needsPassphrase: true });
 }
 
 /** A refusal no passphrase would help with. */
 function rejectedPush() {
   const said = ' ! [rejected]        main -> main (non-fast-forward)';
-  return new ApiError(`API error: 422 ${said}`, 422, { error: said });
+  return new ApiError(`${said}`, 422, { error: said });
 }
 
 function railOnGit() {

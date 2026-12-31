@@ -36,7 +36,7 @@ const FOLDER = '/tmp/a-plain-folder';
 const NOT_A_REPOSITORY = 'fatal: not a git repository (or any of the parent directories): .git';
 
 function noRepository() {
-  return new ApiError(`API error: 422 ${NOT_A_REPOSITORY}`, 422, {
+  return new ApiError(`${NOT_A_REPOSITORY}`, 422, {
     error: NOT_A_REPOSITORY,
     notARepository: true,
   });
@@ -81,7 +81,7 @@ describe('a folder with no repository', () => {
     // The log refuses in git's plain words, with no mark: only status says
     // whether there is a repository.
     calls.log.mockRejectedValue(
-      new ApiError(`API error: 422 ${NOT_A_REPOSITORY}`, 422, { error: NOT_A_REPOSITORY }),
+      new ApiError(`${NOT_A_REPOSITORY}`, 422, { error: NOT_A_REPOSITORY }),
     );
     calls.branches.mockRejectedValue(noRepository());
     calls.init.mockResolvedValue({ ok: true });
@@ -125,7 +125,7 @@ describe('a folder with no repository', () => {
 
   it('keeps the empty state and shows the reason when it cannot initialize', async () => {
     const said = 'fatal: cannot mkdir .git: Permission denied';
-    calls.init.mockRejectedValue(new ApiError(`API error: 422 ${said}`, 422, { error: said }));
+    calls.init.mockRejectedValue(new ApiError(`${said}`, 422, { error: said }));
     railOnGit();
 
     fireEvent.click(await screen.findByTestId('git-init'));
@@ -136,8 +136,8 @@ describe('a folder with no repository', () => {
 
   it('still shows any other failed read as an error over the panel', async () => {
     const said = 'fatal: bad object HEAD';
-    calls.status.mockRejectedValue(new ApiError(`API error: 422 ${said}`, 422, { error: said }));
-    calls.log.mockRejectedValue(new ApiError(`API error: 422 ${said}`, 422, { error: said }));
+    calls.status.mockRejectedValue(new ApiError(`${said}`, 422, { error: said }));
+    calls.log.mockRejectedValue(new ApiError(`${said}`, 422, { error: said }));
     railOnGit();
 
     expect((await screen.findByTestId('git-error')).textContent).toBe(said);

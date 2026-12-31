@@ -5,10 +5,12 @@
  */
 import { createRef } from 'react';
 
-import { act, render, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Mentions } from '@/components/markdown-body';
+import { useStickToBottom, type StickToBottom } from '@/hooks/use-stick-to-bottom';
+import { widgetBlock, type ChatWidget } from '@/workbench/chat-widgets';
 import { DrawnTranscript, OVERSCAN, SCREENFUL } from '@/workbench/drawn-transcript';
 import type { LookableImage } from '@/workbench/protocol';
 import type { DrawnRow } from '@/workbench/system-messages';
@@ -37,6 +39,8 @@ function chat(given: {
   rows?: DrawnRow[];
   loadedItems?: number;
   sessionId?: string;
+  stick?: StickToBottom;
+  target?: string;
   onOlder?: (() => Promise<{ added: number; hasOlder: boolean }>) | null;
 } = {}) {
   const pane = createRef<HTMLDivElement>();
@@ -53,14 +57,28 @@ function chat(given: {
         onLook={LOOK}
         pane={pane}
         onOlder={given.onOlder}
-        toTheEnd={NOWHERE}
-        stand={STAND}
+        target={given.target}
+        toTheEnd={given.stick?.toTheEnd ?? NOWHERE}
+        stand={given.stick?.stand ?? STAND}
+        onAdjusted={given.stick?.onAdjusted}
       />
     </div>
   );
   // The production pane exists while the loading shell is visible, before the
   // transcript mounts. Model that ref lifecycle explicitly.
   const drawn = render(<div ref={pane} data-testid="pane" />);
+  if (given.stick) {
+    const box = pane.current!;
+    growsWithTheTranscript(box);
+    // A browser clamps the offset when measured content is shorter than estimated.
+    let top = 0;
+    const clamp = (value: number) => Math.max(0, Math.min(value, box.scrollHeight - box.clientHeight));
+    Object.defineProperty(box, 'scrollTop', {
+      get: () => clamp(top),
+      set: (value: number) => { top = clamp(value); },
+    });
+    act(() => given.stick!.paneRef(box));
+  }
   drawn.rerender(show());
   const again = (next: { rows?: DrawnRow[]; loadedItems?: number; sessionId?: string }) => {
     currentRows = next.rows ?? currentRows;
@@ -307,6 +325,167 @@ describe('the virtual transcript window', () => {
     expect(pane.current!.scrollTop).toBe(300 + (pane.current!.scrollHeight - before));
   });
 
+  it('returns to a saved row that is still loaded', () => {
+    const sessionId = 'same-page';
+    const initial = rows(40);
+    const first = chat({ sessionId, rows: initial });
+    growsWithTheTranscript(first.pane.current!);
+    act(() => scroll(first.pane.current!, 300));
+    const before = rowOffset(first.pane.current!, 'm-6');
+    first.unmount();
+
+    const ref = createRef<HTMLElement>();
+    const { result } = renderHook(() => useStickToBottom(ref));
+    const next = chat({ sessionId, rows: initial, stick: result.current });
+    act(() => scroll(next.pane.current!, next.pane.current!.scrollTop));
+    expect(rowOffset(next.pane.current!, 'm-6')).toBe(before);
+  });
+
+  it('opens at the latest message when catch-up replaces the saved row', () => {
+    const sessionId = 'no-overlap';
+    const first = chat({ sessionId, rows: rows(40, 'old') });
+    growsWithTheTranscript(first.pane.current!);
+    act(() => scroll(first.pane.current!, 300));
+    first.unmount();
+
+    const ref = createRef<HTMLElement>();
+    const { result } = renderHook(() => useStickToBottom(ref));
+    const next = chat({ sessionId, rows: rows(40, 'recent'), stick: result.current });
+    const box = next.pane.current!;
+    expect(box.scrollTop).toBeGreaterThan(0);
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight);
+  });
+
+  it('positions a linked message in view on explicit navigation', async () => {
+    const ref = createRef<HTMLElement>();
+    const { result } = renderHook(() => useStickToBottom(ref));
+    const { pane } = chat({ sessionId: 'linked', rows: rows(40), target: 'm-10', stick: result.current });
+    const box = pane.current!;
+    act(() => scroll(box, box.scrollTop));
+    await waitFor(() => expect(rowOffset(box, 'm-10')).toBe(Math.round(box.clientHeight / 3)));
+  });
+
+  it.each(['command output', 'diff', 'chart table', 'explainer'])('preserves the open %s when history loads', async (kind) => {
+    const initial = rows(SCREENFUL);
+    const widget: ChatWidget = kind === 'explainer' ? {
+      type: 'explainer', nodes: [{ id: 'a', label: 'Client' }, { id: 'b', label: 'Server' }],
+      edges: [{ from: 'a', to: 'b' }],
+      steps: [{ label: 'Send', active: ['a'] }, { label: 'Receive', active: ['b'] }],
+    } : {
+      type: 'chart', chart: 'bar', series: [{ name: 'Time' }], data: [{ label: 'Build', values: [10] }],
+    };
+    initial[8] = { row: 'other', item: kind === 'chart table' || kind === 'explainer' ? {
+      kind: 'message', id: 'result', parentId: null, role: 'assistant', images: [], done: true,
+      text: widgetBlock(widget)!, widgets: [widget],
+    } : {
+      kind: 'tool', id: 'result', title: 'Run tests', name: 'Test', status: 'ok', seconds: 1, summary: null,
+      parentId: null, input: {}, output: 'All tests passed.',
+      diff: kind === 'diff' ? { path: 'index.ts', before: '', after: 'const a = 1;\n'.repeat(75) } : null,
+    } };
+    let finish!: (page: { added: number; hasOlder: boolean }) => void;
+    const ref = createRef<HTMLElement>();
+    const { result } = renderHook(() => useStickToBottom(ref));
+    const view = chat({
+      sessionId: 'reading-' + kind, rows: initial, stick: result.current,
+      onOlder: () => new Promise(resolve => { finish = resolve; }),
+    });
+    const box = view.pane.current!;
+    act(() => scroll(box, 700));
+    act(() => scroll(box, 350));
+    const control = () => {
+      if (kind === 'chart table') return view.getByText('View data');
+      if (kind === 'explainer') return view.getByLabelText('Step 2: Receive');
+      return view.getByTestId(kind === 'diff' ? 'diff-expand' : 'tool-toggle');
+    };
+    const open = () => {
+      if (kind === 'chart table') return Boolean(box.querySelector('table'));
+      if (kind === 'explainer') return control().getAttribute('aria-current') === 'step';
+      if (kind === 'diff') return control().getAttribute('aria-expanded') === 'true';
+      return Boolean(view.queryByTestId('tool-output'));
+    };
+    fireEvent.click(control());
+    expect(open()).toBe(true);
+    await act(async () => {
+      view.again({ rows: [...rows(SCREENFUL, 'older'), ...initial] });
+      finish({ added: SCREENFUL, hasOlder: true });
+    });
+    act(() => scroll(box, box.scrollTop));
+    expect(open(), 'history reset the open ' + kind).toBe(true);
+  });
+
+  it.each([390, 1440])('keeps the visible row mounted on the first frame of a delayed prepend at %i px', async (width) => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(width);
+    const ref = createRef<HTMLElement>();
+    const { result } = renderHook(() => useStickToBottom(ref));
+    let finish!: (page: { added: number; hasOlder: boolean }) => void;
+    const initial = rows(SCREENFUL, 'current');
+    const { pane, again } = chat({
+      rows: initial,
+      sessionId: `touch-prepend-${width}`,
+      onOlder: () => new Promise((resolve) => { finish = resolve; }),
+      stick: result.current,
+    });
+    const box = pane.current!;
+    act(() => scroll(box, 650));
+    act(() => {
+      box.dispatchEvent(new Event('touchstart'));
+      box.dispatchEvent(new Event('touchmove'));
+      scroll(box, 400);
+      box.dispatchEvent(new Event('touchend'));
+    });
+    const before = rowOffset(box, 'current-8');
+    expect(before).toBeGreaterThanOrEqual(0);
+    expect(before).toBeLessThan(box.clientHeight);
+    await act(async () => {
+      again({ rows: [...rows(SCREENFUL, 'older'), ...initial] });
+      finish({ added: SCREENFUL, hasOlder: true });
+    });
+    // Chrome can paint before delivering the scroll event for the new offset.
+    expect(rowOffset(box, 'current-8')).toBe(before);
+    act(() => scroll(box, box.scrollTop));
+    expect(rowOffset(box, 'current-8')).toBe(before);
+  });
+
+  it.each(['before', 'with', 'after'])('keeps a visible row fixed when a reply arrives %s the older page', async (timing) => {
+    const ref = createRef<HTMLElement>();
+    const { result } = renderHook(() => useStickToBottom(ref));
+    let finish!: (page: { added: number; hasOlder: boolean }) => void;
+    const initial = rows(80, 'new');
+    const { pane, again } = chat({
+      rows: initial,
+      sessionId: `reply-${timing}`,
+      onOlder: () => new Promise((resolve) => { finish = resolve; }),
+      stick: result.current,
+    });
+    const box = pane.current!;
+
+    act(() => scroll(box, 900));
+    act(() => scroll(box, 500));
+    act(() => scroll(box, 300));
+    act(() => scroll(box, 368));
+    const live = rows(1, 'live');
+    const older = rows(SCREENFUL, 'old');
+    const reading = () => rowOffset(box, 'new-8');
+    const before = reading();
+    expect(before).toBeGreaterThanOrEqual(0);
+    expect(before).toBeLessThan(box.clientHeight);
+    if (timing === 'before') {
+      again({ rows: [...initial, ...live] });
+      expect(reading()).toBe(before);
+    }
+    await act(async () => {
+      again({ rows: [...older, ...initial, ...(timing === 'after' ? [] : live)] });
+      finish({ added: SCREENFUL, hasOlder: true });
+    });
+    // Notify the virtualizer after the browser applies the scroll adjustment.
+    act(() => scroll(box, box.scrollTop));
+    expect(reading(), 'history displaced the visible row').toBe(before);
+    if (timing === 'after') {
+      again({ rows: [...older, ...initial, ...live] });
+      expect(reading()).toBe(before);
+    }
+  });
+
   it('does not apply an exhausted-page anchor to a later live item', async () => {
     const older = vi.fn().mockResolvedValue({ added: 0, hasOlder: false });
     const initial = rows(80);
@@ -320,5 +499,108 @@ describe('the virtual transcript window', () => {
     height += 52;
     again({ rows: [...initial, ...rows(1, 'live')] });
     expect(pane.current!.scrollTop).toBe(500);
+  });
+
+  it('keeps the next visible row when an older page absorbs the top row', async () => {
+    const initial = rows(40, 'reply');
+    const earlier = rows(40, 'older');
+    const older = async () => ({ added: SCREENFUL, hasOlder: true });
+    const { pane, again } = chat({ sessionId: 'absorbed', rows: initial, onOlder: older });
+    const box = pane.current!;
+    growsWithTheTranscript(box);
+    act(() => scroll(box, 600));
+    act(() => scroll(box, 12));
+    const offset = rowOffset(box, 'reply-1');
+    const control = box.querySelector('[data-transcript-key="message:reply-1"]');
+    // A previously orphaned item can disappear when its parent loads.
+    await act(async () => again({ rows: [...earlier, ...initial.slice(1)], loadedItems: 80 }));
+    expect(rowOffset(box, 'reply-1')).toBe(offset);
+    expect(box.querySelector('[data-transcript-key="message:reply-1"]')).toBe(control);
+  });
+
+  it('keeps a notice group open when older notices join its first line', async () => {
+    const group = (...ids: string[]): DrawnRow => ({
+      row: 'machine', id: ids[0]!, rank: 'note', family: 'waiting', kind: 'retry',
+      audience: 'you', current: false,
+      lines: ids.map(id => ({ linkId: 'note:' + id, text: 'Retrying', body: 'Retry ' + id })),
+    });
+    const newer = rows(39, 'reply');
+    const view = chat({ sessionId: 'merged', rows: [group('2'), ...newer] });
+    const box = view.pane.current!;
+    growsWithTheTranscript(box);
+    fireEvent.click(view.getByTestId('note-toggle'));
+    expect(view.getByTestId('note-row')).toHaveAttribute('data-open', 'true');
+    await act(async () => view.again({ rows: [...rows(39, 'earlier'), group('1', '2'), ...newer] }));
+    expect(view.getByTestId('note-row')).toHaveAttribute('data-open', 'true');
+    expect(view.getAllByTestId('note-body')).toHaveLength(2);
+  });
+});
+
+function rowOffset(box: HTMLElement, id: string) {
+  const row = box.querySelector<HTMLElement>(`[data-transcript-key="message:${id}"]`);
+  expect(row, `reading row ${id} disappeared`).not.toBeNull();
+  return Number(row!.dataset.start) - box.scrollTop;
+}
+
+describe('transcript row resizing', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  function resizingChat(sessionId: string) {
+    // Deliver late layout changes to the same observers Chrome would notify.
+    const observers = new Map<Element, LayoutObserver>();
+    class LayoutObserver {
+      constructor(readonly callback: ResizeObserverCallback) {}
+      observe(node: Element) { observers.set(node, this); }
+      unobserve(node: Element) { observers.delete(node); }
+      disconnect() { observers.clear(); }
+    }
+    vi.stubGlobal('ResizeObserver', LayoutObserver);
+    const { pane } = chat({ rows: rows(80), sessionId });
+    const box = pane.current!;
+    growsWithTheTranscript(box);
+    Object.assign(box, { scrollTo: ({ top }: ScrollToOptions) => { box.scrollTop = top ?? 0; } });
+    const resize = (index: number, height: number) => {
+      const target = box.querySelector<HTMLElement>(`[data-index="${index}"]`)!;
+      const observer = observers.get(target)!;
+      const size = [{ blockSize: height, inlineSize: 1000 }];
+      const entry: ResizeObserverEntry = {
+        target,
+        borderBoxSize: size,
+        contentBoxSize: size,
+        devicePixelContentBoxSize: size,
+        contentRect: new DOMRect(0, 0, 1000, height),
+      };
+      act(() => observer.callback([entry], observer));
+    };
+    return { box, resize };
+  }
+
+  it.each([140, 32])('holds the text during upward travel when a row above resizes to %i px', (height) => {
+    const { box, resize } = resizingChat(`above-${height}`);
+    act(() => scroll(box, 410));
+    act(() => scroll(box, 300));
+    const before = rowOffset(box, 'm-7');
+    expect(before).toBeGreaterThan(0);
+    resize(1, height);
+    expect(rowOffset(box, 'm-7'), 'late resize shifted visible text').toBe(before);
+  });
+
+  it('keeps the visible part of a tall reply steady when its last line grows', () => {
+    const { box, resize } = resizingChat('tall');
+    resize(3, 900);
+    act(() => scroll(box, 250));
+    const before = rowOffset(box, 'm-3');
+    expect(before).toBeLessThan(0);
+    resize(3, 1050);
+    expect(rowOffset(box, 'm-3')).toBe(before);
+  });
+
+  it('leaves the text alone when a row below the viewport grows', () => {
+    const { box, resize } = resizingChat('below');
+    act(() => scroll(box, 410));
+    act(() => scroll(box, 300));
+    const before = rowOffset(box, 'm-7');
+    resize(16, 240);
+    expect(rowOffset(box, 'm-7')).toBe(before);
   });
 });

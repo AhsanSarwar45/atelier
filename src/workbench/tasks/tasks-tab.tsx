@@ -199,7 +199,7 @@ function History({ events, task }: { events: TaskEvent[] | null; task: Task }) {
   );
 }
 
-const failure = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^API error: \d+\s*/, '');
+const failure = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** The user's cancel, with its reason: in the detail, and on a stale row. */
 function CancelForm({ task, initial = '', onDone, onBack }: {
