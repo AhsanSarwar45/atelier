@@ -92,9 +92,9 @@ test("a Codex account's own server is switched off for Atelier's chats, and conf
   await page.setViewportSize({ width: 390, height: 844 });
   await addOwnServer(request, { provider: 'codex', id: 'docs', config: { url: 'https://example.test/mcp' } });
   const file = join(codexHome, 'config.toml');
-  const before = readFileSync(file, 'utf8');
-  expect(before).toContain('[mcp_servers.docs]');
-  expect(before).toContain('url = "https://example.test/mcp"');
+  // Other specs add servers of their own to the same file.
+  const docs = () => /\[mcp_servers\.docs\]\n[^[]*/.exec(readFileSync(file, 'utf8'))?.[0].trim();
+  expect(docs()).toBe('[mcp_servers.docs]\nurl = "https://example.test/mcp"');
   await page.goto('/settings?section=codex&tab=connectors');
   await expect(page.getByTestId('mcp-server-docs')).toBeVisible();
 
@@ -103,7 +103,7 @@ test("a Codex account's own server is switched off for Atelier's chats, and conf
   await page.reload();
   await expect(page.getByTestId('mcp-server-docs')).toBeVisible();
   await expect(page.getByTestId('mcp-enabled-docs')).not.toBeChecked();
-  expect(readFileSync(file, 'utf8')).toBe(before);
+  expect(docs()).toBe('[mcp_servers.docs]\nurl = "https://example.test/mcp"');
   await page.screenshot({ path: join(results, 'phone-codex-mcp.png'), fullPage: true });
 });
 
