@@ -7,10 +7,11 @@ import { FolderGit2, RefreshCw, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { Overlay, overlayPanel } from '@/components/ui/overlay';
+import { overlayPanel } from '@/components/ui/overlay';
 import { Tooltip } from '@/components/ui/tooltip';
 import { request, type Worktree } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { BadgePanel } from '@/workbench/badge-panel';
 
 export function diskWords(bytes: number): string {
   if (bytes < 1024 ** 2) return `${Math.max(0, Math.round(bytes / 1024))} KB`;
@@ -94,9 +95,8 @@ export function WorktreeBadge({ sessionId, projectPath, cwd, onMoved, children }
 
   const close = () => setOpen(false);
   return <>
-    <Slot ref={chip} aria-haspopup="dialog" aria-expanded={open} onClick={() => { setError(null); read(); setOpen(true); }}>{children}</Slot>
-    {/* The panel the usage and token chips open: the whole screen on a phone. */}
-    {open && <Overlay testId="worktree-popup" label="Worktrees" onClose={close} returnFocus={chip}>
+    <Slot ref={chip} aria-haspopup="dialog" aria-expanded={open} onClick={() => { setError(null); read(); setOpen(!open); }}>{children}</Slot>
+    {open && <BadgePanel testId="worktree-popup" label="Worktrees" onClose={close} anchor={chip}>
       <div className={cn(overlayPanel, 'max-w-xl')}>
         <div className="flex items-center gap-2 border-b border-border/60 p-4">
           <h2 className="text-base font-semibold text-foreground">Worktrees</h2>
@@ -144,7 +144,7 @@ export function WorktreeBadge({ sessionId, projectPath, cwd, onMoved, children }
           {error && !deleting && <p className="px-2 py-1 text-xs text-destructive" role="alert">{error}</p>}
         </div>
       </div>
-    </Overlay>}
+    </BadgePanel>}
     <ConfirmDialog
       open={deleting !== null}
       onOpenChange={() => setDeleting(null)}

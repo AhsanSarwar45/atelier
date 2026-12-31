@@ -13,12 +13,12 @@ const playing = new WeakMap<Element, Animation>();
 /** Only interrupt our own feedback. Keep the DOM in its final state so
  * cancellation and reduced motion leave controls immediately usable. */
 export function animateAction(
-  node: Element | null | undefined, action: string, frames: Keyframe[], duration: number = motionDuration.move,
+  node: Element | null | undefined, action: string, frames: Keyframe[], duration: number = motionDuration.move, delay = 0,
 ) {
   if (!node?.animate || !motionAllowed()) return;
   playing.get(node)?.cancel();
   const animation = node.animate(frames, {
-    id: `atelier-${action}`, duration, easing: 'cubic-bezier(.2,.75,.2,1)',
+    id: `atelier-${action}`, duration, delay, fill: delay ? 'backwards' : 'none', easing: 'cubic-bezier(.2,.75,.2,1)',
   });
   playing.set(node, animation);
   animation.onfinish = animation.oncancel = () => {
@@ -42,6 +42,18 @@ export function reveal(node: Element | null | undefined, action: string, x = 0, 
     { opacity: .24, translate: `${x}px ${y}px` },
     { opacity: 1, translate: '0 0' },
   ], duration);
+}
+
+// Horizontal translation leaves the virtualizer's vertical transform alone.
+export function revealTranscriptRow(node: Element, outgoing = false, shift = 0) {
+  const x = outgoing ? 10 : -8;
+  if (!shift) return reveal(node, 'transcript-row', x, 0, motionDuration.feedback);
+  // Reveal only the space vacated by the preceding rows. Otherwise two
+  // consecutive replies share a line for the first few frames.
+  return animateAction(node, 'transcript-row', [
+    { opacity: .24, translate: `${x}px 0`, clipPath: `inset(${shift}px -16px 0)` },
+    { opacity: 1, translate: '0 0', clipPath: 'inset(0 -16px 0)' },
+  ]);
 }
 
 export function accent(node: Element | null | undefined, action: string) {
@@ -109,29 +121,37 @@ export function playExit(
 
 /** Measure only around an explicit move. Read every position before
  * starting animations so the browser can lay out the list once. */
-function measureList(parent: HTMLElement | null, attribute: string) {
+export function measureList(parent: HTMLElement | null, attribute: string, arriving?: ReadonlySet<string>) {
   if (!parent || !motionAllowed()) return;
   const positions = () => Array.from(parent.querySelectorAll<HTMLElement>(`[${attribute}]`),
-    node => ({ key: node.getAttribute(attribute)!, node, box: node.getBoundingClientRect() }));
+    node => ({ key: node.getAttribute(attribute)!, node, box: node.getBoundingClientRect() }))
+    .filter(({ key }) => !arriving?.has(key));
   const original = positions();
   const before = new Map(original.map(({ key, box }) => [key, box]));
   return (action: string) => {
     // Measure the destination without a previous reorder's remaining offset.
     for (const { node } of original) playing.get(node)?.cancel();
     const bounds = parent.getBoundingClientRect();
+    const visible = (rect: DOMRect) => rect.bottom >= bounds.top && rect.top <= bounds.bottom &&
+      rect.right >= bounds.left && rect.left <= bounds.right;
+    let shift = 0;
     for (const { key, node, box } of positions()) {
-      if (box.bottom < bounds.top || box.top > bounds.bottom || box.right < bounds.left || box.left > bounds.right) continue;
       const old = before.get(key);
+      if (!visible(box) && !(arriving && old && visible(old))) continue;
       if (!old) {
-        reveal(node, action);
+        if (!arriving) reveal(node, action);
         continue;
       }
       const x = old.left - box.left;
       const y = old.top - box.top;
       if (!x && !y) continue;
       if (Math.abs(y) > bounds.height || Math.abs(x) > bounds.width) reveal(node, action);
-      else animateAction(node, action, [{ translate: `${x}px ${y}px` }, { translate: '0 0' }]);
+      else {
+        animateAction(node, action, [{ translate: `${x}px ${y}px` }, { translate: '0 0' }]);
+        shift = Math.max(0, y);
+      }
     }
+    return shift;
   };
 }
 

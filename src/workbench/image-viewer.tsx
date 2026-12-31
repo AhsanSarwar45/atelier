@@ -12,6 +12,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { cn } from '@/lib/utils';
 import { attachmentSrc } from '@/workbench/attachment-store';
+import { useComparisonMotion } from '@/workbench/comparison-motion';
 import { AddImageContext, ImageMenuArea, useAddToMessage } from '@/workbench/image-menu';
 import { pressDivider, useImageMotion } from '@/workbench/image-motion';
 import type { ImageComparison, ImagePayload, LookableImage } from '@/workbench/protocol';
@@ -127,9 +128,9 @@ function Single({ image, transform, onChange, imageRef }: { imageRef: Ref<HTMLIm
   );
 }
 
-function SideBySide({ comparison, transform, onChange }: { comparison: ImageComparison; transform: ImageTransform; onChange: (value: ImageTransform) => void }) {
+function SideBySide({ comparison, transform, onChange, transition }: { transition: ReturnType<typeof useComparisonMotion>; comparison: ImageComparison; transform: ImageTransform; onChange: (value: ImageTransform) => void }) {
   return (
-    <div data-testid="image-viewer-comparison" data-mode="side_by_side" className="grid min-h-0 w-full flex-1 grid-cols-1 grid-rows-2 gap-3 sm:grid-cols-2 sm:grid-rows-1">
+    <div ref={transition.enter} data-testid="image-viewer-comparison" data-mode="side_by_side" className="grid min-h-0 w-full flex-1 grid-cols-1 grid-rows-2 gap-3 sm:grid-cols-2 sm:grid-rows-1">
       {[comparison.before, comparison.after].map((side, index) => (
         <figure key={`${index}:${attachmentSrc(side)}`} className="flex min-h-0 min-w-0 flex-col gap-2">
           <ZoomViewport transform={transform} onChange={onChange} testId={`comparison-zoom-viewport-${index}`}>
@@ -202,10 +203,10 @@ function Split({ pct, onChange }: { pct: number; onChange: (value: number) => vo
   );
 }
 
-function Wipe({ comparison, transform, onChange }: { comparison: ImageComparison; transform: ImageTransform; onChange: (value: ImageTransform) => void }) {
-  const [pct, setPct] = useState(50);
+function Wipe({ comparison, transform, onChange, transition }: { transition: ReturnType<typeof useComparisonMotion>; comparison: ImageComparison; transform: ImageTransform; onChange: (value: ImageTransform) => void }) {
+  const { split: pct, setSplit: setPct } = transition;
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col gap-3" data-testid="image-viewer-comparison" data-mode="wipe">
+    <div ref={transition.enter} className="flex min-h-0 w-full flex-1 flex-col gap-3" data-testid="image-viewer-comparison" data-mode="wipe">
       <ZoomViewport transform={transform} onChange={onChange} testId="comparison-zoom-viewport">
         <TransformLayer transform={transform} testId="comparison-transform-after"><ViewerImage image={comparison.after} /></TransformLayer>
         {/* The clip also clips hit testing, so a right click left of the line
@@ -266,7 +267,7 @@ function AddToMessage({ image, onAdded }: { image: ImagePayload; onAdded: () => 
  * `actions` is the row of `ViewerAction`s below a single image. Without it an
  * image can be added to the message, where there is one.
  */
-export function ImageViewer({ image, onClose, children, actions, onOpen }: {
+export function ImageViewer({ image, onClose: dismiss, children, actions, onOpen }: {
   image: LookableImage;
   onOpen?: (node: HTMLImageElement | null) => Animation | undefined;
   onClose: () => void;
@@ -286,8 +287,15 @@ export function ImageViewer({ image, onClose, children, actions, onOpen }: {
   const [comparisonMode, setComparisonMode] = useState<ImageComparison['mode'] | null>(comparison?.mode ?? null);
   const single: ImagePayload | null = 'mode' in image ? null : image;
   const label = comparison ? `${comparison.before.alt} and ${comparison.after.alt}` : single?.alt;
-  const motion = useImageMotion(viewer, image, comparisonMode, onOpen);
+  const motion = useImageMotion(viewer, image, onOpen);
+  const transition = useComparisonMotion(comparison);
+  const onClose = () => {
+    transition.close();
+    dismiss();
+  };
   const interruptZoom = () => {
+    // The comparison entrance runs on a separate element. Let it finish
+    // while gestures take over the zoom layer inside it.
     const displayed = motion.interrupt();
     // Update the pointer handlers and the native wheel listener before
     // this same event reaches the viewport. Direct input skips this render.
@@ -303,14 +311,17 @@ export function ImageViewer({ image, onClose, children, actions, onOpen }: {
         <DialogTitle className="sr-only">{label || 'Image'}</DialogTitle>
         <Controls transform={transform} onChange={next => { motion.zoom(next); setTransform(next); }} />
         {comparison && <Panel asChild tone="media" inset="bar">
-          <ToggleGroup type="single" variant="media" size="sm" className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2 gap-1" aria-label="Comparison layout" value={comparisonMode ?? ''} onValueChange={mode => { if (mode === 'wipe' || mode === 'side_by_side') setComparisonMode(mode); }}>
+          <ToggleGroup type="single" variant="media" size="sm" className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2 gap-1" aria-label="Comparison layout" value={comparisonMode ?? ''} onValueChange={mode => { if (mode === 'wipe' || mode === 'side_by_side') {
+              transition.switchLayout();
+              setComparisonMode(mode);
+            } }}>
             <ToggleGroupItem value="side_by_side">Side by side</ToggleGroupItem>
             <ToggleGroupItem value="wipe">Wipe</ToggleGroupItem>
           </ToggleGroup>
         </Panel>}
         <ImageMenuArea onAdd={onClose}>
-          {comparison && comparisonMode === 'side_by_side' && <SideBySide comparison={comparison} transform={transform} onChange={setTransform} />}
-          {comparison && comparisonMode === 'wipe' && <Wipe comparison={comparison} transform={transform} onChange={setTransform} />}
+          {comparison && comparisonMode === 'side_by_side' && <SideBySide transition={transition} comparison={comparison} transform={transform} onChange={setTransform} />}
+          {comparison && comparisonMode === 'wipe' && <Wipe transition={transition} comparison={comparison} transform={transform} onChange={setTransform} />}
           {single && <Single imageRef={motion.open} image={single} transform={transform} onChange={setTransform} />}
         </ImageMenuArea>
         {row && <div data-testid="image-viewer-actions" className="absolute inset-x-0 bottom-4 z-20 flex justify-center gap-4">{row}</div>}

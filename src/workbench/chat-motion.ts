@@ -7,6 +7,8 @@ import type { Media } from '@/lib/media-motion';
 
 import styles from './chat-motion.module.css';
 
+import type { ComparisonSource } from './comparison-motion';
+
 type Arrival = 'attachment' | 'sent' | 'queued' | 'stopped' | 'confirmed' | 'setting';
 type Effect = Arrival | 'pasted' | 'picked';
 
@@ -16,6 +18,7 @@ type Effect = Arrival | 'pasted' | 'picked';
 function createMotion() {
   const pending = new Map<string, { expiry: number; effect: Effect }>();
   return {
+    comparison: { current: null as ComparisonSource | null },
     thumbnail: { current: null as Media | null },
     expect(kind: Arrival, id: string, effect: Effect = kind) {
       if (!canAnimate()) return;

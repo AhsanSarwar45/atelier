@@ -6,9 +6,10 @@ import { AppWindow, Box, ChevronRight, MemoryStick, MessageSquare, Square, X } f
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Overlay, overlayPanel } from '@/components/ui/overlay';
+import { overlayPanel } from '@/components/ui/overlay';
 import { request } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { BadgePanel } from '@/workbench/badge-panel';
 
 interface MemoryReport {
   totalBytes: number;
@@ -246,13 +247,12 @@ export function MemoryBadge() {
   return <>
     <Badge asChild appearance="outline" size="sm" shape="circle" className="hidden shrink-0 group-data-[expanded=true]/chips:inline-flex md:inline-flex">
       <Button ref={chip} variant="ghost" size="none" data-testid="memory-badge" aria-label={`Atelier RAM usage: ${memoryWords(shownBytes)}`}
-        aria-haspopup="dialog" aria-expanded={shown} onClick={() => { read(); setShown(true); }}>
+        aria-haspopup="dialog" aria-expanded={shown} onClick={() => { read(); setShown(!shown); }}>
         <MemoryStick className="size-3" aria-hidden="true" />
         <span>{memoryWords(shownBytes)}</span>
       </Button>
     </Badge>
-    {/* The panel the usage and token chips open: the whole screen on a phone. */}
-    {shown && <Overlay testId="memory-popup" label="RAM usage" onClose={close} returnFocus={chip}>
+    {shown && <BadgePanel testId="memory-popup" label="RAM usage" onClose={close} anchor={chip}>
     <div className={cn(overlayPanel, 'max-w-xl')}>
       <div className="flex items-center gap-2 border-b border-border/60 p-4">
         <h2 className="text-base font-semibold text-foreground">RAM usage</h2>
@@ -311,6 +311,6 @@ export function MemoryBadge() {
         </div>}
       </div>
     </div>
-    </Overlay>}
+    </BadgePanel>}
   </>;
 }

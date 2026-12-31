@@ -1,12 +1,13 @@
 'use client';
 
-import { useCallback, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useContext, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { ZoomIn } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';
 import { attachmentSrc } from '@/workbench/attachment-store';
+import { ChatMotion } from '@/workbench/chat-motion';
 import { pressDivider } from '@/workbench/image-motion';
 import { inlineMediaBounds } from '@/workbench/media-bounds';
 import type { ImageComparison } from '@/workbench/protocol';
@@ -44,6 +45,11 @@ export function ImageComparisonView({ comparison, onLook }: {
 }) {
   const [pct, setPct] = useState(50);
   const frame = useRef<HTMLDivElement>(null);
+  const motion = useContext(ChatMotion);
+  function open() {
+    if (motion && frame.current) motion.comparison.current = { comparison, frame: frame.current, split: pct, setSplit: setPct };
+    onLook?.(comparison);
+  }
   const divider = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
   const place = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
@@ -53,11 +59,11 @@ export function ImageComparisonView({ comparison, onLook }: {
 
   if (comparison.mode === 'side_by_side') {
     return (
-      <div data-testid="image-comparison" data-mode="side_by_side" className="mb-2 grid max-w-2xl grid-cols-2 gap-2">
+      <div ref={frame} data-testid="image-comparison" data-mode="side_by_side" className="mb-2 grid max-w-2xl grid-cols-2 gap-2">
         {[comparison.before, comparison.after].map((image, index) => (
           <figure key={`${index}:${attachmentSrc(image)}`} className="flex min-w-0 flex-col items-center">
             {onLook ? <Button type="button" variant="foreground" aria-label={`Open ${image.alt} comparison to zoom`}
-              className="block h-auto w-full whitespace-normal p-0" onClick={() => onLook(comparison)}>
+              className="block h-auto w-full whitespace-normal p-0" onClick={open}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={attachmentSrc(image)} alt={image.alt} className="cursor-zoom-in rounded border border-border/60 object-contain transition-opacity hover:opacity-90" style={inlineMediaBounds(image)} />
             </Button> : (
@@ -142,7 +148,7 @@ export function ImageComparisonView({ comparison, onLook }: {
         radius="full"
         aria-label="Open comparison to zoom"
         className="shrink-0"
-        onClick={() => onLook(comparison)}
+        onClick={open}
       >
         <ZoomIn />
       </Button>}

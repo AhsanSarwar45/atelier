@@ -1,7 +1,7 @@
 /** Every line that is said in a video. It follows playback, and a line moves the video. */
 'use client';
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 
 import { CaptionsOff, ChevronDown, ChevronUp, LocateFixed, Search } from 'lucide-react';
 
@@ -14,6 +14,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useDrawnRows } from '@/hooks/use-drawn-rows';
 import { useSteadyCallback } from '@/hooks/use-steady-callback';
+import { motionAllowed, revealTranscriptRow } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import type { CaptionLine, Video } from '@/sift/api';
 import { lineAt, type Spoken } from '@/sift/captions';
@@ -125,6 +126,18 @@ function Lines({ lines, language, player, translated }: { lines: CaptionLine[]; 
   const keys = useMemo(() => lines.map((_, index) => `${shown}${index}`), [lines, shown]);
   const { rows, height, paneRef, rowRef, center } = useDrawnRows(keys, { estimate: (key) => guessed(lines[Number(key.slice(shown.length))], shown), overscan: 400, steady: true });
   const current = useMoment(player, (at) => lineAt(lines, at));
+  const list = useRef<HTMLOListElement>(null);
+  // Only the visible captions enter together. Search, playback ticks and
+  // recycling a line during scrolling should never restart its entrance.
+  useLayoutEffect(() => {
+    const pane = list.current?.parentElement;
+    if (!pane || !list.current || !motionAllowed()) return;
+    const top = pane.scrollTop;
+    const bottom = top + pane.clientHeight;
+    const visible = Array.from(list.current.children).filter((line) =>
+      line instanceof HTMLElement && line.offsetTop < bottom && line.offsetTop + line.offsetHeight > top);
+    for (const line of visible) revealTranscriptRow(line);
+  }, []);
 
   const matches = useMemo(() => matchesOf(lines, query), [lines, query]);
   const byLine = useMemo(() => {
@@ -232,7 +245,7 @@ function Lines({ lines, language, player, translated }: { lines: CaptionLine[]; 
         onPointerDown={(event) => event.target === event.currentTarget && leave()}
         onKeyDown={(event) => KEYS_THAT_SCROLL.includes(event.key) && leave()}
       >
-        <ol className="relative" style={{ height }}>
+        <ol ref={list} className="relative" style={{ height }}>
           {rows.map(({ key, index, top }) => (
             <li key={key} ref={rowRef(key)} aria-current={index === current || undefined} aria-setsize={lines.length} aria-posinset={index + 1} className="absolute inset-x-0" style={{ top }}>
               <Line

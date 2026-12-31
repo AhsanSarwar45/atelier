@@ -80,7 +80,7 @@
   .output { animation: unfold 230ms ease-out; }
   .sent {
     transform-origin: bottom right;
-    animation: send 360ms cubic-bezier(.2,.78,.24,1);
+    animation: send 280ms cubic-bezier(.2,.75,.2,1);
   }
 
   /* Only the accents move. Answers, queue controls and keyboard focus
@@ -164,7 +164,8 @@
 }
 
 @keyframes send {
-  from { opacity: .45; transform: translateY(var(--send-y, 0px)) scale(.76); }
+  from { opacity: .35; transform: translateY(var(--send-y, 0px)) scale(.88); clip-path: inset(100% 0 0 0 round .75rem); }
+  to { opacity: 1; transform: none; clip-path: inset(0 round .75rem); }
 }
 
 @keyframes appear {

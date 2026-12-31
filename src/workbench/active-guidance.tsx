@@ -7,8 +7,9 @@ import { BookOpen, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTriggerRow } from '@/components/ui/collapsible';
-import { Overlay, overlayPanel } from '@/components/ui/overlay';
+import { overlayPanel } from '@/components/ui/overlay';
 import { cn } from '@/lib/utils';
+import { BadgePanel } from '@/workbench/badge-panel';
 
 interface GuidanceItem { id: string; name: string; kind: string; source: string; state: string; automatic?: boolean }
 export interface GuidanceSnapshot { revision: string; items: GuidanceItem[] }
@@ -23,9 +24,8 @@ export function ActiveGuidance({ snapshot }: { snapshot: GuidanceSnapshot }) {
   const chip = useRef<HTMLButtonElement>(null);
   const close = () => setShown(false);
   return <>
-    <Badge asChild appearance="outline" size="sm" shape="circle" className="hidden shrink-0 group-data-[expanded=true]/chips:inline-flex md:inline-flex"><Button variant="ghost" size="none" aria-label="Loaded context" ref={chip} data-testid="chat-shared-library" aria-haspopup="dialog" aria-expanded={shown} onClick={() => setShown(true)}><BookOpen className="size-3" aria-hidden="true" /><span>Guidance</span></Button></Badge>
-    {/* The panel the usage and token chips open: the whole screen on a phone. */}
-    {shown && <Overlay testId="guidance-popover" label="Loaded context" onClose={close} returnFocus={chip}>
+    <Badge asChild appearance="outline" size="sm" shape="circle" className="hidden shrink-0 group-data-[expanded=true]/chips:inline-flex md:inline-flex"><Button variant="ghost" size="none" aria-label="Loaded context" ref={chip} data-testid="chat-shared-library" aria-haspopup="dialog" aria-expanded={shown} onClick={() => setShown(!shown)}><BookOpen className="size-3" aria-hidden="true" /><span>Guidance</span></Button></Badge>
+    {shown && <BadgePanel testId="guidance-popover" label="Loaded context" onClose={close} anchor={chip}>
     <div className={cn(overlayPanel, 'max-w-xl')}>
     <div className="flex items-center gap-2 border-b border-border/60 p-4">
       <h2 className="text-base font-semibold text-foreground">Loaded context</h2>
@@ -39,6 +39,6 @@ export function ActiveGuidance({ snapshot }: { snapshot: GuidanceSnapshot }) {
       <Collapsible data-testid="guidance-diagnostics"><CollapsibleTriggerRow size="sm">Diagnostics</CollapsibleTriggerRow><CollapsibleContent><p className="mt-2 break-all font-mono">Revision {snapshot.revision}</p>{inactive.map(item => <p key={item.id}>{item.name} · {item.state.replaceAll('_', ' ')}</p>)}</CollapsibleContent></Collapsible>
     </div>
     </div>
-    </Overlay>}
+    </BadgePanel>}
   </>;
 }
