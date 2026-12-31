@@ -3,6 +3,21 @@
 use super::*;
 use crate::connectors::{self, chat, own, reach::Project, store, waiting};
 
+/// Ask the agent of a chat to reconnect, if the chat gets something else than
+/// that agent was started with. This does not wait for it: what is sent to the
+/// chat next is read by the new agent, in the order it was sent.
+///
+/// Every message asks, because a chat can miss a change that the other chats
+/// follow: the user stops it, or it is not its turn yet.
+pub(super) async fn catch_up(factory: &Arc<dyn SessionFactory>, drivers: &Arc<RwLock<HashMap<String, Driver>>>, id: &str) -> Option<reload::Asked> {
+    let chat = id.to_string();
+    let behind = tokio::task::spawn_blocking(move || chat::is_behind(&chat));
+    if !behind.await.unwrap_or(false) {
+        return None;
+    }
+    reload::ask(factory, drivers, id, true, true).await.ok()
+}
+
 impl WorkbenchRegistry {
     fn world(&self) -> Result<own::World, String> {
         let projects = match &self.settings {
@@ -37,22 +52,9 @@ impl WorkbenchRegistry {
     /// Bring a chat onto what it gets now. One that is working answers at once,
     /// and reconnects by itself when its turn ends.
     pub(crate) async fn reconnect(&self, id: &str) {
-        let Ok(world) = self.world() else { return };
-        let chat = id.to_string();
-        let behind = tokio::task::spawn_blocking(move || store::read().is_ok_and(|saved| chat::is_behind(&saved, &world, &chat)));
-        if !behind.await.unwrap_or(false) {
-            return;
-        }
-        if let Err(error) = self.reload(id, true, true).await {
+        let Some(answer) = catch_up(&self.factory, &self.drivers, id).await else { return };
+        if let Err(error) = answer.wait().await {
             tracing::warn!(%id, %error, "Could not reconnect a chat to its connectors");
-        }
-    }
-
-    /// Before a chat reads a message. With many chats open, the last change can
-    /// still be on its way to this one.
-    pub(super) async fn catch_up(&self, id: &str) {
-        if !store::is_followed() {
-            self.reconnect(id).await;
         }
     }
 

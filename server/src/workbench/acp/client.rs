@@ -3107,8 +3107,13 @@ impl AcpDriver {
         task_normalizer.told_by(cli_build);
         task_normalizer.shared_library(&shared_library);
         task_normalizer.seed_usage(task_saved_cost.as_ref());
-        if session.state == "stopped" {
-            task_normalizer.halt();
+        match session.state.as_str() {
+            "stopped" => task_normalizer.halt(),
+            "errored" => {
+                let failed = database.session_status(session.id.clone()).await?.unwrap_or_default();
+                task_normalizer.failed_before(&failed["label"]);
+            }
+            _ => {}
         }
         let normalizer = Arc::new(Mutex::new(task_normalizer));
         let driver_normalizer = normalizer.clone();

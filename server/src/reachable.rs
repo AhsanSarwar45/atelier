@@ -16,7 +16,7 @@
 //! is read and tested without a socket. The few things that must ask the
 //! operating system are kept beside it and do nothing else.
 
-use std::net::{IpAddr, ToSocketAddrs, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs, UdpSocket};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -47,6 +47,18 @@ pub fn on_this_network() -> Option<IpAddr> {
         }
     }
     None
+}
+
+/// Whether an address is one of this computer's own, whichever interface has
+/// it. Only a computer's own address is reached from that same address.
+pub fn is_own(address: IpAddr) -> bool {
+    let from: IpAddr = if address.is_ipv4() { Ipv4Addr::UNSPECIFIED.into() } else { Ipv6Addr::UNSPECIFIED.into() };
+    let reached_from = UdpSocket::bind((from, 0)).and_then(|socket| {
+        // Nothing is sent, so the port does not matter.
+        socket.connect((address, 80))?;
+        socket.local_addr()
+    });
+    reached_from.is_ok_and(|own| own.ip() == address)
 }
 
 /// The name this computer answers to on its own network, when it really does.

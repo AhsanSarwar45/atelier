@@ -130,13 +130,20 @@ pub async fn connector(rest: &[String]) -> Result<i32, String> {
         "cancel" => {
             // A service is not a connector yet while it is signed in to first.
             let found = found(said, &words).await?;
-            let one = match found["connectors"].as_array().map(Vec::as_slice) {
-                Some([one]) => json!({"id": one["id"], "title": one["title"]}),
-                _ => json!({"id": found["params"]["id"], "title": found["title"]}),
-            };
-            let title = one["title"].as_str().unwrap_or_default();
-            let answer = ask("connectors.sign-in.cancel", Params::new(), "id", one["id"].as_str().unwrap_or_default()).await?;
-            if answer["cancelled"] == true { format!("The sign-in of {title} is cancelled.\n") } else { format!("{title} has no sign-in to cancel.\n") }
+            // The connector these words name, then the service, which can be
+            // signed in to for another account.
+            let named = found["connectors"].as_array().filter(|named| named.len() == 1).map(|named| (&named[0]["id"], &named[0]["title"]));
+            let mut tried = Vec::new();
+            let mut said = None;
+            for (id, title) in named.into_iter().chain([(&found["params"]["id"], &found["title"])]) {
+                let (id, title) = (id.as_str().unwrap_or_default(), title.as_str().unwrap_or_default());
+                if said.is_none() && !tried.contains(&id) {
+                    let answer = ask("connectors.sign-in.cancel", Params::new(), "id", id).await?;
+                    said = (answer["cancelled"] == true).then(|| format!("The sign-in of {title} is cancelled.\n"));
+                    tried.push(id);
+                }
+            }
+            said.unwrap_or_else(|| format!("{} has no sign-in to cancel.\n", found["title"].as_str().unwrap_or_default()))
         }
         "configure" => configure(connected(said, &words).await?, &given(said)?).await?,
         "disable" => disable(connected(said, &words).await?, said).await?,

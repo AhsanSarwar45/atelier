@@ -24,12 +24,11 @@ pub(super) fn watch(state: WorkbenchState) {
     tokio::spawn(async move {
         while changes.changed().await.is_ok() {
             tokio::time::sleep(TOGETHER).await;
-            let change = *changes.borrow_and_update();
+            changes.mark_unchanged();
             changed(&state, "connectors", "*").await;
             if let Err(error) = follow(&state).await {
                 tracing::warn!(%error, "The open chats could not follow a change of the connectors");
             }
-            store::followed(change);
         }
     });
 }

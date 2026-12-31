@@ -79,14 +79,19 @@ pub fn plan(saved: &Saved, world: &World, place: &Place) -> Plan {
     Plan { servers: servers.collect(), chrome: saved.built_in(CHROME).has(&place.account, &place.project), leave_out: own.meta }
 }
 
+/// What a chat gets now.
+fn now(place: &Place) -> Result<Plan, String> {
+    Ok(plan(&store::read()?, &World::of_chats()?, place))
+}
+
 /// What a chat gets, with the copies its connectors take the place of switched
 /// off first. A chat starts without them when they cannot be read.
 pub fn start(place: &Place) -> Plan {
-    let planned = World::of_chats().and_then(|world| {
-        own::settle_chat(&world, &place.account, place.at())?;
-        Ok(plan(&store::read()?, &world, place))
-    });
-    planned.unwrap_or_else(|error| {
+    let settled = World::of_chats().and_then(|world| own::settle_chat(&world, &place.account, place.at()));
+    if let Err(error) = settled {
+        tracing::error!(chat = %place.session, %error, "The servers that a chat's connectors replace could not be switched off");
+    }
+    now(place).unwrap_or_else(|error| {
         tracing::error!(chat = %place.session, %error, "A chat starts without its connectors");
         Plan { chrome: true, ..Plan::default() }
     })
@@ -98,9 +103,9 @@ pub fn changed(saved: &Saved, world: &World) -> Vec<String> {
     open.filter(|(place, given)| plan(saved, world, place) != *given).map(|(place, _)| place.session).collect()
 }
 
-/// Whether this one was.
-pub fn is_behind(saved: &Saved, world: &World, session: &str) -> bool {
-    gateway::open_chat(session).is_some_and(|(place, given)| plan(saved, world, &place) != given)
+/// Whether this one was. Reads files.
+pub fn is_behind(session: &str) -> bool {
+    gateway::open_chat(session).is_some_and(|(place, given)| now(&place).is_ok_and(|now| now != given))
 }
 
 /// `connectors.chat`.

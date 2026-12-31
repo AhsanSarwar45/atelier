@@ -1357,6 +1357,12 @@ impl AcpNormalizer {
         self.told_to_end = self.turn_is_open();
     }
 
+    /// The turn before this agent failed. The chat says so until the next
+    /// message.
+    pub fn failed_before(&mut self, label: &Value) {
+        self.outcome = json!({"state":"errored","label":label});
+    }
+
     /// Whether the agent began a turn by itself in a stopped chat. It is said
     /// once for each.
     pub fn woke_after_stop(&mut self) -> bool {

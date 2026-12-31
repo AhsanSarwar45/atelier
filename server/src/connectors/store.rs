@@ -8,7 +8,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use serde::de::DeserializeOwned;
@@ -361,18 +360,6 @@ pub fn changes() -> &'static tokio::sync::watch::Sender<u64> {
 /// Something changed in what the chats have.
 pub fn touch() {
     changes().send_modify(|count| *count += 1);
-}
-
-/// The last change that every open chat has followed.
-static FOLLOWED: AtomicU64 = AtomicU64::new(0);
-
-/// Every open chat follows the changes up to this one.
-pub fn followed(change: u64) {
-    FOLLOWED.fetch_max(change, Ordering::Relaxed);
-}
-
-pub fn is_followed() -> bool {
-    *changes().borrow() == FOLLOWED.load(Ordering::Relaxed)
 }
 
 /// Note how the last connection went, when that is news.

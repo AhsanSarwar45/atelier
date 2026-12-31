@@ -200,11 +200,18 @@ fn published_host_from(url: &str) -> Option<String> {
     bare_host(authority)
 }
 
+/// The domains a home router gives the computers on its network names under.
+/// None of them exists on the internet, so nobody else can hold a name there.
+const ROUTER_DOMAINS: [&str; 5] = ["home", "home.arpa", "internal", "lan", "localdomain"];
+
 /// Whether `name` (already normalized by [`bare_host`]) is a local, LAN, own
-/// hostname, or explicitly configured published host. Zero I/O and zero locks.
+/// hostname, or explicitly configured published host. No locks and no
+/// subprocess.
 fn is_plain_local(name: &str, published: Option<&str>) -> bool {
     if let Ok(address) = name.parse::<IpAddr>() {
-        if address_is_local(address) {
+        // A network can hand out addresses that are not private, and the app
+        // shows this computer's own one as the address to open.
+        if address_is_local(address) || crate::reachable::is_own(canonical_ip(address)) {
             return true;
         }
         return published
@@ -227,7 +234,14 @@ fn is_plain_local(name: &str, published: Option<&str>) -> bool {
         return true;
     }
 
-    own_names().contains(&name.to_string())
+    is_own_name(name, own_names())
+}
+
+/// Whether this is one of the machine's own names, bare or as its router
+/// serves it: `nobara`, `nobara.lan`.
+fn is_own_name(name: &str, own: &[String]) -> bool {
+    let bare = ROUTER_DOMAINS.iter().find_map(|domain| name.strip_suffix(domain)?.strip_suffix('.')).unwrap_or(name);
+    own.iter().any(|one| one == bare)
 }
 
 fn canonical_ip(address: IpAddr) -> IpAddr {
@@ -255,8 +269,9 @@ fn is_tailnet_host(name: &str, tailnet: &crate::remote::OnTheTailnet) -> bool {
     // The one name a phone coming in over Tailscale states. `.ts.net` is not
     // allowed as a suffix: every tailnet in the world is under it, and a name
     // in somebody else's is exactly the name this module exists to refuse. The
-    // machine's own name, and nothing else beside it.
-    tailnet.name.as_deref() == Some(name)
+    // machine's own name, whole or its first label alone, which MagicDNS
+    // answers to as well, and nothing else beside it.
+    tailnet.name.as_deref().is_some_and(|own| own == name || own.split('.').next() == Some(name))
 }
 
 /// Whether a caller claiming this host is talking to this machine.
@@ -560,6 +575,36 @@ mod tests {
         ] {
             assert!(answers_to(host, &this_machine(), None), "should have accepted {host}");
         }
+    }
+
+    #[test]
+    fn accepts_the_short_name_this_machine_has_on_the_tailnet() {
+        // Tailscale numbers a second machine of the same name.
+        let numbered = crate::remote::OnTheTailnet { name: Some("board-1.tail58b026.ts.net".into()), addresses: Vec::new() };
+        assert!(answers_to("board-1:3008", &numbered, None));
+        assert!(!answers_to("board-2:3008", &numbered, None));
+        assert!(!answers_to("board-1.evil.com", &numbered, None));
+    }
+
+    #[test]
+    fn accepts_this_machines_name_under_a_routers_domain() {
+        let own = ["board".to_string(), "board.example.com".to_string()];
+        for name in ["board", "board.lan", "board.home", "board.home.arpa", "board.internal", "board.localdomain", "board.example.com"] {
+            assert!(is_own_name(name, &own), "should have accepted {name}");
+        }
+        for name in ["other.lan", "lan", "boardlan", "evil.board.lan", "board.lan.evil.com", "board.com", "board.evil.com"] {
+            assert!(!is_own_name(name, &own), "should have refused {name}");
+        }
+    }
+
+    #[test]
+    fn accepts_the_address_the_app_shows() {
+        // Whatever the network handed out, private or not.
+        if let Some(address) = crate::reachable::on_this_network() {
+            assert!(crate::reachable::is_own(address));
+            assert!(host_is_local(&format!("{address}:3008")));
+        }
+        assert!(!crate::reachable::is_own("203.0.113.1".parse().unwrap()));
     }
 
     #[test]
