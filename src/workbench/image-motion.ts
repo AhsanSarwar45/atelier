@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
 
-import { animateAction, motionAllowed, reveal, useMotionChange } from '@/lib/interaction-motion';
-import type { ImageComparison, LookableImage } from '@/workbench/protocol';
+import { animateAction, motionAllowed } from '@/lib/interaction-motion';
+import type { LookableImage } from '@/workbench/protocol';
 import type { ImageTransform } from '@/workbench/zoom-pan';
 
 export function pressDivider(handle: HTMLElement | null, kind: 'bar' | 'knob') {
@@ -11,7 +11,7 @@ export function pressDivider(handle: HTMLElement | null, kind: 'bar' | 'knob') {
 }
 
 export function useImageMotion(
-  viewer: RefObject<HTMLElement>, image: LookableImage, mode: ImageComparison['mode'] | null,
+  viewer: RefObject<HTMLElement>, image: LookableImage,
   onOpen?: (node: HTMLImageElement | null) => Animation | undefined,
 ) {
   const active = useRef<Animation[]>([]);
@@ -25,18 +25,6 @@ export function useImageMotion(
     const animation = onOpen?.(node);
     if (animation) active.current.push(animation);
   }, [onOpen]);
-
-  useMotionChange('comparison', mode, previous => {
-    if (!mode || !previous || !viewer.current) return;
-    cancel();
-    const vertical = mode === 'side_by_side' && viewer.current.clientWidth < 640;
-    const images = viewer.current.querySelectorAll('[data-scale] img');
-    images.forEach((node, index) => {
-      const distance = index ? -12 : 12;
-      const animation = reveal(node, 'comparison-layout', vertical ? 0 : distance, vertical ? distance : 0, 180);
-      if (animation) active.current.push(animation);
-    });
-  });
 
   // Both comparison layers share a transform. Sample it before cancelling
   // the animation so a gesture starts at the displayed scale and position.

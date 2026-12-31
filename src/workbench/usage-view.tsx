@@ -21,12 +21,13 @@ import { ExternalLink, RotateCcw, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { Overlay, overlayPanel } from '@/components/ui/overlay';
+import { overlayPanel } from '@/components/ui/overlay';
 import { Panel } from '@/components/ui/panel';
 import { Progress } from '@/components/ui/progress';
 import { Tooltip } from '@/components/ui/tooltip';
 import { request } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { BadgePanel, type BadgeAnchor } from '@/workbench/badge-panel';
 import { usePlanUsage } from '@/workbench/live';
 import { CHIP_GAP } from '@/workbench/model-mode-chips';
 import {
@@ -426,7 +427,7 @@ export function Resets({
   );
 }
 
-export function UsageView({ provider, profile, onClose }: { provider: Provider; profile?: string | null; onClose: () => void }) {
+export function UsageView({ provider, profile, onClose, anchor }: { anchor?: BadgeAnchor; provider: Provider; profile?: string | null; onClose: () => void }) {
   const usage = usePlanUsage(provider, profile);
   const can = useProvider(provider)?.can;
   const hasUsage = can?.usage === true;
@@ -447,7 +448,7 @@ export function UsageView({ provider, profile, onClose }: { provider: Provider; 
   const title = hasPlan && !balances.length ? 'Plan usage' : 'Usage';
 
   return (
-    <Overlay testId="usage-view" label={title} onClose={onClose}>
+    <BadgePanel wide anchor={anchor} testId="usage-view" label={title} onClose={onClose}>
       {/* Capped and scrolled inside, as the token panel is: an uncapped box
           runs off the bottom of the window the moment the account has enough
           models to list (bw-3ug7.14). */}
@@ -543,7 +544,7 @@ export function UsageView({ provider, profile, onClose }: { provider: Provider; 
 
         </div>
       </div>
-    </Overlay>
+    </BadgePanel>
   );
 }
 
@@ -567,7 +568,7 @@ export function UsageView({ provider, profile, onClose }: { provider: Provider; 
  * Draws nothing at all when there is no plan behind the account: a chip
  * reading "—%" beside the cost would be a limit the user does not have.
  */
-export function PlanChip({ usage, onOpen }: { usage: PlanUsage; onOpen: () => void }) {
+export function PlanChip({ usage, onOpen, expanded }: { usage: PlanUsage; onOpen: (button: HTMLButtonElement) => void; expanded?: string }) {
   if (!usage.available) return null;
   const now = new Date();
   const chips = [
@@ -602,7 +603,9 @@ export function PlanChip({ usage, onOpen }: { usage: PlanUsage; onOpen: () => vo
               data-percent={chip.percent ?? ''}
               data-severity={chip.severity}
               aria-label={chip.says}
-              onClick={onOpen}
+              aria-haspopup="dialog"
+              aria-expanded={expanded === chip.key}
+              onClick={event => onOpen(event.currentTarget)}
             >
               {chip.reads}
             </Button>

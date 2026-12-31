@@ -14,6 +14,8 @@ import { defaultRangeExtractor, useVirtualizer, type VirtualItem } from '@tansta
 
 import type { Mentions } from '@/components/markdown-body';
 import { NEAR, scrollsInside, type StickToBottom } from '@/hooks/use-stick-to-bottom';
+import { measureList, motionAllowed, revealTranscriptRow } from '@/lib/interaction-motion';
+import styles from '@/workbench/chat-motion.module.css';
 import { itemKeysFor } from '@/workbench/item-links';
 import type { OnLook } from '@/workbench/protocol';
 import type { DrawnRow } from '@/workbench/system-messages';
@@ -48,6 +50,7 @@ interface DrawnTranscriptProps {
   mentions: Mentions;
   onLook: OnLook;
   pane: React.RefObject<HTMLElement | null>;
+  atBottom?: boolean;
   onOlder?: (() => Promise<{ added: number; hasOlder: boolean }>) | null;
   /** An item to open the chat at, from a link or a search, named as a link names it. */
   target?: string | null;
@@ -159,6 +162,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
   mentions,
   onLook,
   pane,
+  atBottom = false,
   onOlder = null,
   target = null,
   onArrived,
@@ -262,6 +266,51 @@ export const DrawnTranscript = memo(function DrawnTranscript({
     const index = rows.findIndex(row => rowKey(row) === fallback.key);
     virtual.scrollOffset = Math.max(0, virtual.measurementsCache[index]!.start - fallback.at);
   }
+
+  // A new tail can mount a render later when the pane follows the end.
+  // Ignore initial snapshots, earlier pages and remounts after scrolling.
+  const arrivals = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const pending = arrivals.current;
+    const previous = latest.current;
+    if (!sameChat) return pending.clear();
+    let move: ReturnType<typeof measureList>;
+    if (rows.length > previous.length && motionAllowed()) {
+      const tail = previous.at(-1);
+      let start = rows.length;
+      while (start && (!tail || rowKey(rows[start - 1]!) !== rowKey(tail))) start--;
+      if ((!tail || start) && start < rows.length) {
+        const until = performance.now() + 800;
+        for (let i = start; i < rows.length; i++) pending.set(rowKey(rows[i]!), until);
+        if (atBottom && !target) move = measureList(pane.current, 'data-transcript-key', new Set(pending.keys()));
+      }
+    }
+    if (!pending.size) return;
+    const now = performance.now();
+    const mounted: { node: Element; outgoing: boolean }[] = [];
+    for (const [key, until] of pending) if (until < now) pending.delete(key);
+    for (const item of virtual.getVirtualItems()) {
+      const row = rows[item.index]!;
+      const key = rowKey(row);
+      if (!pending.has(key)) continue;
+      const node = virtual.elementsCache.get(item.key);
+      if (!node?.firstElementChild) continue;
+      pending.delete(key);
+      const outgoing = row.row === 'other' && row.item.kind === 'message' && row.item.role === 'user';
+      if (outgoing && node.getElementsByClassName(styles.sent!).length) continue;
+      mounted.push({ node, outgoing });
+    }
+    // The parent follows the end after this layout effect. Let the
+    // virtualizer replace its estimates and the composer resize before
+    // animating the displacement. Never write a scroll position here.
+    const play = () => {
+      const shift = move?.('transcript-shift');
+      for (const { node, outgoing } of mounted) revealTranscriptRow(node, outgoing, shift);
+    };
+    if (move) queueMicrotask(play);
+    else play();
+  });
+
   useLayoutEffect(() => {
     latest.current = rows;
     groupKeys.current = keys;

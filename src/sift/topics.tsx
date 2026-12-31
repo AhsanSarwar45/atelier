@@ -161,7 +161,7 @@ function TopicCard({ topic, onChanged }: { topic: Topic; onChanged: () => void }
   };
   return (
     <Panel asChild inset="md">
-      <article aria-labelledby={heading} className="flex flex-col gap-3">
+      <article data-sift-card="" aria-labelledby={heading} className="flex flex-col gap-3">
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <h2 id={heading} className="break-words text-base font-semibold text-t-primary">
