@@ -1101,7 +1101,7 @@ const ComposerBody = memo(function ComposerBody({
           a badge, and taking either away takes the characters out of the
           line — which takes the other away with them (bw-oamr.8). */}
       {tray.length > 0 && (
-        <div data-testid="attachment-tray" className="mb-2 flex flex-wrap gap-2">
+        <div data-testid="attachment-tray" data-attachment-group="" className="mb-2 flex flex-wrap gap-2">
           {tray.map((named) => (
             <AttachmentTile
               key={named.key}
