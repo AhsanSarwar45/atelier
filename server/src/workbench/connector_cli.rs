@@ -99,6 +99,29 @@ pub(super) async fn hand_over(control: &str, params: &Params) -> Result<String, 
     controls::handed_over(control, params, &told)
 }
 
+/// `atelier app show`: show a control by its own name. A connector or an MCP
+/// server is looked up first, as the user would be shown an empty control.
+pub(super) async fn show_control(control: &str, params: &Params) -> Result<String, String> {
+    controls::widget(control, params)?;
+    let id = params.get("id").and_then(Value::as_str).unwrap_or_default();
+    let found = match control {
+        "connector" => ask("connectors.find", place(&[]).await?, "name", id).await?,
+        "mcp.server" if !has_server(params).await => {
+            let at = json!({"provider": params["provider"], "profileId": params.get("account")});
+            ask("connectors.find", object(at), "name", id).await?
+        }
+        _ => return hand_over(control, params).await,
+    };
+    hand_over(found["control"].as_str().unwrap_or_default(), &object(found["params"].clone())).await
+}
+
+/// Whether the account has this MCP server. One whose list cannot be read is
+/// taken to have it.
+async fn has_server(params: &Params) -> bool {
+    let listed = command(Value::Object(of_account("mcp.list", params))).await;
+    listed.map_or(true, |listed| listed["servers"].as_array().into_iter().flatten().any(|server| server["id"] == params["id"]))
+}
+
 // ── connectors and MCP servers ──────────────────────────────────────────
 
 /// `atelier connector …`. Taking a connector away is a command's to do. What
@@ -245,11 +268,11 @@ pub async fn mcp(rest: &[String]) -> Result<i32, String> {
                     let cli = provider(rest).await?;
                     let Some(_) = cli.mcp().yes() else { return Err(missing) };
                     let params = json!({"provider": cli.about().id, "id": id, "account": account(rest, cli).await?});
-                    let listed = command(Value::Object(of_account("mcp.list", &object(params.clone())))).await;
-                    if listed.is_ok_and(|listed| !listed["servers"].as_array().into_iter().flatten().any(|server| server["id"] == **id)) {
+                    let params = object(params);
+                    if !has_server(&params).await {
                         return Err(missing);
                     }
-                    ("mcp.server".to_string(), object(params))
+                    ("mcp.server".to_string(), params)
                 }
             };
             let shown = if action == "login" {

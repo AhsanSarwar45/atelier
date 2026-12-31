@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -198,4 +199,17 @@ test('a server in an account’s own settings is imported', async ({ page, reque
   await expect(here).toBeChecked();
   await page.goto(accountTab(work));
   await expect(here).not.toBeChecked();
+});
+
+test('an agent shows a connector by its name, and is told of one that does not exist', () => {
+  const env = { ...process.env };
+  // Not the chat that runs this test.
+  delete env.ATELIER_CHAT_SESSION_ID;
+  const show = (...control: string[]) => {
+    const ran = spawnSync(process.env.ATELIER_BINARY!, ['app', 'show', ...control], { cwd: process.env.WORKBENCH_E2E_RUN, encoding: 'utf8', env });
+    return { shown: ran.status === 0, said: ran.stdout + ran.stderr };
+  };
+  expect(show('connector', `id=${service.name}`)).toEqual({ shown: true, said: expect.stringContaining(`"params":{"id":"${service.id}"}`) });
+  expect(show('connector', 'id=no-such-service')).toEqual({ shown: false, said: expect.stringContaining('no service called no-such-service') });
+  expect(show('mcp.server', 'provider=codex', 'account=system', 'id=no-such-server')).toEqual({ shown: false, said: expect.stringContaining('no service called no-such-server') });
 });

@@ -987,7 +987,7 @@ pub async fn app(rest: &[String]) -> Result<i32, String> {
         Some("show") => {
             let id = words.get(1).ok_or("usage: atelier app show CONTROL [NAME=VALUE ...]")?;
             let params = placed(id, params(&words[2..])?).await?;
-            print!("{}", super::connector_cli::hand_over(id, &params).await?);
+            print!("{}", super::connector_cli::show_control(id, &params).await?);
             Ok(0)
         }
         _ => Err(crate::commands::area_help("app")),
