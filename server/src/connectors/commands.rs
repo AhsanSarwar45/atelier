@@ -191,13 +191,11 @@ pub async fn run(command: &Command, world: World, database: &ChatDb) -> Result<V
         Ask::SignInStatus { id } => return to_json(sign_in::status(&id)),
         Ask::SignInPaste { id, address } => return sign_in::paste(&id, &address).await.map(|()| json!({"ok": true})),
         Ask::SignInCancel { id, attempt } => {
-            if let Some(id) = id {
-                sign_in::cancel(&id);
-            }
+            let cancelled = id.is_some_and(|id| sign_in::cancel(&id));
             if let Some(attempt) = attempt {
                 sign_in::cancel_attempt(&attempt);
             }
-            return Ok(json!({"ok": true}));
+            return Ok(json!({"ok": true, "cancelled": cancelled}));
         }
         Ask::SignOut { id } => {
             store::read()?.find(&id).ok_or_else(store::gone)?;

@@ -128,9 +128,15 @@ pub async fn connector(rest: &[String]) -> Result<i32, String> {
             serde_json::to_string_pretty(&detail["tools"]).unwrap_or_default() + "\n"
         }
         "cancel" => {
-            let (id, title) = connected(said, &words).await?;
-            ask("connectors.sign-in.cancel", Params::new(), "id", &id).await?;
-            format!("The sign-in of {title} is cancelled.\n")
+            // A service is not a connector yet while it is signed in to first.
+            let found = found(said, &words).await?;
+            let one = match found["connectors"].as_array().map(Vec::as_slice) {
+                Some([one]) => json!({"id": one["id"], "title": one["title"]}),
+                _ => json!({"id": found["params"]["id"], "title": found["title"]}),
+            };
+            let title = one["title"].as_str().unwrap_or_default();
+            let answer = ask("connectors.sign-in.cancel", Params::new(), "id", one["id"].as_str().unwrap_or_default()).await?;
+            if answer["cancelled"] == true { format!("The sign-in of {title} is cancelled.\n") } else { format!("{title} has no sign-in to cancel.\n") }
         }
         "configure" => configure(connected(said, &words).await?, &given(said)?).await?,
         "disable" => disable(connected(said, &words).await?, said).await?,
@@ -153,25 +159,24 @@ fn given(rest: &[String]) -> Result<Value, String> {
     }
 }
 
-/// The id and the title of the one connector these words mean.
-async fn connected(rest: &[String], words: &[String]) -> Result<(String, String), String> {
-    let said = words.join(" ");
-    let found = ask("connectors.find", place(rest).await?, "name", &said).await?;
-    let title = found["title"].as_str().unwrap_or(&said);
+/// What these words mean, when it is a connector or can be one.
+async fn found(rest: &[String], words: &[String]) -> Result<Value, String> {
+    let found = ask("connectors.find", place(rest).await?, "name", &words.join(" ")).await?;
     if found["control"] != "connector" {
+        let title = found["title"].as_str().unwrap_or_default();
         return Err(format!("{title} is a server of the account's or the repository's own, not a connector. See `atelier mcp --help`."));
     }
-    let listed = command(json!({"type": "connectors.list"})).await?;
-    let called = |one: &Value| match one["label"].as_str() {
-        Some(label) => format!("{} · {label}", one["name"].as_str().unwrap_or_default()),
-        None => one["name"].as_str().unwrap_or_default().to_string(),
-    };
-    let id = &found["params"]["id"];
-    let ones: Vec<&Value> = listed["connectors"].as_array().into_iter().flatten().filter(|one| one["id"] == *id || one["service"] == *id).collect();
-    match ones[..] {
-        [one] => Ok((one["id"].as_str().unwrap_or_default().to_string(), called(one))),
-        [] => Err(format!("{title} is not connected. `atelier connector show {said}` lets the user connect it.")),
-        _ => Err(format!("{said} can be {}. Name one of them.", ones.iter().map(|one| called(one)).collect::<Vec<_>>().join(", "))),
+    Ok(found)
+}
+
+/// The id and the title of the one connector these words mean.
+async fn connected(rest: &[String], words: &[String]) -> Result<(String, String), String> {
+    let (said, found) = (words.join(" "), found(rest, words).await?);
+    let text = |one: &Value, name: &str| one[name].as_str().unwrap_or_default().to_string();
+    match found["connectors"].as_array().map_or(&[][..], Vec::as_slice) {
+        [one] => Ok((text(one, "id"), text(one, "title"))),
+        [] => Err(format!("{} is not connected. `atelier connector show {said}` lets the user connect it.", text(&found, "title"))),
+        ones => Err(format!("{said} can be {}. Name one of them.", ones.iter().map(|one| text(one, "title")).collect::<Vec<_>>().join(", "))),
     }
 }
 

@@ -302,9 +302,14 @@ pub fn status(id: &str) -> Status {
     entries().get(id).map_or_else(gone, |entry| entry.status.clone())
 }
 
-/// Give up the sign-in to a connector.
-pub fn cancel(id: &str) {
-    entries().remove(id);
+/// Give up the sign-ins that wait for the user, to a connector or to a
+/// service. Whether there were any.
+pub fn cancel(id: &str) -> bool {
+    let is_of = |key: &str, entry: &Entry| key == id || entry.pending.as_ref().is_some_and(|pending| pending.connector.service.as_deref() == Some(id));
+    let mut entries = entries();
+    let before = entries.len();
+    entries.retain(|key, entry| !(matches!(entry.status, Status::Waiting) && is_of(key, entry)));
+    entries.len() < before
 }
 
 /// Give up one attempt, by the name the browser gave it. The connector of one

@@ -16,11 +16,19 @@ pub struct Found {
     pub control: &'static str,
     pub params: Value,
     pub title: String,
+    /// The connectors it can mean: a service can be connected more than once.
+    pub connectors: Vec<Named>,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Named {
+    pub id: String,
+    pub title: String,
 }
 
 impl Found {
     fn connector(id: &str, title: impl Into<String>) -> Self {
-        Self { control: "connector", params: json!({"id": id}), title: title.into() }
+        Self { control: "connector", params: json!({"id": id}), title: title.into(), connectors: Vec::new() }
     }
 
     fn service(service: &Definition) -> Self {
@@ -66,6 +74,26 @@ fn is_server(said: &str) -> bool {
 /// a server that is not here yet.
 pub fn find(saved: &Saved, world: &World, place: &Place, said: &str) -> Result<Found, String> {
     let said = said.trim();
+    let found = control_of(saved, world, place, said)?;
+    if found.control != "connector" {
+        return Ok(found);
+    }
+    let plan = chat::plan(saved, world, place);
+    let names: Vec<(&str, &str)> = plan.servers.iter().map(|given| (given.id.as_str(), given.name.as_str())).collect();
+    Ok(Found { connectors: meant(&saved.connectors, &names, found.params["id"].as_str().unwrap_or_default(), said), ..found })
+}
+
+/// The connectors that `id`, of a connector or a service, stands for. The
+/// first connector of a service is told to agents by the name of the service,
+/// so that name, as it is written there, means that one alone.
+fn meant(connectors: &[Connector], names: &[(&str, &str)], id: &str, said: &str) -> Vec<Named> {
+    let ones = || connectors.iter().filter(|one| one.id == id || one.service.as_deref() == Some(id));
+    let told = |one: &&Connector| names.contains(&(one.id.as_str(), said)) || one.agent_name == said;
+    let named = |one: &Connector| Named { id: one.id.clone(), title: one.title() };
+    ones().find(told).map_or_else(|| ones().map(named).collect(), |one| vec![named(one)])
+}
+
+fn control_of(saved: &Saved, world: &World, place: &Place, said: &str) -> Result<Found, String> {
     let heard = said.to_lowercase();
     let is = |name: &str| name.to_lowercase() == heard;
     let all = definitions::all();
@@ -102,7 +130,7 @@ pub fn find(saved: &Saved, world: &World, place: &Place, said: &str) -> Result<F
         if of_project {
             params["project"] = json!(place.project.id);
         }
-        return Ok(Found { control: if of_project { "mcp.project-server" } else { "mcp.server" }, params, title });
+        return Ok(Found { control: if of_project { "mcp.project-server" } else { "mcp.server" }, params, title, connectors: Vec::new() });
     }
     if let Some(service) = named.or_else(|| all.iter().find(|one| describes_service(said, one))) {
         return Ok(Found::service(service));
@@ -264,6 +292,22 @@ mod tests {
         assert_eq!(found(&texts, "Slack Drive"), [true, false, true]);
         assert_eq!(found(&texts, ""), [true; 3]);
         assert_eq!(found(&texts, "gitlab"), [false; 3]);
+    }
+
+    /// `atelier connector list` tells an agent a connector by this name.
+    #[test]
+    fn the_name_an_agent_is_told_means_one_connector() {
+        let one = |id: &str, label: &str, agent_name: &str| -> Connector {
+            let server = json!({"url": "https://notes.example/mcp"});
+            serde_json::from_value(json!({"id": id, "service": "notes", "name": "Notes", "label": label, "agentName": agent_name, "server": server})).unwrap()
+        };
+        let connectors = [one("1", "Acme", "notes"), one("2", "Studio", "notes-studio")];
+        let meant = |id: &str, said: &str| meant(&connectors, &[("1", "notes-atelier")], id, said).into_iter().map(|one| one.title).collect::<Vec<_>>();
+        assert_eq!(meant("notes", "notes"), ["Notes · Acme"]);
+        assert_eq!(meant("notes", "notes-atelier"), ["Notes · Acme"]);
+        assert_eq!(meant("2", "notes-studio"), ["Notes · Studio"]);
+        assert_eq!(meant("notes", "Notes"), ["Notes · Acme", "Notes · Studio"]);
+        assert!(meant("linear", "linear").is_empty());
     }
 
     #[test]

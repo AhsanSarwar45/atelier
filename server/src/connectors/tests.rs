@@ -266,6 +266,23 @@ async fn a_cancelled_sign_in_leaves_nothing_behind() {
     assert_eq!(service.count("revoke token=refresh-1"), 1);
 }
 
+/// An agent cancels by the connector or by its service, and is told the truth.
+#[tokio::test]
+async fn only_a_sign_in_that_waits_is_cancelled() {
+    let service = StandIn::start().await;
+    service.connected("waits").await;
+    assert!(!sign_in::cancel("waits"), "it is signed in to, nothing waits");
+    assert!(matches!(sign_in::status("waits"), Status::Done { .. }), "the page still learns that it is done");
+
+    sign_in::again("waits", oauth_given("again")).await.unwrap();
+    assert!(sign_in::cancel("waits") && !sign_in::cancel("waits"));
+
+    let new = Connector { service: Some("waits-service".into()), ..service.connector("waits-new") };
+    let page = sign_in::connect(new, Secrets::default(), oauth_given("new")).await.unwrap().url;
+    assert!(sign_in::cancel("waits-service"));
+    assert!(allow("waits-new", page).await.is_err() && saved("waits-new").is_none());
+}
+
 #[tokio::test]
 async fn a_sign_in_is_ended_when_its_connector_was_disconnected_meanwhile() {
     let service = StandIn::start().await;
