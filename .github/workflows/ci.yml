@@ -57,5 +57,8 @@ jobs:
       - name: Check the built program starts
         run: ./result/bin/atelier --version
 
+      - name: Check CLI coverage
+        run: python3 scripts/check-cli-coverage.py
+
       - name: Check lockfiles did not drift
         run: git diff --exit-code -- flake.lock package-lock.json server/Cargo.lock

@@ -1,10 +1,11 @@
 import { useLayoutEffect } from 'react';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { SettingsScreen } from '@/components/settings/settings-screen';
 import { useLeftRail, useRightRail } from '@/workbench/chat-right-rail';
+import { changePreference } from '@/workbench/device-preferences';
 import { ImageViewer } from '@/workbench/image-viewer';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({}), useSearchParams: () => new URLSearchParams() }));
@@ -29,6 +30,20 @@ it('draws saved panel widths before the first paint', () => {
   render(<Panels />);
   expect(screen.getByRole('status')).toHaveTextContent('false');
   expect(states[0], 'saved panels started open').toBe('false/false');
+});
+
+it('applies device layout changes after restoring the saved panels', async () => {
+  localStorage.setItem('workbench.left-rail', '0');
+  localStorage.setItem('workbench.right-rail', '1');
+  function Panels() {
+    const [left] = useLeftRail();
+    const [right] = useRightRail();
+    return <output>{String(left)}/{String(right)}</output>;
+  }
+  render(<Panels />);
+  expect(screen.getByRole('status')).toHaveTextContent('false/true');
+  await act(async () => { await changePreference('chat.layout', { left: true, right: false }, null); });
+  expect(screen.getByRole('status')).toHaveTextContent('true/false');
 });
 
 it('keeps a settings search result in view when its section opens', () => {

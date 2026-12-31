@@ -4382,6 +4382,9 @@ impl AcpDriver {
             // The spec has a pending question answered as cancelled when its
             // turn is, so the two brokers go first, exactly as for Stop.
             CommandKind::SessionInterrupt => {
+                if command.at("stop").as_bool()==Some(true) {
+                    self.normalizer.lock().await.halt();
+                }
                 self.permissions.cancel_all().await;
                 self.elicitations.cancel_all().await;
                 self.control(|reply| Control::Interrupt { reply }).await

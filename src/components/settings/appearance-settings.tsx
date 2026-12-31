@@ -16,16 +16,20 @@ import {
   MAX_FONT_SIZE,
   MIN_FONT_SIZE,
 } from '@/lib/font-size';
+import { DEVICE_PREFERENCES, fontSize as savedSize } from '@/workbench/device-preferences';
 
 export function AppearanceSettings() {
   const [fontSize, setFontSize] = useState(DEFAULT_FONT_SIZE);
 
   useEffect(() => {
-    const stored = localStorage.getItem(FONT_SIZE_STORAGE_KEY);
-    const parsed = stored ? Number(stored) : DEFAULT_FONT_SIZE;
-    const next = clampFontSize(parsed);
-    setFontSize(next);
-    applyFontSize(next);
+    const read = () => {
+      const next = savedSize();
+      setFontSize(next);
+      applyFontSize(next);
+    };
+    read();
+    window.addEventListener(DEVICE_PREFERENCES, read);
+    return () => window.removeEventListener(DEVICE_PREFERENCES, read);
   }, []);
 
   const change = (value: number) => {

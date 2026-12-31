@@ -203,17 +203,25 @@ fn optional_param(name: &str) -> Value {
     json!({ "name": name, "optional": true })
 }
 
-/// Every control, as `atelier app controls --json` prints it.
+#[path = "capabilities.rs"]
+mod capabilities;
+
+/// The portable capability list uses the same provider templates as the UI.
+pub fn inventory() -> Vec<Value> {
+    capabilities::extend(for_screens())
+}
+
+/// Resolve provider-specific pages and choices from the registered adapters.
 pub fn list() -> Vec<Value> {
     let pages = |ability: &str, of: fn(&dyn CliAdapter) -> Section| able(ability).map(of).collect();
-    controls(&Providers {
+    capabilities::extend(controls(&Providers {
         pages: pages("settings", page),
         project_pages: pages("projectSettings", project_page),
         param: |what| {
             let ids = ids(what);
             (param("provider", Some(&ids)), json!(ids.first()))
         },
-    })
+    }))
 }
 
 /// Every control as the screens are built with it, which names no provider: a

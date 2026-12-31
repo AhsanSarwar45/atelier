@@ -132,6 +132,13 @@ fn session_meta(text: &str, account: &Path) -> Value {
 }
 
 impl CliAdapter for Claude {
+    fn review_args(&self, name: &str) -> Option<Vec<String>> {
+        Some(["--agent", name, "-p", "--output-format", "json", "--no-session-persistence",
+              "--setting-sources", "user", "--tools", "Read,Grep,Glob", "--strict-mcp-config",
+              "--json-schema", r#"{"type":"object","required":["verdict","summary","findings"],"properties":{"verdict":{"enum":["PASS","NEEDS_WORK"]},"summary":{"type":"string"},"findings":{"type":"array","items":{"type":"object"}}}}"#]
+            .into_iter().map(str::to_string).collect())
+    }
+
     fn about(&self) -> &'static About {
         &ABOUT
     }

@@ -75,6 +75,7 @@ import { imageIds, imageMarker, imageId, promptFromDraft, promptParts, whyNot } 
 import type { DraftImage } from '@/workbench/composer-attachments';
 import { ComposerEditor, ComposerFrame, SendButton, type ComposerHandle } from '@/workbench/composer-editor';
 import { commandFeed, mentionCompletions } from '@/workbench/composer-files';
+import { DEVICE_PREFERENCES } from '@/workbench/device-preferences';
 import { draftFiles, withoutFile, type DraftFile } from '@/workbench/draft-files';
 import { DraftViewer } from '@/workbench/draft-viewer';
 import {
@@ -91,6 +92,7 @@ import { KindFilter, NothingShowing } from '@/workbench/filter-tree';
 import type { SubagentRow } from '@/workbench/fold';
 import { forgetFreshChatSettings, useFreshChatSettings } from '@/workbench/fresh-chat-settings';
 import { GitDiffView, type DiffFocus } from '@/workbench/git-diff-view';
+import { useGitMentions } from '@/workbench/git-mention';
 import { AddImageContext, ImageMenuArea } from '@/workbench/image-menu';
 import { inWords } from '@/workbench/in-words';
 import { useExternalSessionsStale, useExternalSessionMap, useLiveSessionWhere, usePlanUsage, useRunningElsewhere, useRunningSaidAt, useStoppedLevel } from '@/workbench/live';
@@ -1696,7 +1698,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   // reference badge, here and in the box it was written in (bw-mi3s.1).
   const describe = useDescribeReference(view.menu.commands);
   const times = host?.times;
-  const mentions = useMemo<Mentions>(() => {
+  const baseMentions = useMemo<Mentions>(() => {
     const files = (text: string) => openableIn(text, where, disk);
     const reference = (kind: AtelierKind, id: string) => (
       <ReferenceBadge reference={describe(kind, id)} projectId={projectId} testId={`mention-${kind}`} className="mx-0.5" />
@@ -1832,6 +1834,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     },
     [phone, diffOpen, rightOpen, flipRight, rememberDiff],
   );
+  const mentions = useGitMentions(baseMentions, !host && sessionId ? where.cwd : '', showCommitInDiff);
   const showWorkingTreeInDiff = useCallback(() => setOpenCommit(null), []);
   /**
    * A file's name in the Git panel, clicked: the diff comes up if it was put
@@ -2096,7 +2099,10 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   const [offKinds, setOffKinds] = useState<ReadonlySet<KindId>>(EVERYTHING);
 
   useEffect(() => {
-    setOffKinds(remembered());
+    const read = () => setOffKinds(remembered());
+    read();
+    window.addEventListener(DEVICE_PREFERENCES, read);
+    return () => window.removeEventListener(DEVICE_PREFERENCES, read);
   }, []);
 
   /** Written where it is changed, for the reason spelled out on `flipOpenAll`. */

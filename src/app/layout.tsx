@@ -10,6 +10,7 @@ import { UpdateBanner } from '@/components/update-banner';
 import { PRODUCT_NAME } from '@/lib/identity';
 import { SiftWindow } from '@/sift/window';
 import { OpenFromAndroidApp } from '@/workbench/android-app';
+import { DeviceSync } from '@/workbench/device-sync';
 import { Terminals } from '@/workbench/terminal-tabs';
 
 import type { Metadata } from 'next';
@@ -70,6 +71,7 @@ export default function RootLayout({
             <UpdateBanner />
           </NoticeStack>
           <OpenFromAndroidApp />
+          <DeviceSync />
           <DevTools />
           <Toaster />
         </TooltipProvider>

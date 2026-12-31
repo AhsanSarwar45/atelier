@@ -497,11 +497,43 @@ fn project_line(project: &Value) -> String {
     )
 }
 
+/// Refuse malformed targets before falling back to the current project.
+pub(crate) fn project_id_arg(args: &[String], write: bool) -> Result<Option<&str>, String> {
+    let mut id = None;
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            "--json" => {}
+            "--input" if write => {
+                words.next().ok_or("--input requires a file")?;
+            }
+            unknown if unknown.starts_with('-') => return Err(format!("Unknown option {unknown}")),
+            value if id.is_none() && !value.is_empty() => id = Some(value),
+            _ => return Err("Expected one project ID".into()),
+        }
+    }
+    Ok(id)
+}
+
+async fn selected_project(rest: &[String]) -> Result<Value, String> {
+    match project_id_arg(&rest[1..], rest[0] == "set")? {
+        Some(id) => projects().await?.into_iter()
+            .find(|project| project["id"] == id)
+            .ok_or_else(|| format!("Unknown project ID {id}")),
+        None => this_project().await.map(|(project, _)| project),
+    }
+}
+
 /// `atelier project list|show|set`.
 pub async fn project(rest: &[String]) -> Result<i32, String> {
+    let json_mode = rest.iter().any(|word| word == "--json");
     match rest.first().map(String::as_str) {
         Some("list") => {
             let listed = projects().await?;
+            if json_mode {
+                println!("{}", json!(listed));
+                return Ok(0);
+            }
             if listed.is_empty() {
                 println!("No projects.");
             }
@@ -509,21 +541,25 @@ pub async fn project(rest: &[String]) -> Result<i32, String> {
             Ok(0)
         }
         Some("show") => {
-            let root = project_root()?;
-            let (project, _) = this_project().await.map_err(|_| format!("{} is not in a project Atelier knows", root.display()))?;
-            println!("{}", project_line(&project));
+            let mut project = selected_project(rest).await?;
             let id = project["id"].as_str().unwrap_or_default();
-            if let Ok(settings) = get(&format!("/api/projects/{id}/settings"), &[]).await {
+            let settings = get(&format!("/api/projects/{id}/settings"), &[]).await?;
+            if json_mode {
+                project["summary"] = settings["manifest"]["project"]["summary"].clone();
+                project["settings"] = settings;
+                println!("{project}");
+            } else {
+                println!("{}", project_line(&project));
                 println!("{}", serde_json::to_string_pretty(&settings).unwrap_or_default());
             }
             Ok(0)
         }
         Some("set") => {
+            let project = selected_project(rest).await?;
             let changes = input(rest)?;
-            let (project, _) = this_project().await?;
             let settings = format!("/api/projects/{}/settings", project["id"].as_str().unwrap_or_default());
             let body = changed_settings(&get(&settings, &[]).await?, changes)?;
-            let saved = send(reqwest::Method::PATCH, &settings, &[], &body).await?;
+            let saved = send(reqwest::Method::PATCH, &settings, &[], &json!(body)).await?;
             println!("{}", serde_json::to_string_pretty(&saved).unwrap_or_default());
             Ok(0)
         }
@@ -534,15 +570,18 @@ pub async fn project(rest: &[String]) -> Result<i32, String> {
 /// The body that saves `changes`, in the shape `project show` prints, over the
 /// `current` settings. A field left out stays as it is and `null` clears it. A
 /// field that does not exist is refused, since the server would drop it.
-fn changed_settings(current: &Value, changes: Value) -> Result<Value, String> {
+pub(crate) fn changed_settings(
+    current: &Value,
+    changes: Value,
+) -> Result<crate::routes::projects::UpdateSettingsInput, String> {
     let Value::Object(mut changes) = changes else {
         return Err("The input must be a JSON object like the one `atelier project show` prints.".into());
     };
     changes.remove("path");
     let instructions = match changes.remove("instructions") {
-        None => current["instructions"].clone(),
-        Some(Value::Null) => json!(""),
-        Some(Value::String(text)) => json!(text),
+        None => current["instructions"].as_str().unwrap_or_default().to_owned(),
+        Some(Value::Null) => String::new(),
+        Some(Value::String(text)) => text,
         Some(_) => return Err("instructions must be text".into()),
     };
     let wanted = changes.remove("manifest").unwrap_or_else(|| json!({}));
@@ -553,12 +592,11 @@ fn changed_settings(current: &Value, changes: Value) -> Result<Value, String> {
     merge(&mut manifest, &wanted);
     let manifest: crate::project_manifest::ProjectManifest =
         serde_json::from_value(manifest).map_err(|error| format!("manifest: {error}"))?;
-    let mut body = serde_json::to_value(&manifest).map_err(|error| error.to_string())?;
-    if let Some(name) = missing_from(&body, &wanted) {
-        return Err(format!("There is no project setting manifest{name}."));
+    let body = serde_json::to_value(&manifest).map_err(|error| error.to_string())?;
+    if let Some(name) = missing_from(&body, &wanted, "manifest") {
+        return Err(format!("There is no project setting {name}."));
     }
-    body["instructions"] = instructions;
-    Ok(body)
+    Ok(crate::routes::projects::UpdateSettingsInput { manifest, instructions })
 }
 
 /// Applies a JSON merge patch (RFC 7396).
@@ -579,16 +617,23 @@ fn merge(target: &mut Value, patch: &Value) {
     }
 }
 
-/// The first field of `wanted` holding something that `saved` does not have.
-/// An empty value may be left out of `saved`: it is how a setting is cleared.
-fn missing_from(saved: &Value, wanted: &Value) -> Option<String> {
+/// Check keys as well as values. A merge removes nulls before deserialization,
+/// and the manifest omits empty optional fields when serialized.
+fn missing_from(saved: &Value, wanted: &Value, path: &str) -> Option<String> {
     match wanted {
-        Value::Object(fields) => fields.iter()
-            .find_map(|(name, value)| missing_from(&saved[name.as_str()], value).map(|rest| format!(".{name}{rest}"))),
+        Value::Object(fields) => fields.iter().find_map(|(name, value)| {
+            let child = format!("{path}.{name}");
+            let optional = matches!((path, name.as_str()),
+                ("manifest", "tasks" | "chat_name")
+                | ("manifest.tasks", "visual_files" | "harness" | "test_command")
+                | ("manifest.chat_name", "parts"));
+            if !optional && saved.get(name).is_none() {
+                return Some(child);
+            }
+            missing_from(&saved[name], value, &child)
+        }),
         Value::Array(items) => items.iter().enumerate()
-            .find_map(|(at, value)| missing_from(&saved[at], value).map(|rest| format!("[{at}]{rest}"))),
-        Value::Null => None,
-        _ if saved.is_null() => Some(String::new()),
+            .find_map(|(at, value)| missing_from(&saved[at], value, &format!("{path}[{at}]"))),
         _ => None,
     }
 }
@@ -849,9 +894,15 @@ pub async fn app(rest: &[String]) -> Result<i32, String> {
     match words.first().map(String::as_str) {
         Some("controls") => {
             // `scripts/app-controls.mjs` writes the screens' list from this.
-            let all = if rest.iter().any(|word| word == "--for-screens") { controls::for_screens() } else { controls::list() };
+            let all = if rest.iter().any(|word| word == "--for-screens") {
+                controls::for_screens()
+            } else if !json || rest.iter().any(|word| word == "--resolved") {
+                controls::list()
+            } else {
+                controls::inventory()
+            };
             if json {
-                println!("{}", serde_json::to_string_pretty(&all).unwrap_or_default());
+                println!("{}", serde_json::to_string(&all).unwrap_or_default());
             } else {
                 for one in &all {
                     println!("{:<30}{}", one["id"].as_str().unwrap_or_default(), one["summary"].as_str().unwrap_or_default());

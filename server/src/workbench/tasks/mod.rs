@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS task_proposal (
 CREATE INDEX IF NOT EXISTS task_proposal_by_session ON task_proposal(session_id, status);
 "#;
 
-pub const AGENT_ACTIONS: &[&str] = &["create", "propose", "start", "check", "block", "unblock", "amend", "done", "cancel", "take", "note"];
+pub const AGENT_ACTIONS: &[&str] = &["create", "propose", "start", "check", "block", "unblock", "amend", "done", "cancel", "take", "note", "release"];
 pub const OWNER_ACTIONS: &[&str] = &["approve", "approve_merge", "reopen", "undo_amend", "cancel", "release", "answer_proposal", "create", "note"];
 /// The user's answers to a proposal (`propose`); `changes` (Request
 /// changes, with a note) is answered by `request_changes`.
@@ -1953,7 +1953,8 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
             task.checks = previous.get("checks").filter(|checks| !checks.is_null()).cloned();
             ("amend_undone", json!({}), format!("#{number}: the plan change is undone; the plan is as it was before."))
         }
-        (true, "release") => {
+        (_, "release") => {
+            if !owner { assigned_to(&task, caller.unwrap())?; }
             status_is(&task, &["todo", "in_progress", "blocked", "review"], "release")?;
             if task.session_id.is_none() {
                 return refuse(format!("#{number} is already unassigned"));

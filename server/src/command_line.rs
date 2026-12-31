@@ -178,6 +178,7 @@ Usage:
   atelier task <command>      Create and finish tasks from a chat session
   atelier grid <command>      Draft, prove and audit coverage grids from a chat session
   atelier case ID -- CMD      Run a grid case's command and print its CASE line
+  atelier commands --groups   Browse groups and guides. Use atelier GROUP --help for commands
   atelier commands            List every command (--json for the whole list)
   atelier where               Show the app's URLs
   atelier tools               Show dependencies

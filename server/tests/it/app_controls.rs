@@ -30,7 +30,7 @@ fn text(out: &Output) -> String {
 }
 
 pub(crate) fn controls() -> Vec<Value> {
-    let out = run(&["app", "controls", "--json"]);
+    let out = run(&["app", "controls", "--json", "--resolved"]);
     assert!(out.status.success(), "atelier app controls --json failed: {}", text(&out));
     serde_json::from_slice::<Value>(&out.stdout).expect("the control list is JSON")
         .as_array().expect("the control list is an array").clone()
@@ -242,10 +242,34 @@ fn the_screens_list_names_no_provider() {
     for provider in &providers {
         assert!(!screens.to_string().contains(provider), "the screens' list names {provider}");
     }
-    let fixed = |list: &[Value]| list.iter().filter(|c| c["params"].as_array().is_some_and(|p| p.iter().all(|p| p["name"] != "provider"))).count();
-    let own = all.iter()
-        .filter_map(|c| c["id"].as_str()?.split_once("section."))
-        .filter(|(_, section)| providers.contains(section))
-        .count();
-    assert_eq!(fixed(&all) - own, fixed(screens.as_array().unwrap()) - 2, "a control that is about no provider is missing from one list");
+    // The widget list has templates for provider pages. Commands and individual
+    // settings live in the full capability inventory alongside the widgets.
+    let mut expected: Vec<&str> = ids.into_iter().filter(|id| !id.contains("{provider}")).collect();
+    let mut actual: Vec<&str> = all.iter().map(|c| c["id"].as_str().unwrap()).filter(|id| {
+        !id.starts_with("command.") && !id.starts_with("setting.") &&
+            !id.split_once("section.").is_some_and(|(_, section)| providers.contains(&section))
+    }).collect();
+    actual.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(actual, expected, "the widget controls must match by ID");
+}
+
+#[test]
+fn every_control_matches_the_front_end_capability_inventory() {
+    let file = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/workbench/capabilities.generated.json"),
+    ).expect("src/workbench/capabilities.generated.json exists");
+    let generated: Vec<Value> = serde_json::from_str(&file).expect("the capability inventory is JSON");
+    let out = run(&["app", "controls", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let actual: Vec<Value> = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(actual.iter().any(|v| v["id"] == "section.{provider}" && v["fields"].is_array()));
+    let resolved = controls();
+    for param in control(&resolved, "account")["params"][0]["values"].as_array().unwrap() {
+        assert!(!file.contains(param.as_str().unwrap()), "portable inventory names {param}");
+    }
+    assert_eq!(generated.len(), actual.len(), "regenerate with scripts/app-controls.mjs");
+    for (expected, live) in generated.iter().zip(&actual) {
+        assert_eq!(expected, live, "regenerate {} with scripts/app-controls.mjs", live["id"]);
+    }
 }

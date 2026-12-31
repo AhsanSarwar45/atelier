@@ -1,12 +1,13 @@
 ---
 name: atelier-browser
-description: Read before running a screen check, or managing Chrome manually when there is no chrome server.
+description: Screen checks and manual Chrome setup.
 ---
 
 # Atelier browser
 
 Browser work goes through the `chrome` MCP server, which drives this
-worktree's private Chrome. Use these commands only for what it cannot do.
+worktree's private Chrome. Use these commands only for what it cannot do. Never stop Chrome by name.
+Never attach to a port or profile outside this worktree’s managed instance.
 
 ## Screen check
 

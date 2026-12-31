@@ -24,3 +24,9 @@ export const LISTED_CONTROLS: readonly ListedControl[] = ${JSON.stringify(listed
 `;
 writeFileSync(join(root, 'src/workbench/controls.generated.ts'), out);
 console.log(`${listed.length} controls`);
+const capabilities = JSON.parse(execFileSync(program, ['app', 'controls', '--json'], {
+  encoding: 'utf8',
+  maxBuffer: 16 * 1024 * 1024,
+}));
+writeFileSync(join(root, 'src/workbench/capabilities.generated.json'),
+  '[\n' + capabilities.map(control => JSON.stringify(control)).join(',\n') + '\n]\n');

@@ -1,6 +1,6 @@
 ---
 name: atelier-sift
-description: Read before listing, searching, rating or scoring the user's videos in Sift, reading a video's transcript, or changing Sift's topics and settings.
+description: Videos, topics, transcripts and scores.
 while: sift/enabled
 ---
 

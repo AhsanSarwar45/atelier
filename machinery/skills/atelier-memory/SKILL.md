@@ -1,6 +1,6 @@
 ---
 name: atelier-memory
-description: Read before saving, changing or removing a memory, and for what a memory may hold.
+description: Saving or using agent memory.
 ---
 
 # Atelier memory

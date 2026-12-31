@@ -161,7 +161,7 @@ async fn run_by_id(state: &WorkbenchState, id: &str) -> Result<Option<Run>, Stri
 }
 
 async fn save(state: &WorkbenchState, run: &Run) -> Result<(), String> {
-    let run = run.clone();
+    let saved = run.clone();
     state
         .database()
         .write_tasks(move |store| {
@@ -169,14 +169,17 @@ async fn save(state: &WorkbenchState, run: &Run) -> Result<(), String> {
                 "UPDATE workflow_run SET stage = ?2, status = ?3, session_id = ?4, cwd = ?5, attempts = ?6,
                    reminders = ?7, note = ?8, updated_at = ?9, report = ?10, checkout = ?11 WHERE id = ?1 AND status != 'done'",
                 params![
-                    run.id, run.stage, run.status, run.session, run.cwd,
-                    Value::Object(run.attempts.clone()).to_string(), run.reminders, run.note, now(),
-                    run.report.as_ref().map(Value::to_string), run.checkout.as_ref().map(|c| json!(c).to_string())
+                    saved.id, saved.stage, saved.status, saved.session, saved.cwd,
+                    Value::Object(saved.attempts.clone()).to_string(), saved.reminders, saved.note, now(),
+                    saved.report.as_ref().map(Value::to_string), saved.checkout.as_ref().map(|c| json!(c).to_string())
                 ],
             )
         })
         .await?
         .map_err(|error| error.to_string())?;
+    if run.status == "needs_owner" {
+        let _ = super::agent::event(state, "workflow.blocked", &run.id, json!({"stage":run.stage,"error":run.note}));
+    }
     Ok(())
 }
 
@@ -652,6 +655,7 @@ async fn complete(state: &WorkbenchState, flow: &Workflow, run: &mut Run) -> Res
         return Ok(());
     }
     run.status = "done".into();
+    let _ = super::agent::event(state, "workflow.completed", &run.id, json!({"stage":run.stage}));
     run.note = None;
     run.report = None;
     run.cleanup = Some(initial);

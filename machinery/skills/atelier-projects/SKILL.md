@@ -1,6 +1,6 @@
 ---
 name: atelier-projects
-description: Read before listing projects or worktrees, reading or changing a project's settings, or deleting a worktree.
+description: Projects, worktrees and project settings.
 ---
 
 # Atelier projects and worktrees
@@ -13,17 +13,29 @@ description: Read before listing projects or worktrees, reading or changing a pr
 | List this project's worktrees | `atelier worktree list` |
 | Delete a worktree and its folder | `atelier worktree delete PATH [--force]` |
 
-- These act on the project of the folder the command runs in. A project has one
-  set of settings, in Atelier's data folder, the same for every worktree.
-- `project set` takes the JSON `project show` prints, with only the fields to
-  change: `{"manifest": {"project": {"summary": "…"}, "tasks": {"visual_files":
-  [".tsx"], "harness": ["vitest.config.ts"], "test_command": "npm test"}},
-  "instructions": "…"}`. Text and lists are replaced whole; `null` clears one.
+- In a chat, `show` and `set` default to that chat’s project. To target another
+  project, use `atelier project show ID --json` or `atelier project set ID --input FILE`.
+  Workers can only access their own project.
+- Send only the fields to change, in the shape of the `settings` object from
+  `atelier project show --json`. Text and lists replace the previous value.
+  Use `null` to clear an optional field. Verify with `project show`.
+
+```json
+{
+  "manifest": {
+    "project": {"summary": "…"},
+    "tasks": {"visual_files": [".tsx"], "harness": ["vitest.config.ts"], "test_command": "npm test"}
+  },
+  "instructions": "…"
+}
+```
+
+- Every worktree shares the project’s settings in Atelier’s data folder.
+  Atelier imports an existing `.atelier` folder once from the main checkout.
+  Use the CLI for later changes.
 - Skills, commands and styles change with `atelier library save --scope
   project`, task types with `atelier task types`, workflows with `atelier
   workflow save`.
-- Never write settings to an `.atelier` folder in a repository or worktree:
-  Atelier does not read it.
 - `worktree delete` removes the folder for good and moves its chats to the
   project folder. It refuses the project's main checkout, a worktree whose chat
   is working, and one with uncommitted changes unless `--force` is given.

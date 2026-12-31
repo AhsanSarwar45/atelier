@@ -497,13 +497,15 @@ pub async fn serve(screens: Screens, open_browser: bool) {
     // Empty at startup and filled by whoever opens a shell. It belongs to the
     // process rather than to a connection, which is the whole reason a build
     // left running survives a reload (terminal/register.rs).
-    let shells: terminal::register::Shells = Arc::default();
+    let shells = workbench_state.shells.clone();
 
     // Build the router
     let app = Router::new()
         .route("/api/health", get(routes::health))
         // What each job and thread has read and written through SQLite
         // (io_count.rs).
+        .route("/api/devices/sync", axum::routing::post(routes::workbench::agent::devices::sync).with_state(workbench_state.clone()))
+        .route("/api/devices/ack", axum::routing::post(routes::workbench::agent::devices::ack).with_state(workbench_state.clone()))
         .route("/api/workbench/io", get(routes::io))
         // Where an AI search's agent searches, whatever it is searching; the
         // run's own token says which (search/agent.rs, bw-21a2.6).

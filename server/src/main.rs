@@ -24,6 +24,7 @@ async fn run() {
         atelier::commands::CommandCheck::Pass(args) => args,
         atelier::commands::CommandCheck::Done(code) => std::process::exit(code),
     };
+    if let Some(code) = atelier::commands::dispatch(&args).await { std::process::exit(code) }
     let asked = command_line::asked(args);
     // Root access answers before anything else is read or carried across: the
     // root helper runs as root, and must not make or move the user's files.

@@ -5,171 +5,65 @@ description: Track work as Atelier tasks with the atelier task CLI, test-first.
 
 # Tasks
 
-The user tracks work as tasks, test-first: every plan item carries the
-checks that prove it, written before the work. A task belongs to the chat
-that holds it. Work in this chat's folder; never create worktrees or
-branches for a task.
+Use this chat's folder and task checklist only. Never create branches or
+worktrees for tasks. One task in progress per chat.
 
-## When a task is needed
-
-- Questions, explanations and a small edit to one file need no task. Any
-  other file change does: two or more files, or one file in several places
-  for different reasons. If no task in this chat covers it, write only the
+- Questions, explanations and a small single-file edit need no task. Other
+  edits require one, including edits to one file for different reasons.
+  If this chat has no task covering the work, write only the
   check files, run `atelier task propose`, and stop. The user answers
   **Create task** (start it), **Work without a task**,
   **Cancel** (remove the check files) or **Request changes** with a note
   (revise and propose again). A new proposal replaces a waiting one.
-- `@task TEXT`: pick the type, draft the plan with checks and run `atelier
-  task create` without asking. `create` is refused unless the user's latest
+- For `@task TEXT`, choose a type, write the plan and checks, then run
+  `atelier task create` directly. `create` is refused unless the user's latest
   message has `@task`.
-- `@merge` comes with git's state and the merge steps; follow them exactly.
-- Never create a task to put work off; suggest it as a follow-up instead.
+- Follow the git state and steps supplied with `@merge` exactly.
+- Suggest deferred work as a follow-up. Never create a task to postpone it.
 
-## Commands
+## Task commands
 
-Payloads are JSON on stdin; copy their shape from `atelier task types TYPE`.
+Read `atelier-task-tools` before planning, writing checks or using task commands.
+Read notes first with `atelier task show N`. Run each command alone.
+Never pipe or hide the card. Use JSON on stdin per `atelier task types TYPE`.
+Use visual types for visible changes and include screenshots.
 
-```
-atelier task list [--all]
-atelier task show N
-atelier task types [TYPE]
-atelier task create|propose    <<< '{"type":…,"title":…,"why":…,"plan":{…}}'
-atelier task start N
-atelier task check N ITEM
-atelier task block N --cause TEXT --needs TEXT
-atelier task unblock N
-atelier task amend N           <<< '{"plan":{…},"reason":…}'
-atelier task done N            <<< '{"summary":…,"commits":[…],"followups":[…],"result":{…}}'
-atelier task cancel N --reason TEXT
-atelier task take N
-atelier task note N --text TEXT
-```
+Write the checks first. Give every item a check per observable outcome.
+Mock only external boundaries. Never weaken, delete, skip or rename approved
+checks, harnesses or baselines to pass. Never special-case test inputs,
+override comparisons or add exits to tests.
 
-- Run each `atelier task` command on its own and leave its output alone: it
-  prints the card the user sees. Never pipe it away or bundle it with work.
-- A refusal lists every error in the payload. Fix them all, then run the
-  command again.
-- `atelier task note N --text TEXT` leaves a note on any task for whoever
-  works on it. `task show` prints the notes; read them first.
+## Workflow
 
-## Types
-
-`bug`, `feature`, `ui_change`, `ui_feature`, `ui_bug`, `render_change`,
-`render_feature`, `render_bug`, `optimization`, `plan`, `investigation`,
-`refactor`, `tests`, `review`, `qa`, `docs`, `chore`, `general`, plus any
-the install or project adds. `atelier task types` lists those on for this
-project. Use `general` only when nothing else fits.
-
-- **Default items** every task of a type must do: answer each in
-  `plan.requirements` with its id, text and `checks`, or `declined` with a
-  one-line reason: `"requirements": [{"id": "phone", "text": "…", "checks":
-  [ … ]}]`. `create` is refused while one is missing. A task keeps the
-  items it was created with.
-- **Visual work** takes a visual type: `ui_feature`, `ui_change`, `ui_bug`
-  (broken layout, cut-off text, a dead control) on screen, `render_feature`,
-  `render_change`, `render_bug` (wrong lighting, flicker, aliasing, missing
-  geometry) in a 3D render; `bug` and `feature` have nothing to see. Checks
-  test behaviour; the user judges the look from the result's `before`,
-  `after` (and `reference`) images. `done` on a `feature` or `bug` whose
-  commits change visual files (`.tsx`, `.jsx`, `.css`, `.scss`, `.html`,
-  `.vue`, `.svelte`, shaders or the project's list) needs
-  `screens: [{name, before?, after}]`.
-- **Skills**: a type may name `"skills"` to read first; `create` and
-  `start` name them.
-- **Changing types**: only with the CLI below (`--scope install|project`,
-  default project); the user can undo every change. Add a type or item only
-  when the user asks or the project keeps repeating the same work. A new
-  type is planned like `general`; built-in types change only their items.
-
-```
-atelier task types create       <<< '{"name":…,"description":…,"code":true,"review":false,"items":[{"id":…,"text":…,"checks":[…]}],"skills":[…]}'
-atelier task types edit TYPE    <<< '{"items":[…]}'   (or '{"skills":["standard-wording"]}')
-atelier task types disable TYPE [--item ID]
-atelier task types enable TYPE [--item ID]
-atelier task types undo
-```
-
-## Writing checks
-
-Each plan item gets `"checks": [ … ]`; all must pass for it to be met, and
-`propose` and `create` refuse an item without one. A type without items puts
-them in the plan's own `checks`.
-
-```json
-{"name": "repro", "kind": "test", "command": "cargo test -p app export_keeps_order",
- "given": "a project with 3 chats", "when": "it is exported", "then": "the chats keep their order",
- "red": "export_keeps_order.*FAILED", "files": ["server/tests/export.rs"], "timeout_s": 600}
-```
-
-`kind` is `test`, `structure` (a grep or file check), `benchmark` (with
-`bench: {value, runs, warmup, budget}`) or `characterisation` (behaviour
-that must not change; passes at start). `red` is what the failing output
-matches at start. `files` are what the check relies on, recorded at
-approval.
-
-- One observable behaviour per check, as many as the item needs.
-- Assert outcomes (return values, DOM, files, HTTP responses, exit codes),
-  never that a mock was called. Mock only external boundaries.
-- Each check fails for the one reason in `red`, which its command prints,
-  and runs in under about two minutes.
-- Write the check files before you propose or create; a task's owner
-  approval covers their contents.
-- Nothing is locked: checks run on the files as they are. You may update
-  tests your change makes out of date; `task check` and `done` then warn
-  you to make sure no check was weakened. A check running fewer tests than
-  at start fails.
-
-## Working a task
-
-1. `atelier task start N` before any work; a chat has one task in progress.
-   Start runs every check on the starting commit: each must fail matching
-   its `red`, a characterisation check must pass. If start is refused, fix
-   the check with `amend`.
-2. The approved checks are the spec; read them before writing code.
-3. Make the smallest general change that turns a check green (unit-level
-   red-green is optional). Refactor in separate commits.
-4. As each item's checks pass, `atelier task check N ITEM` runs them and
-   ticks the item only if all pass.
-5. `atelier task done N` takes the summary, existing commit SHAs for types
-   that change code, and the type's other fields (items' results are the
-   checks' runs). It re-runs every check and the project's test command,
+1. Run `atelier task start N` before work. On the starting commit each check
+   must fail for its stated reason and print output matching `red`.
+   Characterisation checks must pass. Fix refused checks with `amend`.
+2. Read approved checks as the spec before coding.
+3. Make the smallest general fix. Unit-level red-green is optional.
+   Commit refactoring separately.
+4. Run `atelier task check N ITEM` for each item. It marks the item complete
+   only if all checks pass. Never mark it yourself or report unseen passes.
+   For tasks predating checks, send the result on stdin per `types TYPE` → `check`.
+5. Submit `atelier task done N` with summary, existing commit SHAs for code
+   and required result fields. Check runs supply item results. The command
+   reruns all checks and the project test command,
    refuses while any fails, and shows the user added skips and deleted
    tests.
 
-- Change the plan or checks only with `amend`, its `reason` saying what you
-  ran and what it printed; never change scope silently. It applies at once;
-  the user can undo it. If the reply says it may weaken what the user
-  approved, make sure it doesn't, or amend it back.
-- Block only for a cause you cannot remove, saying what resumes it. When
-  work stops, finish, block or cancel the task.
-- The chat's checklist shows its tasks; keep no other.
-- A task made before checks existed: `task check N ITEM` takes the item's
-  result on stdin, shaped as `atelier task types TYPE` shows under `check`.
-
-## Never
-
-- Weaken, delete, skip or rename an approved check, the test harness config
-  or a baseline to get green. A check file edited for another reason (a
-  Rust test shares its file with the code) must still test the real
-  behaviour.
-- Branch on test inputs, special-case a check's values, override equality
-  or comparison, or add `exit` calls to tests.
-- Tick an item yourself, or claim a check passed you did not see pass.
-- Finish around an unmeetable item: amend it or block.
-
-## The user's answers
-
+- Change scope, plan or checks only via `amend`. Give command and output in
+  `reason`. It applies at once. Users can undo it. If warned it may weaken
+  approved checks, verify or revert via `amend`.
+- Never bypass an impossible item. Amend or block. Block only for causes
+  you cannot resolve and state what resumes work. Finish, block or cancel
+  when stopping.
 - **Owner approved task #N**: it is finished. Leave its commits and branch;
   merging is the user's call, with `@merge`.
-- **Owner reopened task #N** with a note: do it, then `done` again
-  (starting the task first if the message says so).
-- **Owner undid the plan change**: continue with the earlier plan.
-- **The user created task #N from a grid**: read `atelier-grids`, start it and
-  work its cells.
+- On reopening, start if directed, address the note and run `done` again.
+  If the user undoes an amendment, resume the earlier plan.
 
 ## Grids
 
-A coverage grid lists an area's features (rows) against what each must do
-(columns). Read `atelier-grids` before any work on one: an `@matrix`,
-`@audit` or `@grid:…` request, a task with `cells`, or an `atelier grid`
-command. A cell needs no task, and you may draft a grid without `@matrix`.
+Read `atelier-grids` before any grid work (`@matrix`, `@audit`, `@grid:…`,
+tasks with `cells`, or `atelier grid`). For a task created from a grid,
+start it and work its cells. Grids map features to requirements.
+Cells need no task. Drafts need no `@matrix`.
