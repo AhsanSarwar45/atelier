@@ -205,15 +205,11 @@ export function useSessionFacts(sessionId: string | null): SessionFacts | null {
  */
 /** `again` reads the facts afresh when it changes, as after the chat moved. */
 export function useSessionFactsRead(sessionId: string | null, again: number | string = 0): SessionFactsRead | null {
-  const factsCache = sessionFactsCache;
-  const [facts, setFacts] = useState<SessionFactsRead | null>(() => sessionId ? factsCache.get(sessionId) ?? null : null);
+  const [latest, setLatest] = useState<{ id: string; read: SessionFactsRead } | null>(null);
 
   useEffect(() => {
-    // Cleared first, so the line never names the chat before this one. What
-    // was read last time is drawn at once and then read again: a chat's facts
-    // change under it — a profile switch lets its conversation go — and a copy
-    // kept for the life of the page went on naming the old one (bw-ljko.3).
-    setFacts(sessionId ? factsCache.get(sessionId) ?? null : null);
+    // Refresh in the background. A profile or worktree can change while the
+    // user is in another chat.
     if (!sessionId) return;
     let live = true;
     void (async () => {
@@ -221,8 +217,9 @@ export function useSessionFactsRead(sessionId: string | null, again: number | st
         const res = await request(`/api/workbench/session/${encodeURIComponent(sessionId)}`);
         if (live && res.ok) {
           const found = { facts: (await res.json()) as SessionFacts, at: Date.now() };
-          factsCache.set(sessionId, found);
-          setFacts(found);
+          if (!live) return;
+          sessionFactsCache.set(sessionId, found);
+          setLatest({ id: sessionId, read: found });
         }
       } catch {
         // The header falls back to what the stream itself carries.
@@ -231,9 +228,10 @@ export function useSessionFactsRead(sessionId: string | null, again: number | st
     return () => {
       live = false;
     };
-  }, [sessionId, again, factsCache]);
+  }, [sessionId, again]);
 
-  return facts;
+  if (!sessionId) return null;
+  return latest?.id === sessionId ? latest.read : sessionFactsCache.get(sessionId) ?? null;
 }
 
 export interface HistoryLoad {

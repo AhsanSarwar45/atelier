@@ -6,7 +6,7 @@
  */
 'use client';
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import Link from 'next/link';
 
@@ -21,6 +21,7 @@ import { ReadFailed } from '@/components/ui/read-failed';
 import { Spinner } from '@/components/ui/spinner';
 import { connectorHref, type ChatConnector, type ChatConnectors as Listed, type ConnectorAccount } from '@/workbench/connectors';
 import { SYSTEM_PROFILE, type SessionState } from '@/workbench/protocol';
+import { changes, useSynced } from '@/workbench/synced';
 import { isMidTurn, sendCommand } from '@/workbench/use-session';
 
 /** How often the list is read again while a connector waits for the turn to end. */
@@ -58,32 +59,24 @@ export function ChatConnectors(props: ChatConnectorsProps) {
 }
 
 function Connectors({ sessionId, projectId, shown, state, account }: ChatConnectorsProps) {
-  const [listed, setListed] = useState<{ of: string; answer: Listed } | null>(null);
-  const [unread, setUnread] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
   const { list, error } = useConnectors();
-  const again = useCallback(() => setAttempt((n) => n + 1), []);
+  const ready = list !== null || error !== null;
+  const key = shown && ready ? JSON.stringify(['chat-connectors', sessionId, account?.provider, account?.profileId]) : null;
+  const { data: now, error: unread, refetch: again } = useSynced<Listed | null>(
+    key, changes.connectors, () => sendCommand<Listed>({ type: 'connectors.chat', sessionId }), null, { keep: true },
+  );
   const { signIn, dialog } = useSignInAgain(list?.services ?? [], again);
   const running = state && (isMidTurn(state) ? 'turn' : state === 'dormant' || state === 'starting' ? state : 'open');
 
-  // Read after the list of them all, and again with each new one: a connector was changed, here or in Settings.
-  const ready = list !== null || error !== null;
+  // Subscribing already refreshes a newly opened chat. Recheck the same
+  // chat when a turn starts or the available connectors change.
+  const last = useRef({ key, list, running });
   useEffect(() => {
-    if (!shown || !ready) return;
-    let live = true;
-    sendCommand<Listed>({ type: 'connectors.chat', sessionId })
-      .then((answer) => {
-        if (!live) return;
-        setListed({ of: sessionId, answer });
-        setUnread(null);
-      })
-      .catch((e: unknown) => live && setUnread(e instanceof Error ? e.message : String(e)));
-    return () => {
-      live = false;
-    };
-  }, [sessionId, shown, running, account?.provider, account?.profileId, attempt, list, ready]);
+    const before = last.current;
+    last.current = { key, list, running };
+    if (key && key === before.key && (list !== before.list || running !== before.running)) again();
+  }, [key, list, running, again]);
 
-  const now = listed?.of === sessionId ? listed.answer : null;
   const waiting = shown && now !== null && now.has.some((c) => c.pending);
   useEffect(() => {
     if (!waiting) return;
@@ -91,7 +84,7 @@ function Connectors({ sessionId, projectId, shown, state, account }: ChatConnect
     return () => clearInterval(timer);
   }, [waiting, again]);
 
-  if (!now) return unread !== null ? <ReadFailed what="Couldn’t load the connectors." why={unread} onRetry={again} /> : <Spinner label="Loading…" size="sm" />;
+  if (!now) return unread !== null ? <ReadFailed what="Couldn’t load the connectors." why={unread.message} onRetry={again} /> : <Spinner label="Loading…" size="sm" />;
 
   const hrefOf = ({ id, server, ofProject }: ChatConnector) => {
     if (id !== null) return connectorHref(id);

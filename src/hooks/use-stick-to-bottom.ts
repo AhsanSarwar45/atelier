@@ -47,6 +47,8 @@ export interface StickToBottom {
   stand: (where: () => number | undefined) => () => void;
   /** Record the position the virtualizer wrote while measuring the rows. */
   onAdjusted: (top: number) => void;
+  /** Keep a reader's line fixed when a section above the pane changes height. */
+  onHeaderResize: (delta: number) => void;
   /** Ref callback for the scrolling pane. */
   paneRef: (node: HTMLElement | null) => void;
   /** Ref callback for the element that contains the rows, so its size changes are observed. */
@@ -133,8 +135,17 @@ export function useStickToBottom(pane: React.MutableRefObject<HTMLElement | null
   );
 
   const onAdjusted = useCallback((top: number) => {
-    if (standing.current) aimed.current = top;
+    // Measuring the opening range can move the pane before the browser
+    // delivers the first scroll event. Only track an outstanding target.
+    if (standing.current || (sticking.current && !gliding.current && aimed.current !== null)) aimed.current = top;
   }, []);
+
+  const onHeaderResize = useCallback((delta: number) => {
+    const node = pane.current;
+    if (!node || !node.clientHeight || gliding.current || standing.current) return;
+    if (sticking.current) toTheEnd();
+    else node.scrollTop += delta;
+  }, [pane, toTheEnd]);
 
   // Pin a search result or a saved position while row heights settle.
   // Stop after three stable frames or two seconds. User input and an
@@ -335,5 +346,5 @@ export function useStickToBottom(pane: React.MutableRefObject<HTMLElement | null
   );
   const contentRef = useCallback((node: HTMLElement | null) => setContent(node), []);
 
-  return { mounted: box !== null, atBottom, toTheEnd, stand, onAdjusted, paneRef, contentRef };
+  return { mounted: box !== null, atBottom, toTheEnd, stand, onAdjusted, onHeaderResize, paneRef, contentRef };
 }

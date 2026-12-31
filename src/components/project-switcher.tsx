@@ -101,7 +101,7 @@ export function ProjectSwitcher({
       <span data-testid="project-name" className={cn('truncate', nameClassName)}>
         {name}
       </span>
-      {projectId && <WaitingCount projectId={projectId} />}
+      {projectId && <WaitingCount projectId={projectId} header />}
       <ChevronDown
         // The arrow turns over while the list is up, so the control says which
         // of its two states it is in without a second icon.

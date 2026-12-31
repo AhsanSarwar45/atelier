@@ -186,6 +186,19 @@ describe('manual transcript scrolling', () => {
     expect(at).toBe(end());
   });
 
+  it('follows a taller initial page when a measurement moved the pane before the first scroll event', () => {
+    const { result } = watching();
+    act(() => result.current.toTheEnd());
+    act(() => {
+      at += 40;
+      result.current.onAdjusted(at);
+      tall += 350;
+      box.dispatchEvent(new Event('scroll'));
+    });
+    expect(at).toBe(end());
+    expect(result.current.atBottom).toBe(true);
+  });
+
   it('continues restoring a linked row through a measurement adjustment', () => {
     const { result } = watching();
     let target = 330;

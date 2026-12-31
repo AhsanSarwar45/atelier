@@ -8,13 +8,14 @@
 import { Badge } from '@/components/ui/badge';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { useSizeTransition } from '@/workbench/use-size-transition';
 import { counted, onTasksTab, useWaiting, waitingInProject } from '@/workbench/waiting';
 
-export function WaitingCount({ projectId, className }: { projectId: string; className?: string }) {
+export function WaitingCount({ projectId, className, header }: { projectId: string; className?: string; header?: boolean }) {
   const count = counted(waitingInProject(useWaiting(), projectId)).length;
-  if (count === 0) return null;
+  const slot = useSizeTransition<HTMLSpanElement>('width', count);
   const label = `${count} waiting for you`;
-  return (
+  const badge = count > 0 ? (
     <Tooltip label={label}>
       <Badge
         variant="warning"
@@ -29,7 +30,9 @@ export function WaitingCount({ projectId, className }: { projectId: string; clas
         {count}
       </Badge>
     </Tooltip>
-  );
+  ) : null;
+  // Include the flex gap in the animated width. An empty slot uses no space.
+  return header ? <span ref={slot} className="-ml-1 flex shrink-0">{badge && <span className="flex pl-1">{badge}</span>}</span> : badge;
 }
 
 /**
@@ -39,19 +42,23 @@ export function WaitingCount({ projectId, className }: { projectId: string; clas
  */
 export function TasksTabCount({ projectId }: { projectId: string }) {
   const count = counted(waitingInProject(useWaiting(), projectId)).filter(onTasksTab).length;
-  if (count === 0) return null;
+  const slot = useSizeTransition<HTMLSpanElement>('width', count);
   return (
-    <Badge
-      variant="warning"
-      appearance="light"
-      size="xs"
-      shape="circle"
-      data-testid="tab-tasks-waiting"
-      data-count={count}
-      aria-label={`${count} waiting for you`}
-      className="tabular-nums"
-    >
-      {count}
-    </Badge>
+    <span ref={slot} className="-ml-2 flex shrink-0">
+      {count > 0 && (
+        <Badge
+          variant="warning"
+          appearance="light"
+          size="xs"
+          shape="circle"
+          data-testid="tab-tasks-waiting"
+          data-count={count}
+          aria-label={`${count} waiting for you`}
+          className="ml-2 shrink-0 tabular-nums"
+        >
+          {count}
+        </Badge>
+      )}
+    </span>
   );
 }

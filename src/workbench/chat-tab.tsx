@@ -7,7 +7,7 @@
  */
 'use client';
 
-import { Fragment, memo, useCallback, useContext, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -73,6 +73,7 @@ import { ChatMotion, useArrival, useChatMotion } from '@/workbench/chat-motion';
 import motionStyles from '@/workbench/chat-motion.module.css';
 import { ChatPlaceContext } from '@/workbench/chat-place';
 import { ChatRightRail, useGitDiff, useGitPanel, useLeftRail, useRightRail, type RailView } from '@/workbench/chat-right-rail';
+import { ChatSection } from '@/workbench/chat-section';
 import { ChatSidebar } from '@/workbench/chat-sidebar';
 import { chatState, counting, externalSessionLine, withoutActivity } from '@/workbench/chat-state';
 import { imageIds, imageMarker, imageId, promptFromDraft, promptParts, whyNot } from '@/workbench/composer-attachments';
@@ -158,6 +159,7 @@ import { UsageStoppedBanner } from '@/workbench/usage-stopped-banner';
 import { PlanChip, UsageView } from '@/workbench/usage-view';
 import { useModelsRevision } from '@/workbench/use-models-revision';
 import { isBusy, isMidTurn, readAndKeep, sendCommand, useSession, useSessionFactsRead, useSessionView, useThinkingTokens, type TranscriptItem } from '@/workbench/use-session';
+import { useSizeTransition } from '@/workbench/use-size-transition';
 import { useWaitingState, waitingInChat } from '@/workbench/waiting';
 import { WaitingBar } from '@/workbench/waiting-bar';
 import { useWorkerLinks } from '@/workbench/workers-section';
@@ -460,8 +462,9 @@ export function Picker({
 }) {
   const motion = useContext(ChatMotion);
   const iconRef = useArrival<HTMLSpanElement>('setting', `${testid}:${current}`);
-  if (!options.length) return null;
   const shown = buttonLabel ?? options.find((o) => o.value === current)?.label ?? currentLabel ?? current ?? label;
+  const labelRef = useSizeTransition<HTMLSpanElement>('width', options.length ? shown : null, { scope: motion });
+  if (!options.length) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -477,7 +480,7 @@ export function Picker({
             className="gap-1.5 text-muted-foreground hover:text-foreground"
           >
             <span className="inline-flex shrink-0" ref={iconRef}>{icon}</span>
-            <span className="max-w-[18ch] truncate">{shown}</span>
+            <span ref={labelRef} className="max-w-[18ch] truncate">{shown}</span>
           </Button>
         </Tooltip>
       </DropdownMenuTrigger>
@@ -1605,11 +1608,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     menu: { ...loadedView.menu, models: ahead.models, efforts: ahead.efforts, permissionModes: ahead.modes?.map((mode) => mode.id) ?? [] },
   } : loadedView), [fresh, loadedView, ahead.view, ahead.models, ahead.efforts, ahead.modes]);
   const controls = useUsedControls(sessionId, view.snapshotSeq);
-  // The name, the selected row and the message input are drawn first; the
-  // transcript follows in a render that a further click can interrupt.
-  const transcriptReady = useDeferredValue(sessionId) === sessionId;
-  const loading = view.loading || !transcriptReady;
-  const transcript = transcriptReady ? view.items : NO_ITEMS;
+  // The session store already selects the cached page or preview by ID.
+  // Deferring the ID would replace that page with a blank loading frame.
+  const { loading, items: transcript } = view;
   const [movedCount, setMovedCount] = useState(0);
   // Read again when the chat's folder changes under it: an agent, Create task
   // or an @task message can move the chat, not only the folder chip's menu.
@@ -2175,7 +2176,12 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
    * transcript, which is once per word while an answer arrives, so reading
    * history meant being dragged back down over and over (bw-n6yh).
    */
-  const { mounted: paneMounted, atBottom: atTheEnd, toTheEnd, stand, onAdjusted, paneRef, contentRef } = useStickToBottom(pane);
+  const { mounted: paneMounted, atBottom: atTheEnd, toTheEnd, stand, onAdjusted, onHeaderResize, paneRef, contentRef } = useStickToBottom(pane);
+  const previousTop = useRef(0);
+  const resizeChecklist = useCallback((delta: number) => {
+    onHeaderResize(delta);
+    if (pane.current) previousTop.current = pane.current.scrollTop;
+  }, [onHeaderResize]);
   const edge = useWindowEdge();
 
   // A search's jump is made once and then dropped from the address, so the
@@ -3271,6 +3277,11 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     </>
   ), [changeRightWidth, detailsId, diffOpen, facts, flipRight, gitOpen, ledgerOpen, ledgerTopic, leftOpen, leftWidth, openCommit, pickView, projectId, projectPath, resizingRight, rightOpen, rightWidth, sessionId, connectorAccount, showCommitInDiff, showFileInDiff, showTheDiff, showWorkingTreeInDiff, view.state, view.agents, view.finishedAgentCount, railItems, view.menu.agentControls, selectAgent, workerLinks, open]);
 
+  // A task can move the current chat into a worktree and start a new
+  // session. Let the chips make room as those two updates arrive.
+  const folderChip = useSizeTransition<HTMLButtonElement>('width', facts?.folder, { scope: sessionId });
+  const branchChip = useSizeTransition<HTMLSpanElement>('width', facts?.branch, { scope: sessionId });
+  const guidanceSlot = useSizeTransition<HTMLSpanElement>('width', !!view.menu.sharedLibrary, { scope: sessionId });
   const statusLine = useMemo(() => (
     <>
       <ChipRow
@@ -3289,7 +3300,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       >
         {sessionProfileName && <ProfileBadge name={sessionProfileName} provider={sessionProvider} className="hidden group-data-[expanded=true]/chips:inline-flex md:inline-flex" />}
         <MemoryBadge />
-        {view.menu.sharedLibrary && <ActiveGuidance snapshot={view.menu.sharedLibrary} />}
+        <span ref={guidanceSlot} className="hidden -ml-1 shrink-0 group-data-[expanded=true]/chips:inline-flex md:inline-flex">
+          {view.menu.sharedLibrary && <span className="flex pl-1"><ActiveGuidance snapshot={view.menu.sharedLibrary} /></span>}
+        </span>
         {/* The folder chip opens the project's worktrees, with their sizes. */}
         {facts?.folder && (
           <WorktreeBadge sessionId={sessionId ?? ''} projectPath={projectPath ?? ''} cwd={facts.cwd ?? ''} onMoved={() => setMovedCount((count) => count + 1)}>
@@ -3308,6 +3321,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
                 className="hidden max-w-40 shrink-0 gap-1 truncate group-data-[expanded=true]/chips:inline-flex md:inline-flex"
               >
                 <Button
+                  ref={folderChip}
                   variant="ghost"
                   size="none"
                   data-testid="chat-folder-chip"
@@ -3344,6 +3358,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
               appearance="light"
               size="sm"
               shape="circle"
+              ref={branchChip}
               data-testid="chat-branch-chip"
               data-branch={facts.branch}
               className="hidden max-w-40 shrink-0 gap-1 truncate group-data-[expanded=true]/chips:inline-flex md:inline-flex"
@@ -3382,11 +3397,13 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         </div>
       </ChipRow>
 
-      {checklist.length > 0 && (
-        <div className="border-b border-border/60 px-4 py-2" aria-live="polite">
-          <TodoPanel items={checklist} onOpen={openTask} />
-        </div>
-      )}
+      <ChatSection key={sessionId} onResize={resizeChecklist}>
+        {checklist.length > 0 && (
+          <div className="border-b border-border/60 px-4 py-2" aria-live="polite">
+            <TodoPanel items={checklist} onOpen={openTask} />
+          </div>
+        )}
+      </ChatSection>
     </>
   // eslint-disable-next-line react-hooks/exhaustive-deps -- kept as it was
   ), [checklist, facts, plan, projectPath, sessionProvider, sessionId, sessionProfileName, view.context, view.menu.sharedLibrary, workflowStage]);
@@ -4053,6 +4070,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             toTheEnd={toTheEnd}
             stand={stand}
             onAdjusted={onAdjusted}
+            previousTop={previousTop}
           />
           </ImageMenuArea>
           </AddImageContext.Provider>
@@ -4101,7 +4119,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             something they can still do. */}
         {/* Whatever in this chat needs the user, pinned by its importance
             above everything else here (waiting-bar.tsx). */}
-        <WaitingBar items={waitingHere} tasks={liveTasks} ready={waitingLoaded && !waitingError} />
+        <WaitingBar key={sessionId} items={waitingHere} tasks={liveTasks} ready={waitingLoaded && !waitingError} />
         {queuedList}
         {/* Nothing can run in a folder that has been removed: the way to bring it back
             stands where the box was, as it does in the Git tab. */}

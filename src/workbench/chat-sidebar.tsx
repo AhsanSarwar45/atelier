@@ -71,6 +71,7 @@ import { formatAtelierReference } from '@/workbench/references';
 import { RefreshStatus } from '@/workbench/refresh-status';
 import { openElsewhere, sessionOwnership } from '@/workbench/running';
 import { sendCommand } from '@/workbench/use-session';
+import { useSizeTransition } from '@/workbench/use-size-transition';
 import { badgeWord, useWaiting, waitingInChat } from '@/workbench/waiting';
 import { clockTime, dayHeading } from '@/workbench/when';
 import { WorkflowStageChip, useWorkflowStage } from '@/workbench/workflow-stage-chip';
@@ -444,8 +445,13 @@ const ChatRow = memo(function ChatRow({ row, open, unread, pinned, busy, ending,
     state.working ||
     state.waiting ||
     (ownership.kind === 'elsewhere' && rowState.word !== '');
+  // Answering can clear 'waiting' just before the running status arrives.
+  // Keep the line's space through that handoff.
+  const hasStatus = Boolean(says || waiting || stage);
+  const rowRef = useSizeTransition<HTMLDivElement>('height', hasStatus, { delay: hasStatus ? 0 : 100 });
   return (
     <div
+      ref={rowRef}
       data-testid="restore-row"
       data-row-key={key}
       data-unread={unread || undefined}
@@ -689,7 +695,7 @@ const ChatRow = memo(function ChatRow({ row, open, unread, pinned, busy, ending,
         data-testid="row-line-status"
         className={cn(
           'mt-1 flex min-w-0 items-start gap-1',
-          !says && !waiting && !stage && 'md:hidden',
+          !hasStatus && 'md:hidden',
         )}
       >
         {/*

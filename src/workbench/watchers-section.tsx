@@ -51,6 +51,7 @@ import { SYSTEM_PROFILE, type Provider, type ProfileChoice } from '@/workbench/p
 import { ProviderIcon } from '@/workbench/provider-icon';
 import { useModelName, useProviderList, useProviders, type ProviderInfo } from '@/workbench/providers';
 import { useNow } from '@/workbench/subagent-panel';
+import { useSynced } from '@/workbench/synced';
 import { WatcherHistory } from '@/workbench/watcher-history';
 
 export type WatcherRow = {
@@ -473,7 +474,7 @@ export function WatchersList({
   const now = useNow(watchers.some((row) => row.status === 'checking'));
   if (loading) {
     return (
-      <p role="status" className="text-xs text-muted-foreground">
+      <p role="status" className="flex min-h-7 items-center text-xs text-muted-foreground">
         Loading…
       </p>
     );
@@ -553,9 +554,18 @@ async function askOrError(body: Record<string, unknown>): Promise<string | null>
 
 /** The watchers of chat `sessionId`, read every five seconds while shown, and faster while one checks. */
 export function WatchersSection({ sessionId }: { sessionId: string }) {
-  const [watchers, setWatchers] = useState<WatcherRow[]>([]);
-  // Whether the first read has arrived, so the list does not claim "No watchers" while it loads.
-  const [read, setRead] = useState<'loading' | 'failed' | 'ready'>('loading');
+  const { data, error, refetch: load } = useSynced<WatcherRow[] | null>(
+    sessionId ? 'chat-watchers:' + sessionId : null,
+    () => false,
+    async () => {
+      const answer = await ask<{ watchers: WatcherRow[] }>({ action: 'list', session: sessionId });
+      if (!answer) throw new Error("Couldn't load watchers");
+      return answer.watchers ?? [];
+    },
+    null,
+    { keep: true },
+  );
+  const watchers = data ?? [];
   const [presets, setPresets] = useState<{ id: string; name: string }[]>([]);
   const [menu, setMenu] = useState(false);
   // The watcher whose history is open, by id.
@@ -572,33 +582,18 @@ export function WatchersSection({ sessionId }: { sessionId: string }) {
     return `/project?${next.toString()}`;
   })();
 
-  const load = useCallback(async () => {
-    const answer = await ask<{ watchers: WatcherRow[] }>({ action: 'list', session: sessionId });
-    if (answer) {
-      setWatchers(answer.watchers ?? []);
-    }
-    // A failed refresh keeps what was read; only a failed first read is shown.
-    setRead((was) => (answer ? 'ready' : was === 'ready' ? 'ready' : 'failed'));
-  }, [sessionId]);
-
-  useEffect(() => {
-    setWatchers([]);
-    setRead('loading');
-  }, [sessionId]);
-
   // Faster while one checks, so its chat and its result show as they come.
   const busy = watchers.some((row) => row.status === 'checking');
   useEffect(() => {
     if (!sessionId) return;
-    void load();
-    const timer = setInterval(() => void load(), busy ? 1500 : 5000);
+    const timer = setInterval(load, busy ? 1500 : 5000);
     return () => clearInterval(timer);
   }, [sessionId, load, busy]);
 
   const act = useCallback(
     async (action: string, watcher: string) => {
       await ask({ action, session: sessionId, watcher });
-      await load();
+      load();
     },
     [sessionId, load],
   );
@@ -613,7 +608,7 @@ export function WatchersSection({ sessionId }: { sessionId: string }) {
     async (preset: string) => {
       setMenu(false);
       await ask({ action: 'add', session: sessionId, preset });
-      await load();
+      load();
     },
     [sessionId, load],
   );
@@ -624,12 +619,9 @@ export function WatchersSection({ sessionId }: { sessionId: string }) {
     <div className="flex flex-col gap-1.5">
       <WatchersList
         watchers={watchers}
-        loading={read === 'loading'}
-        failed={read === 'failed'}
-        onRetry={() => {
-          setRead('loading');
-          void load();
-        }}
+        loading={!data && !error}
+        failed={!data && !!error}
+        onRetry={load}
         onPause={(id) => void act('pause', id)}
         onResume={(id) => void act('resume', id)}
         onRun={(id) => void act('run', id)}
@@ -639,7 +631,7 @@ export function WatchersSection({ sessionId }: { sessionId: string }) {
         onOpen={setHistory}
         onSettings={async (id, settings) => {
           const answer = await askOrError({ action: 'settings', session: sessionId, watcher: id, settings });
-          await load();
+          load();
           return answer;
         }}
         sessionId={sessionId}

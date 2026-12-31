@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';
 import { cn } from '@/lib/utils';
 import { useNewBlocker } from '@/workbench/chat-motion';
+import { ChatSection } from '@/workbench/chat-section';
 import { Pin } from '@/workbench/decisions';
 import { Folded, PIN_CONTAINER } from '@/workbench/pin-row';
 import { openTaskDetail } from '@/workbench/tasks/open-task';
@@ -31,6 +32,44 @@ import { counted, type Importance, type Waiting } from '@/workbench/waiting';
 const OPEN_UP_TO = 2;
 
 const ORDER: Record<Importance, number> = { blocking: 0, important: 1, ongoing: 2, low: 3 };
+
+// Keep a departing row in its original slot while the other rows continue
+// receiving updates. When the last row goes, close the entire panel instead.
+function PinnedRows({ items, tasks, onOpenTask, shown, divider }: {
+  items: Waiting[];
+  tasks: ReadonlyMap<number, Task>;
+  onOpenTask: (number: number) => void;
+  shown: (item: Waiting) => boolean;
+  divider: string;
+}) {
+  const [previous, setPrevious] = useState(() => items.map(item => item.key));
+  const live = new Map(items.map(item => [item.key, item]));
+  const keys = [...live.keys()];
+  previous.forEach((key, index) => {
+    if (!live.has(key)) keys.splice(index, 0, key);
+  });
+  if (keys.length !== previous.length || keys.some((key, i) => key !== previous[i])) setPrevious(keys);
+  const last = items.at(-1)?.key;
+  return keys.map(key => {
+    const item = live.get(key);
+    return (
+      <ChatSection key={key} onClosed={() => setPrevious(rows => rows.filter(row => row !== key))}>
+        {item && (
+          <Folded
+            open={shown(item)}
+            data-testid="waiting-line"
+            data-kind={item.kind}
+            data-key={item.key}
+            data-importance={item.importance}
+            className={key !== last ? divider : undefined}
+          >
+            <Pin item={item} task={item.task !== null ? tasks.get(item.task) : undefined} onOpenTask={onOpenTask} />
+          </Folded>
+        )}
+      </ChatSection>
+    );
+  });
+}
 
 export function WaitingBar({ items, tasks, ready = true, onOpenTask = openTaskDetail }: {
   ready?: boolean;
@@ -47,39 +86,39 @@ export function WaitingBar({ items, tasks, ready = true, onOpenTask = openTaskDe
     ? items.filter((item) => item.shows.pinned && item.importance === 'blocking').map((item) => item.key)
     : null, [items, ready]);
   const attention = useNewBlocker(blockers);
-  if (pinned.length === 0) return null;
   const waits = counted(pinned).length;
+  const divider = cn('border-b', waits > 0 ? 'border-amber-500/30' : 'border-border/60');
   const folds = waits > OPEN_UP_TO;
   const shown = (item: Waiting) => !folds || open || !item.shows.counted;
   return (
-    <div data-testid="waiting-bar" data-count={pinned.length} className="mx-auto mb-2 w-full max-w-[110ch] px-4">
-      <Panel
-        ref={attention}
-        tone={waits > 0 ? 'attention' : 'default'}
-        inset="none"
-        className={cn(PIN_CONTAINER, 'max-h-[50dvh] divide-y overflow-y-auto', waits > 0 ? 'divide-amber-500/30' : 'divide-border/60')}
-      >
-        {folds && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="md"
-            data-testid="waiting-bar-toggle"
-            aria-expanded={open}
-            onClick={() => setOpen((was) => !was)}
-            className="flex w-full justify-start gap-2 rounded-none px-3 text-left font-medium hover:bg-amber-500/10"
+    <ChatSection>
+      {pinned.length > 0 && (
+        <div data-testid="waiting-bar" data-count={pinned.length} className="mx-auto mb-2 w-full max-w-[110ch] px-4">
+          <Panel
+            ref={attention}
+            tone={waits > 0 ? 'attention' : 'default'}
+            inset="none"
+            className={cn(PIN_CONTAINER, 'max-h-[50dvh] overflow-y-auto')}
           >
-            <Hand className="size-3.5 shrink-0 text-warning" aria-hidden="true" />
-            <span className="flex-1">{`${waits} waiting for you`}</span>
-            {open ? <ChevronDown className="size-4 shrink-0" aria-hidden="true" /> : <ChevronRight className="size-4 shrink-0" aria-hidden="true" />}
-          </Button>
-        )}
-        {pinned.map((item) => (
-          <Folded key={item.key} open={shown(item)} data-testid="waiting-line" data-kind={item.kind} data-key={item.key} data-importance={item.importance}>
-            <Pin item={item} task={item.task !== null ? tasks.get(item.task) : undefined} onOpenTask={onOpenTask} />
-          </Folded>
-        ))}
-      </Panel>
-    </div>
+            {folds && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="md"
+                data-testid="waiting-bar-toggle"
+                aria-expanded={open}
+                onClick={() => setOpen((was) => !was)}
+                className={cn('flex w-full justify-start gap-2 rounded-none px-3 text-left font-medium hover:bg-amber-500/10', divider)}
+              >
+                <Hand className="size-3.5 shrink-0 text-warning" aria-hidden="true" />
+                <span className="flex-1">{`${waits} waiting for you`}</span>
+                {open ? <ChevronDown className="size-4 shrink-0" aria-hidden="true" /> : <ChevronRight className="size-4 shrink-0" aria-hidden="true" />}
+              </Button>
+            )}
+            <PinnedRows items={pinned} tasks={tasks} onOpenTask={onOpenTask} shown={shown} divider={divider} />
+          </Panel>
+        </div>
+      )}
+    </ChatSection>
   );
 }

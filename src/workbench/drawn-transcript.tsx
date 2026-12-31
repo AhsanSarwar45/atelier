@@ -57,6 +57,8 @@ interface DrawnTranscriptProps {
   toTheEnd: StickToBottom['toTheEnd'];
   stand: StickToBottom['stand'];
   onAdjusted?: StickToBottom['onAdjusted'];
+  /** Layout corrections update this too, so they cannot trigger history loads. */
+  previousTop?: React.MutableRefObject<number>;
   /** These rows stay mounted out of view. */
   used: UsedRows;
 }
@@ -163,12 +165,14 @@ export const DrawnTranscript = memo(function DrawnTranscript({
   toTheEnd,
   stand,
   onAdjusted,
+  previousTop,
   used,
 }: DrawnTranscriptProps) {
   const loading = useRef(false);
   const historyRequest = useRef(0);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const lastTop = useRef(0);
+  const localTop = useRef(0);
+  const lastTop = previousTop ?? localTop;
   /** A page has been asked for and the rows it adds have not arrived yet. */
   const awaiting = useRef(false);
   /** Stops anchoring the scroll position to a row, when this chat is closed. */
@@ -213,7 +217,12 @@ export const DrawnTranscript = memo(function DrawnTranscript({
     getScrollElement: () => pane.current,
     estimateSize: (index) => {
       const row = rows[index];
-      if (row?.row === 'other' && row.item.kind === 'message') return 112;
+      if (row?.row === 'other' && row.item.kind === 'message') {
+        // A short line occupies about the same space as a notice. Treating
+        // those as paragraphs overestimates whole pages of short replies.
+        const { text, images } = row.item;
+        if (images.length || text.length > 32 || text.includes('\n')) return 112;
+      }
       if (row?.row === 'other' && (row.item.kind === 'question' || row.item.kind === 'plan')) return 180;
       return 52;
     },
@@ -298,7 +307,9 @@ export const DrawnTranscript = memo(function DrawnTranscript({
   useLayoutEffect(
     () => () => {
       stopStanding.current();
-      heights.set(sessionId, virtual.measurementsCache);
+      // Only measured rows are safe to reuse. Saving estimates as measurements
+      // would defer their first real measurement until after the switch.
+      heights.set(sessionId, virtual.takeSnapshot());
     },
     // One chat's for its whole life, like the virtualiser it reads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -371,7 +382,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
       box.removeEventListener('wheel', wheeled);
       clearTimeout(announcing.current);
     };
-  }, [sessionId, pane, onOlder]);
+  }, [sessionId, pane, onOlder, lastTop]);
 
   // Where the user leaves the chat is where it opens next time: the row they
   // is reading, or nowhere while they are watching the end. Laid out before the
@@ -404,14 +415,33 @@ export const DrawnTranscript = memo(function DrawnTranscript({
   const [seek, setSeek] = useState<'looking' | 'found' | 'missing' | null>(null);
   const seeking = useRef<{ goal: NonNullable<typeof goal>; busy: boolean; done: boolean } | null>(null);
   const [pages, setPages] = useState(0);
+  const [, refreshRange] = useState(0);
+  const opening = useRef(true);
+  const height = virtual.getTotalSize();
 
-  // At the end until the place it opens at is found — or for good, when it
-  // has none. Before the first frame, so it is never drawn anywhere else.
+  // The pane moves during layout, but the browser sends its scroll event
+  // later. Render the opening range now, before the first visible frame.
+  const syncOpeningRange = () => {
+    const box = pane.current;
+    if (!box || box.scrollTop === virtual.scrollOffset) return false;
+    virtual.scrollOffset = lastTop.current = box.scrollTop;
+    refreshRange(n => n + 1);
+    return true;
+  };
+
+  // The first rows can be taller than the spacer that React just committed.
+  // Finish the opening layout with the measured spacer before handing
+  // control to ordinary scrolling. Search and saved positions own their
+  // own restoration from the first commit.
   useLayoutEffect(() => {
-    if (goal?.at == null) toTheEnd();
-    // Once, as this chat opens: the component is one chat's for its whole life.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (!opening.current) return;
+    opening.current = false;
+    if (goal?.at == null) {
+      toTheEnd();
+      const moved = syncOpeningRange();
+      opening.current = !goal && (moved || height !== virtual.getTotalSize());
+    }
+  });
 
   useLayoutEffect(() => {
     if (!goal) {
@@ -440,6 +470,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
       const place = { key, at: goal.at ?? Math.round((pane.current?.clientHeight ?? 0) / 3) };
       places.set(sessionId, place);
       standOn(place);
+      syncOpeningRange();
       if (goal.at === null) {
         setFound(key);
         setTimeout(() => setFound((now) => (now === key ? null : now)), 6000);
@@ -484,7 +515,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
       data-can-load-older={Boolean(onOlder)}
       data-seek={seek ?? undefined}
       className="relative w-full"
-      style={{ height: `${virtual.getTotalSize()}px` }}
+      style={{ height: `${height}px` }}
     >
       {loadingOlder && (
         <div
