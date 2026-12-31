@@ -422,13 +422,16 @@ struct Events {
 
 impl Events {
     fn read(&mut self, piece: &[u8]) -> Result<Vec<Value>, String> {
+        // No line ends in what is held: it was looked through before.
+        let mut from = self.held.len();
         self.held.extend_from_slice(piece);
         if self.held.len() + self.data.len() > net::MOST {
             return Err("The answer is too large.".into());
         }
         let mut messages = Vec::new();
-        while let Some(end) = self.held.iter().position(|byte| *byte == b'\n') {
-            let line: Vec<u8> = self.held.drain(..=end).collect();
+        while let Some(end) = self.held[from..].iter().position(|byte| *byte == b'\n') {
+            let line: Vec<u8> = self.held.drain(..=from + end).collect();
+            from = 0;
             let line = String::from_utf8_lossy(&line);
             let line = line.trim_end_matches(['\r', '\n']);
             if let Some(data) = line.strip_prefix("data:") {

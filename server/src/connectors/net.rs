@@ -34,6 +34,13 @@ fn nearby(ip: IpAddr) -> bool {
     }
 }
 
+/// Whether an address names this computer or something on its network.
+fn is_nearby(url: &Url) -> bool {
+    let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']).to_ascii_lowercase();
+    let local_name = || !host.contains('.') || [".localhost", ".local", ".lan", ".internal", ".home.arpa"].iter().any(|end| host.ends_with(end));
+    host.parse().map_or_else(|_| local_name(), nearby)
+}
+
 pub fn is_loopback(url: &Url) -> bool {
     let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
     host == "localhost" || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
@@ -50,9 +57,19 @@ pub fn check(address: &str) -> Result<Url, String> {
     if ip.is_some_and(link_local) {
         return Err(format!("{host} is a link-local address, which Atelier does not connect to."));
     }
-    let local_name = !host.contains('.') || [".localhost", ".local", ".lan", ".internal", ".home.arpa"].iter().any(|end| host.ends_with(end));
-    if url.scheme() == "http" && !ip.map_or(local_name, nearby) {
+    if url.scheme() == "http" && !is_nearby(&url) {
         return Err(format!("{host} needs an https:// URL. Only a server on this network can use http://."));
+    }
+    Ok(url)
+}
+
+/// An address that the server at `from` gave. One on the internet cannot send
+/// Atelier to a plain HTTP server of this computer or its network.
+pub fn check_from(from: &Url, address: &str) -> Result<Url, String> {
+    let url = check(address)?;
+    if url.scheme() == "http" && !is_nearby(from) {
+        let host = |url: &Url| url.host_str().unwrap_or_default().to_string();
+        return Err(format!("{} is on this network, and {} is not.", host(&url), host(from)));
     }
     Ok(url)
 }
@@ -93,7 +110,8 @@ pub fn reader() -> &'static Client {
     static READER: OnceLock<Client> = OnceLock::new();
     READER.get_or_init(|| {
         build(redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() > 3 || check(attempt.url().as_str()).is_err() { attempt.stop() } else { attempt.follow() }
+            let allowed = attempt.previous().first().is_some_and(|from| check_from(from, attempt.url().as_str()).is_ok());
+            if attempt.previous().len() > 3 || !allowed { attempt.stop() } else { attempt.follow() }
         }))
     })
 }
@@ -127,7 +145,7 @@ pub async fn body(response: Response, most: usize) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::check;
+    use super::{check, check_from};
 
     #[test]
     fn plain_http_stays_on_this_network_and_link_local_is_never_reached() {
@@ -136,6 +154,16 @@ mod tests {
         }
         for refused in ["http://mcp.slack.com/mcp", "http://169.254.169.254/latest", "https://169.254.1.1/", "https://[fe80::1]/", "file:///etc/passwd", "nonsense"] {
             assert!(check(refused).is_err(), "{refused}");
+        }
+    }
+
+    #[test]
+    fn a_server_on_the_internet_cannot_name_one_on_this_network() {
+        let (far, near) = (check("https://mcp.example.com/mcp").unwrap(), check("http://127.0.0.1:9/mcp").unwrap());
+        assert!(check_from(&far, "https://login.example.com/token").is_ok());
+        for local in ["http://127.0.0.1:3008/api", "http://192.168.1.1/", "http://nas.local/token", "http://[::1]:3/"] {
+            assert!(check_from(&far, local).is_err(), "{local}");
+            assert!(check_from(&near, local).is_ok(), "{local}");
         }
     }
 }

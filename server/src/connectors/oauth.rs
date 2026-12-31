@@ -108,8 +108,9 @@ fn challenge(header: &str, name: &str) -> Option<String> {
     None
 }
 
-async fn document<T: for<'de> Deserialize<'de>>(url: &str) -> Option<T> {
-    net::check(url).ok()?;
+/// A document at an address that the server at `from` gave.
+async fn document<T: for<'de> Deserialize<'de>>(from: &Url, url: &str) -> Option<T> {
+    net::check_from(from, url).ok()?;
     let answer = net::reader().get(url).header(header::ACCEPT, "application/json").timeout(net::SHORT).send().await.ok()?;
     if !answer.status().is_success() {
         return None;
@@ -133,8 +134,17 @@ fn well_known(url: &Url, name: &str) -> Vec<String> {
     places
 }
 
-async fn auth_server(issuer: &str) -> Option<AuthServer> {
-    let url = net::check(issuer).ok()?;
+/// Whether a server that calls itself `named` is the one at `url`: the same
+/// origin, and all or the start of its path (RFC 9728). Another server's name
+/// would get that server's tokens sent to this one.
+fn is_named(named: &str, url: &Url) -> bool {
+    let path = |url: &Url| format!("{}/", url.path().trim_end_matches('/'));
+    Url::parse(named).is_ok_and(|named| named.origin() == url.origin() && path(url).starts_with(&path(&named)))
+}
+
+/// The authorization server that the MCP server at `from` named.
+async fn auth_server(from: &Url, issuer: &str) -> Option<AuthServer> {
+    let url = net::check_from(from, issuer).ok()?;
     let path = url.path().trim_end_matches('/');
     let mut places = well_known(&url, "oauth-authorization-server");
     places.truncate(1);
@@ -143,7 +153,7 @@ async fn auth_server(issuer: &str) -> Option<AuthServer> {
         places.push(format!("{}{path}/.well-known/openid-configuration", origin(&url)));
     }
     for place in places {
-        let Some(found) = document::<AuthServer>(&place).await else { continue };
+        let Some(mut found) = document::<AuthServer>(from, &place).await else { continue };
         // A document that names another server could send the sign-in of that
         // one to this one's addresses.
         if found.issuer.trim_end_matches('/') != issuer.trim_end_matches('/') {
@@ -151,7 +161,10 @@ async fn auth_server(issuer: &str) -> Option<AuthServer> {
             continue;
         }
         let ends = [Some(&found.authorization_endpoint), Some(&found.token_endpoint), found.registration_endpoint.as_ref()];
-        if ends.into_iter().flatten().all(|end| net::check(end).is_ok()) {
+        let allowed = |end: &String| net::check_from(from, end).is_ok();
+        if ends.into_iter().flatten().all(allowed) {
+            found.revocation_endpoint = found.revocation_endpoint.filter(allowed);
+            found.userinfo_endpoint = found.userinfo_endpoint.filter(allowed);
             return Some(found);
         }
     }
@@ -174,19 +187,26 @@ pub async fn discover(address: &str) -> Result<Found, String> {
         .map_err(|error| net::unreachable(address, &error))?;
     let asked = answer.headers().get(header::WWW_AUTHENTICATE).and_then(|value| value.to_str().ok()).unwrap_or_default().to_string();
 
-    let mut resource = None;
+    let host = url.host_str().unwrap_or(address);
+    let (mut resource, mut other) = (None, None);
     for place in challenge(&asked, "resource_metadata").into_iter().chain(well_known(&url, "oauth-protected-resource")) {
-        resource = document::<Resource>(&place).await.filter(|found| !found.authorization_servers.is_empty() || found.resource.is_some());
-        if resource.is_some() {
+        let Some(found) = document::<Resource>(&url, &place).await else { continue };
+        if found.resource.as_ref().is_some_and(|named| !is_named(named, &url)) {
+            other = found.resource;
+        } else if found.resource.is_some() || !found.authorization_servers.is_empty() {
+            resource = Some(found);
             break;
         }
     }
-    let resource = resource.unwrap_or_default();
+    let resource = match (resource, other) {
+        (None, Some(other)) => return Err(format!("{host} asks for a sign-in to another server, {other}, so Atelier did not start it.")),
+        (found, _) => found.unwrap_or_default(),
+    };
     let own = origin(&url);
     let issuers = if resource.authorization_servers.is_empty() { vec![own.clone()] } else { resource.authorization_servers };
     let mut server = None;
     for issuer in &issuers {
-        server = auth_server(issuer).await;
+        server = auth_server(&url, issuer).await;
         if server.is_some() {
             break;
         }
@@ -202,7 +222,7 @@ pub async fn discover(address: &str) -> Result<Found, String> {
             registration_endpoint: Some(format!("{own}/register")),
             ..AuthServer::default()
         },
-        None => return Err(format!("{} does not say how to sign in to it.", url.host_str().unwrap_or(address))),
+        None => return Err(format!("{host} does not say how to sign in to it.")),
     };
     let mut scopes: Vec<String> = match challenge(&asked, "scope") {
         Some(scopes) => scopes.split_whitespace().map(str::to_string).collect(),
@@ -457,6 +477,17 @@ mod tests {
         assert_eq!(challenge(header, "resource_metadata").as_deref(), Some("https://a.example/x, y"));
         assert_eq!(challenge(header, "scope").as_deref(), Some("read write"));
         assert_eq!(challenge("Bearer my_scope=no", "scope"), None);
+    }
+
+    #[test]
+    fn a_server_is_known_by_its_own_name_only() {
+        let url = Url::parse("https://notes.example/mcp/v1").unwrap();
+        for own in ["https://notes.example/mcp/v1", "https://notes.example/mcp/v1/", "https://notes.example/mcp", "https://notes.example"] {
+            assert!(is_named(own, &url), "{own}");
+        }
+        for other in ["https://mcp.slack.com/mcp", "http://notes.example/mcp/v1", "https://notes.example/mc", "https://notes.example/other", "notes"] {
+            assert!(!is_named(other, &url), "{other}");
+        }
     }
 
     #[test]
