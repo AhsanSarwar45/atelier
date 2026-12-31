@@ -36,6 +36,10 @@ fn kept(event: &Event, message: &Value) -> Value {
     for changing in ["sessionId", "seq", "at", "providerEvent"] {
         fields.remove(changing);
     }
+    // A reset in the agent's words is an instant counted from now. The words are kept.
+    if let Some(signal) = fields.get_mut("signal").filter(|signal| signal["resets"].is_string()) {
+        signal["retryAt"] = Value::Null;
+    }
     if fields.get("acp").is_some_and(|acp| *acp == message["update"]) {
         fields.insert("acp".into(), json!("the update"));
     }

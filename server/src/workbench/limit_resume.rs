@@ -12,23 +12,22 @@
 //!
 //! The reset comes from the notice, where the provider's adapter put it: an
 //! instant in `retryAt`, or else the time in the provider's words in `resets`
-//! (`provider_cli::failure::Resets`). Words are read here because a bare time is
-//! the next one after the notice was written: a clock of twelve hours, with a
-//! date and a zone where they are named. Words that name no time this can read
-//! leave the chat alone: resuming at a guessed hour would only run into the
+//! (`provider_cli::failure::instant_in`), which a notice stored by an older
+//! version has alone. Words that name no time that can be read leave the chat
+//! alone: resuming at a guessed hour would only run into the
 //! same limit again.
 
 use std::collections::HashSet;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveTime, TimeZone, Utc};
-use regex::Regex;
+use chrono::{DateTime, Local, TimeZone, Utc};
 use serde_json::{json, Value};
 
 use super::protocol::{Command, CommandKind};
 use super::registry::WorkbenchRegistry;
 use super::store::StandingLimit;
+use crate::provider_cli::failure::{instant_in, SAME_RESET};
 
 /// How often the standing limits are read. A resume lands within this much of
 /// its minute, which is close enough for a wait measured in hours.
@@ -38,9 +37,6 @@ const EVERY: Duration = Duration::from_secs(15);
 /// runs a little behind has reset the limit by then.
 const GRACE: chrono::Duration = chrono::Duration::minutes(1);
 
-/// How far apart two notices can put the same reset. One that says how long to
-/// wait is a few seconds off.
-const SAME: chrono::Duration = chrono::Duration::minutes(2);
 
 /// What the chat is sent.
 const CONTINUE: &str = "continue";
@@ -164,7 +160,7 @@ impl Plan {
             if now >= due {
                 self.resumed.insert(key);
                 steps.push(Step::Resume { session_id: limit.session_id.clone() });
-            } else if !self.announced.iter().any(|(chat, at)| *chat == limit.session_id && (*at - due).abs() <= SAME) {
+            } else if !self.announced.iter().any(|(chat, at)| *chat == limit.session_id && (*at - due).abs() <= SAME_RESET) {
                 self.announced.insert((limit.session_id.clone(), due));
                 steps.push(Step::Announce { session_id: limit.session_id.clone(), at: due });
             }
@@ -184,75 +180,14 @@ fn spoken(at: DateTime<Utc>, now: DateTime<Local>) -> String {
     }
 }
 
-static ZONE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\(\s*([A-Za-z_]+(?:/[A-Za-z0-9_+\-]+)+|UTC)\s*\)").unwrap());
-static CLOCK: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b\.?").unwrap());
-static DAY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4})\b)?",
-    )
-    .unwrap()
-});
-
 /// When the limit a notice names lifts, if it says so in a way that can be
-/// read. `local` is the zone of a time that names none, which is this
-/// machine's: the zone the agent's program wrote it in.
+/// read. `local` is the zone of a time that names none.
 pub(crate) fn lifts_at(signal: &Value, noticed: DateTime<Utc>, local: &impl TimeZone) -> Option<DateTime<Utc>> {
     if let Some(at) = signal["retryAt"].as_str().and_then(|at| DateTime::parse_from_rfc3339(at).ok()) {
         return Some(at.to_utc());
     }
-    let words = signal["resets"].as_str()?;
-    let lifts = match ZONE.captures(words).and_then(|zone| zone[1].parse::<chrono_tz::Tz>().ok()) {
-        Some(zone) => resolve(words, noticed, &zone),
-        None => resolve(words, noticed, local),
-    }?;
-    // A reset before the notice that named it is a misreading, and acting on
-    // it would resume the chat straight back into its limit.
-    (lifts > noticed).then_some(lifts)
+    instant_in(signal["resets"].as_str()?, noticed, local)
 }
-
-fn resolve<Z: TimeZone>(words: &str, noticed: DateTime<Utc>, zone: &Z) -> Option<DateTime<Utc>> {
-    let clock = CLOCK.captures(words)?;
-    let hour: u32 = clock[1].parse().ok()?;
-    let minute: u32 = clock.get(2).map_or(Some(0), |m| m.as_str().parse().ok())?;
-    if !(1..=12).contains(&hour) {
-        return None;
-    }
-    let pm = clock[3].eq_ignore_ascii_case("p");
-    let time = NaiveTime::from_hms_opt(hour % 12 + if pm { 12 } else { 0 }, minute, 0)?;
-    let there = noticed.with_timezone(zone);
-    let at = |date: NaiveDate| zone.from_local_datetime(&date.and_time(time)).earliest().map(|at| at.to_utc());
-    match DAY.captures(words) {
-        Some(day) => {
-            let month = MONTHS.iter().position(|m| day[1].eq_ignore_ascii_case(m))? as u32 + 1;
-            let date: u32 = day[2].parse().ok()?;
-            match day.get(3) {
-                Some(year) => at(NaiveDate::from_ymd_opt(year.as_str().parse().ok()?, month, date)?),
-                // Without a year, the next such day: a reset in January
-                // named in December is next year's.
-                None => {
-                    let this_year = at(NaiveDate::from_ymd_opt(there.year(), month, date)?)?;
-                    if this_year > noticed {
-                        Some(this_year)
-                    } else {
-                        at(NaiveDate::from_ymd_opt(there.year() + 1, month, date)?)
-                    }
-                }
-            }
-        }
-        None => {
-            let today = at(there.date_naive())?;
-            if today > noticed {
-                Some(today)
-            } else {
-                at(there.date_naive().succ_opt()?)
-            }
-        }
-    }
-}
-
-const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 #[cfg(test)]
 mod tests {

@@ -211,11 +211,12 @@ test('a quota used up during work is one usage limit, and the chat resumes after
       const words = page.locator('[data-note-kind="provider/usage_limit"]').first().getByText(/resets /);
       await expect(words).toBeInViewport();
       expect(await words.evaluate((one) => one.scrollWidth - one.clientWidth)).toBeLessThanOrEqual(0);
+      expect((await words.boundingBox())!.height, 'one line').toBeLessThan(24);
       await page.setViewportSize(DESKTOP);
       await shoot(page, 'quota');
 
       const notices = page.locator('[data-testid="note-row"][data-note-kind^="provider/"]');
-      await expect(notices.first()).toContainText(/You've hit your (session|usage) limit · resets /);
+      await expect(notices.first()).toContainText(/Session limit · resets /);
       await expect(page.locator('[data-testid="note-row"][data-note-kind="provider/unknown"]')).toHaveCount(0);
       await expect(page.getByTestId('assistant-message').filter({ hasText: 'quota reached' })).toHaveCount(0);
       await expect(page.getByText(/^Auto-resume at /)).toHaveCount(1, { timeout: 30_000 });

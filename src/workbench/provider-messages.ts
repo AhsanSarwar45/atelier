@@ -85,7 +85,7 @@ export interface ProviderMessageSignal {
 }
 
 const TITLES: Record<ProviderMessageKind, string> = {
-  usage_limit: "You've hit your usage limit",
+  usage_limit: 'Usage limit',
   insufficient_balance: 'Insufficient balance',
   rate_limit: 'The provider is limiting requests',
   authentication: 'Sign in to continue',
@@ -105,7 +105,9 @@ const TITLES: Record<ProviderMessageKind, string> = {
 
 /** A signal that names no window does not say which limit it was. */
 const titleOf = (signal: ProviderMessageSignal): string =>
-  signal.kind === 'usage_limit' && signal.window ? `You've hit your ${signal.window} limit` : TITLES[signal.kind];
+  signal.kind === 'usage_limit' && signal.window
+    ? `${signal.window.charAt(0).toUpperCase()}${signal.window.slice(1)} limit`
+    : TITLES[signal.kind];
 
 function clockReads(iso: string, timeZone?: string): string | null {
   const date = new Date(iso);
@@ -128,7 +130,8 @@ function clockReads(iso: string, timeZone?: string): string | null {
 export function providerMessageReads(signal: ProviderMessageSignal, timeZone?: string): string {
   const reset = signal.retryAt ? clockReads(signal.retryAt, timeZone) : null;
   const when = reset ? `resets ${reset}` : signal.resets?.trim() || null;
-  return `${titleOf(signal)}${when ? ` · ${when}` : ''}`;
+  if (when) return `${titleOf(signal)} · ${when}`;
+  return signal.kind === 'usage_limit' ? `${titleOf(signal)} reached` : titleOf(signal);
 }
 
 export function isProviderMessageKind(value: string): value is ProviderMessageKind {

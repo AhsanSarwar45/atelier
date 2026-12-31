@@ -27,7 +27,7 @@ describe('provider-neutral operational message contract', () => {
 
     expect(resolved.id).toBe(active.id);
     expect(providerMessageReads(active, 'Asia/Karachi')).toBe(
-      "You've hit your session limit · resets Sep 3, 4:25 PM",
+      'Session limit · resets Sep 3, 4:25 PM',
     );
   });
 
