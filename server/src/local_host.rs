@@ -209,9 +209,7 @@ const ROUTER_DOMAINS: [&str; 5] = ["home", "home.arpa", "internal", "lan", "loca
 /// subprocess.
 fn is_plain_local(name: &str, published: Option<&str>) -> bool {
     if let Ok(address) = name.parse::<IpAddr>() {
-        // A network can hand out addresses that are not private, and the app
-        // shows this computer's own one as the address to open.
-        if address_is_local(address) || crate::reachable::is_own(canonical_ip(address)) {
+        if address_is_local(address) {
             return true;
         }
         return published
@@ -242,6 +240,15 @@ fn is_plain_local(name: &str, published: Option<&str>) -> bool {
 fn is_own_name(name: &str, own: &[String]) -> bool {
     let bare = ROUTER_DOMAINS.iter().find_map(|domain| name.strip_suffix(domain)?.strip_suffix('.')).unwrap_or(name);
     own.iter().any(|one| one == bare)
+}
+
+/// Whether `name` is local by the rule, or is an address this machine has now.
+///
+/// A network can hand out addresses that are not private, and the app shows
+/// this computer's own one as the address to open.
+fn is_this_machine(name: &str) -> bool {
+    is_plain_local(name, published_host())
+        || name.parse::<IpAddr>().is_ok_and(|address| crate::reachable::is_own(canonical_ip(address)))
 }
 
 fn canonical_ip(address: IpAddr) -> IpAddr {
@@ -283,7 +290,7 @@ pub fn host_is_local(host: &str) -> bool {
     let Some(name) = bare_host(host) else {
         return false;
     };
-    if is_plain_local(&name, published_host()) {
+    if is_this_machine(&name) {
         return true;
     }
     let tailnet = cached_tailnet();
@@ -298,7 +305,7 @@ async fn host_is_local_async(host: &str) -> bool {
     let Some(name) = bare_host(host) else {
         return false;
     };
-    if is_plain_local(&name, published_host()) {
+    if is_this_machine(&name) {
         return true;
     }
     let (tailnet, stale) = read_tailnet_cache();
