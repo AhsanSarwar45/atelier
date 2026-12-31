@@ -44,8 +44,10 @@ If an account already has the service of its own when Atelier's connector
 reaches it, the account's copy is switched off in Atelier's chats and says
 "Replaced by Slack · Acme". The provider's files are not edited, so its
 terminals keep the copy. The user can switch the copy on again. It does not
-come back by itself when Atelier's connector is removed. A provider that cannot
-leave a server out of one chat (Antigravity) keeps its copy on, and it says so.
+come back by itself, neither when Atelier's connector is removed nor in a
+project the connector is not given to: taking a service away would otherwise
+bring it back another way. A provider that cannot leave a server out of one chat
+(Antigravity) keeps its copy on, and it says so.
 
 ## How it works
 
@@ -57,7 +59,7 @@ leave a server out of one chat (Antigravity) keeps its copy on, and it says so.
 | `definitions.rs` | Reads them, and a folder named by `ATELIER_CONNECTOR_DEFINITIONS`. |
 | `store.rs` | `<data>/connectors/connectors.json`, and one 0600 file per sign-in in `secrets/`. |
 | `reach.rs` | Which account and project a connector reaches. |
-| `net.rs` | The HTTP client: no link-local addresses, plain HTTP only to this network. |
+| `net.rs` | The HTTP client: no link-local addresses, plain HTTP only to this network, and only for a server that is on it. |
 | `oauth.rs` | Discovery, client registration, PKCE, refresh, revocation. |
 | `upstream.rs` | A connection to a remote MCP server, or to one Atelier starts. |
 | `gateway.rs` | The MCP endpoint the agents call, one address per connector. |
