@@ -1,10 +1,11 @@
 //! The MCP servers the providers have of their own: which of them Atelier's
-//! chats leave out, and which can be brought over as connectors.
+//! chats use, and which can be brought over as connectors.
 //!
-//! No file of a provider is changed. A chat is told what to leave out when its
-//! agent starts ([`crate::provider_cli::mcp::Mcp::leave_out`]), and that is
-//! kept here as one record per server. Only a server that the provider's own
-//! settings switch off is switched on there.
+//! One that a connector of Atelier's stands for is not used, for as long as
+//! the connector reaches it ([`replacement`]). Others can be switched off. No
+//! file of a provider is changed: a chat's agent is told what to leave out when
+//! it starts ([`crate::provider_cli::mcp::Mcp::leave_out`]). Only a server that
+//! the provider's own settings switch off is switched on there.
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashSet};
@@ -159,7 +160,23 @@ fn copied<'s>(saved: &'s Saved, account: &Account, server: &Server) -> Option<&'
     saved.connectors.iter().find(|connector| connector.reach.projects(account).is_some() && is_copy(server, connector))
 }
 
-/// The record of one server of a provider.
+/// The connector that chats on `account` use for this server: one for the same
+/// service that works. For a server of one `project`, it has to reach that
+/// project.
+fn replacement<'s>(saved: &'s Saved, account: &Account, server: &Server, project: Option<&str>) -> Option<&'s Connector> {
+    let reaches = |connector: &&Connector| match project {
+        Some(path) => connector.reach.has(account, &Project { id: String::new(), path: path.into() }),
+        None => connector.reach.projects(account).is_some(),
+    };
+    let works = |connector: &&Connector| store::tools(&connector.id).is_some();
+    saved.connectors.iter().filter(reaches).filter(|connector| is_copy(server, connector)).find(works)
+}
+
+fn is_replaced(connector: &Connector) -> String {
+    format!("Chats use the connector {}.", connector.title())
+}
+
+/// One server of a provider, as it is kept when it is switched off.
 #[derive(Clone, Copy)]
 pub struct Key<'a> {
     pub provider: &'a str,
@@ -178,25 +195,21 @@ impl Key<'_> {
             && own.id == self.id
     }
 
-    pub fn record<'s>(&self, saved: &'s Saved) -> Option<&'s OwnServer> {
-        saved.own.iter().find(|own| self.is(own))
+    pub fn is_off(&self, saved: &Saved) -> bool {
+        saved.off.iter().any(|own| self.is(own))
     }
 
-    fn forget(&self, saved: &mut Saved) {
-        saved.own.retain(|own| !self.is(own));
-    }
-
-    pub fn keep(&self, saved: &mut Saved, on: bool, replaced_by: Option<String>) {
-        self.forget(saved);
-        saved.own.push(OwnServer {
-            provider: self.provider.into(),
-            profile: self.profile.map(str::to_string),
-            project: self.project.map(str::to_string),
-            source: self.source.into(),
-            id: self.id.into(),
-            on,
-            replaced_by,
-        });
+    pub fn switch(&self, saved: &mut Saved, on: bool) {
+        saved.off.retain(|own| !self.is(own));
+        if !on {
+            saved.off.push(OwnServer {
+                provider: self.provider.into(),
+                profile: self.profile.map(str::to_string),
+                project: self.project.map(str::to_string),
+                source: self.source.into(),
+                id: self.id.into(),
+            });
+        }
     }
 }
 
@@ -212,37 +225,6 @@ pub fn switchable(mcp: &dyn Mcp, server: &Server) -> bool {
     mcp.leave_out(std::slice::from_ref(server)).is_some()
 }
 
-/// Record as off each of these servers of `account` that a connector takes the
-/// place of. A connector does so once it works, and for a server that is kept
-/// for one folder in that project alone. A server the user has switched keeps
-/// its switch.
-fn settle_servers(saved: &mut Saved, account: &Account, mcp: &dyn Mcp, servers: &[(Server, Option<Project>)]) -> bool {
-    let mut changed = false;
-    for (server, project) in servers {
-        let key = Key {
-            provider: &account.provider,
-            profile: Some(&account.profile_id),
-            project: project.as_ref().map(|project| project.path.as_str()),
-            source: server.source,
-            id: &server.id,
-        };
-        if key.record(saved).is_some() || !server.enabled || !switchable(mcp, server) {
-            continue;
-        }
-        let given = |connector: &&Connector| match project {
-            Some(project) => connector.reach.has(account, project),
-            None => connector.reach.projects(account).is_some(),
-        };
-        let works = |connector: &&Connector| store::tools(&connector.id).is_some();
-        let replaces = saved.connectors.iter().filter(given).filter(|one| is_copy(server, one)).find(works);
-        if let Some(id) = replaces.map(|connector| connector.id.clone()) {
-            key.keep(saved, false, Some(id));
-            changed = true;
-        }
-    }
-    changed
-}
-
 /// The servers an account keeps for one folder.
 fn kept_in(mcp: &dyn Mcp, world: &World, account: &Account, project: &Project) -> Vec<(Server, Option<Project>)> {
     if !keeps_projects(mcp) {
@@ -252,63 +234,22 @@ fn kept_in(mcp: &dyn Mcp, world: &World, account: &Account, project: &Project) -
     kept.map(|server| (server, Some(project.clone()))).collect()
 }
 
-/// Settle the accounts themselves.
-pub fn settle(world: &World) -> Result<(), String> {
-    let saved = store::read()?;
-    let mut all = Vec::new();
-    for Known { account, .. } in world.accounts() {
-        let Some(mcp) = adapter(&account.provider).ok().and_then(|cli| cli.mcp().yes()) else { continue };
-        if !saved.connectors.iter().any(|connector| connector.reach.projects(&account).is_some()) {
-            continue;
-        }
-        let mut servers: Vec<_> = brought(mcp, world, &account, None).into_iter().map(|server| (server, None)).collect();
-        servers.extend(world.projects.iter().flat_map(|(project, _)| kept_in(mcp, world, &account, project)));
-        all.push((account, mcp, servers));
-    }
-    settle_with(saved, |saved| all.iter().fold(false, |changed, (account, mcp, servers)| settle_servers(saved, account, *mcp, servers) || changed))
-}
-
-/// Settle what an account brings to a chat there.
-pub fn settle_chat(world: &World, account: &Account, at: At) -> Result<(), String> {
-    let saved = store::read()?;
-    let Some(mcp) = adapter(&account.provider).ok().and_then(|cli| cli.mcp().yes()) else { return Ok(()) };
-    if !saved.connectors.iter().any(|connector| connector.reach.projects(account).is_some()) {
-        return Ok(());
-    }
-    let place = |server: Server| {
-        let project = kept_for(mcp, &server, Some(at)).map(|path| Project { id: String::new(), path: path.into() });
-        (server, project)
-    };
-    let servers: Vec<_> = brought(mcp, world, account, Some(at)).into_iter().map(place).collect();
-    settle_with(saved, |saved| settle_servers(saved, account, mcp, &servers))
-}
-
-fn settle_with(mut saved: Saved, settle: impl Fn(&mut Saved) -> bool) -> Result<(), String> {
-    // Tried first: most of the time there is nothing to write.
-    if settle(&mut saved) {
-        store::change(|saved| {
-            settle(saved);
-            Ok(())
-        })?;
-    }
-    Ok(())
-}
-
-/// Why a chat does not have a server of the provider's own.
+/// Why a chat does not use a server of the provider's own.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Out {
-    /// The connector with this id took its place.
+    /// It uses the connector with this id.
     Replaced(String),
     Off,
     /// By the provider's own settings for the project.
     OffInProject,
 }
 
-/// What a chat has beside Atelier's connectors, and what it leaves out.
+/// What a chat uses beside Atelier's connectors, and what it does not.
 pub struct Chat {
     pub has: Vec<Server>,
     pub left_out: Vec<(Server, Out)>,
-    /// What the agent is told, to leave those out that it starts by itself.
+    /// What the agent is told, to leave out those it would start and can start
+    /// without. Its guidance tells it not to use the others.
     pub meta: Option<Value>,
     /// Every name in the provider's files, whether it is on or off there. The
     /// provider keeps the name for itself.
@@ -329,19 +270,24 @@ pub fn of_chat(saved: &Saved, world: &World, account: &Account, at: At) -> Chat 
     for (server, profile, project) in own.chain(repository.map(|server| (server, None, Some(at.project)))) {
         chat.names.insert(server.id.clone());
         let key = Key { provider: &account.provider, profile, project, source: server.source, id: &server.id };
-        let out = match key.record(saved).filter(|own| !own.on && switchable(mcp, &server)) {
-            Some(own) => own.replaced_by.clone().map_or(Out::Off, Out::Replaced),
-            None if server.starts_in_a_chat() => {
-                chat.has.push(server);
-                continue;
-            }
-            None if server.enabled => continue,
-            None if project.is_some() || on_elsewhere(elsewhere.get_or_init(|| brought(mcp, world, account, None)), &server) => Out::OffInProject,
-            None => Out::Off,
+        let can_go = switchable(mcp, &server);
+        let out = if let Some(connector) = replacement(saved, account, &server, project) {
+            Out::Replaced(connector.id.clone())
+        } else if can_go && key.is_off(saved) {
+            Out::Off
+        } else if server.starts_in_a_chat() {
+            chat.has.push(server);
+            continue;
+        } else if server.enabled {
+            continue;
+        } else if project.is_some() || on_elsewhere(elsewhere.get_or_init(|| brought(mcp, world, account, None)), &server) {
+            Out::OffInProject
+        } else {
+            Out::Off
         };
         // One that is off by the provider's settings can leave its name to
         // another, and stays out by itself.
-        if server.starts_in_a_chat() {
+        if can_go && server.starts_in_a_chat() {
             told.push(server.clone());
         }
         chat.left_out.push((server, out));
@@ -372,7 +318,8 @@ fn on_elsewhere(account: &[Server], server: &Server) -> bool {
 pub struct Shown {
     on: bool,
     switchable: bool,
-    replaced_by: Option<Value>,
+    /// The connector that chats use for it.
+    replaced_by: Option<String>,
     importable: bool,
     icon: Option<String>,
 }
@@ -383,22 +330,16 @@ pub fn shown(saved: &Saved, world: &World, account: &Account) -> Result<BTreeMap
     let show = |server: Server| {
         let key = Key { provider: &account.provider, profile: Some(&account.profile_id), project: None, source: server.source, id: &server.id };
         let switchable = switchable(mcp, &server);
-        let record = key.record(saved).filter(|_| switchable);
         let shown = Shown {
-            on: server.enabled && record.is_none_or(|own| own.on),
+            on: server.enabled && !(switchable && key.is_off(saved)),
             switchable,
-            replaced_by: record.and_then(|own| replacement(saved, own)),
-            importable: is_defined(mcp, &server) && importable(mcp, saved, account, key, &server),
+            replaced_by: replacement(saved, account, &server, None).map(|connector| connector.id.clone()),
+            importable: is_defined(mcp, &server) && importable(saved, account, key, &server),
             icon: catalogue(&server).1,
         };
         (format!("{}/{}", server.source, server.id), shown)
     };
     Ok(mcp.brought(&world.site(account, None)?)?.into_iter().map(show).collect())
-}
-
-fn replacement(saved: &Saved, own: &OwnServer) -> Option<Value> {
-    let connector = saved.find(own.replaced_by.as_deref()?)?;
-    Some(json!({"id": connector.id, "name": connector.title()}))
 }
 
 fn is_defined(mcp: &dyn Mcp, server: &Server) -> bool {
@@ -412,6 +353,9 @@ pub fn switch(world: &World, account: &Account, source: &str, id: &str, on: bool
     let site = world.site(account, None)?;
     let server = mcp.brought(&site)?.into_iter().find(|server| server.source == source && server.id == id);
     let server = server.ok_or_else(|| format!("This account has no server called {id} any more."))?;
+    if let Some(connector) = replacement(&store::read()?, account, &server, None) {
+        return Err(is_replaced(connector));
+    }
     if !switchable(mcp, &server) {
         return Err(cannot_leave_out(cli));
     }
@@ -420,7 +364,7 @@ pub fn switch(world: &World, account: &Account, source: &str, id: &str, on: bool
         mcp.switch(&site, source, id, true)?;
     }
     store::change(|saved| {
-        Key { provider: &account.provider, profile: Some(&account.profile_id), project: None, source, id }.keep(saved, on, None);
+        Key { provider: &account.provider, profile: Some(&account.profile_id), project: None, source, id }.switch(saved, on);
         Ok(())
     })
 }
@@ -450,8 +394,7 @@ pub struct InRepository {
     args: Vec<String>,
     on: bool,
     switchable: bool,
-    replaced_by: Option<Value>,
-    /// The accounts that read it here.
+    /// The accounts that read it here, and use it.
     accounts: Vec<Reader>,
 }
 
@@ -497,18 +440,16 @@ pub fn repository(saved: &Saved, world: &World, project: &Project) -> Vec<InRepo
             if let Ok(site) = world.site(account, Some(&project.path)) {
                 mcp.ask_sign_ins(&site, &mut defined);
             }
-            for server in defined {
-                let on = server.starts_in_a_chat() && record_on(saved, mcp, account, project, &server);
+            for server in defined.into_iter().filter(|server| replacement(saved, account, server, Some(&project.path)).is_none()) {
+                let on = server.starts_in_a_chat() && !repository_key(mcp, account, project, server.source, &server.id).is_off(saved);
                 let reader = Reader::of(mcp, &known, &server);
                 if let Some(row) = rows.iter_mut().find(|row| row.provider == provider && row.source == server.source && row.id == server.id) {
                     row.on |= on;
                     row.accounts.push(reader);
                     continue;
                 }
-                let own = repository_key(mcp, account, project, server.source, &server.id).record(saved);
-                let replaced_by = own.filter(|own| !own.on).and_then(|own| replacement(saved, own));
                 let file = file_name(&server.path, Path::new(&project.path), &world.home);
-                rows.push(InRepository { on, replaced_by, file, ..row(mcp, provider, server, reader) });
+                rows.push(InRepository { on, file, ..row(mcp, provider, server, reader) });
             }
             for server in off_in(mcp, saved, world, account, project) {
                 let reader = Reader::of(mcp, &known, &server);
@@ -532,7 +473,6 @@ fn row(mcp: &dyn Mcp, provider: &str, server: Server, reader: Reader) -> InRepos
         runs: if server.is_remote() { "remote" } else { "computer" },
         on: false,
         switchable: switchable(mcp, &server),
-        replaced_by: None,
         accounts: vec![reader],
         id: server.id,
         transport: server.transport,
@@ -548,7 +488,7 @@ fn off_in(mcp: &dyn Mcp, saved: &Saved, world: &World, account: &Account, projec
     let at = At { project: &project.path, cwd: &project.path };
     let is_off = |server: &Server| {
         let key = Key { provider: &account.provider, profile: Some(&account.profile_id), project: None, source: server.source, id: &server.id };
-        !server.enabled && kept_for(mcp, server, Some(at)).is_none() && key.record(saved).is_none_or(|own| own.on)
+        !server.enabled && kept_for(mcp, server, Some(at)).is_none() && !key.is_off(saved) && replacement(saved, account, server, None).is_none()
     };
     let mut off: Vec<Server> = brought(mcp, world, account, Some(at)).into_iter().filter(is_off).collect();
     if !off.is_empty() {
@@ -556,10 +496,6 @@ fn off_in(mcp: &dyn Mcp, saved: &Saved, world: &World, account: &Account, projec
         off.retain(|server| on_elsewhere(&elsewhere, server));
     }
     off
-}
-
-fn record_on(saved: &Saved, mcp: &dyn Mcp, account: &Account, project: &Project, server: &Server) -> bool {
-    repository_key(mcp, account, project, server.source, &server.id).record(saved).is_none_or(|own| own.on)
 }
 
 fn repository_key<'a>(mcp: &dyn Mcp, account: &'a Account, project: &'a Project, source: &'a str, id: &'a str) -> Key<'a> {
@@ -580,10 +516,16 @@ fn file_name(path: &Path, project: &Path, home: &Path) -> String {
 pub fn switch_in_repository(world: &World, project: &Project, provider: &str, source: &str, id: &str, on: bool) -> Result<(), String> {
     let cli = adapter(provider)?;
     let mcp = cli.mcp().or_refuse()?;
+    let saved = store::read()?;
     let mut keys = Vec::new();
+    let mut refused = format!("{id} is not in this project any more.");
     for Known { account, .. } in accounts_of(world, provider) {
         let site = world.site(&account, Some(&project.path))?;
         let Some(server) = mcp.defined(&site)?.into_iter().find(|server| server.source == source && server.id == id) else { continue };
+        if let Some(connector) = replacement(&saved, &account, &server, Some(&project.path)) {
+            refused = is_replaced(connector);
+            continue;
+        }
         if !switchable(mcp, &server) {
             return Err(cannot_leave_out(cli));
         }
@@ -593,11 +535,11 @@ pub fn switch_in_repository(world: &World, project: &Project, provider: &str, so
         keys.push(account);
     }
     if keys.is_empty() {
-        return Err(format!("{id} is not in this project any more."));
+        return Err(refused);
     }
     store::change(|saved| {
         for account in &keys {
-            repository_key(mcp, account, project, source, id).keep(saved, on, None);
+            repository_key(mcp, account, project, source, id).switch(saved, on);
         }
         Ok(())
     })
@@ -646,11 +588,9 @@ const TAKEN: [&str; 14] = [
 ];
 
 /// Whether a server is offered for import. One that is a connector of the
-/// account is in Atelier already, unless the user has both on, and one that
-/// cannot be left out would be in a chat twice.
-fn importable(mcp: &dyn Mcp, saved: &Saved, account: &Account, key: Key, server: &Server) -> bool {
-    let is_new = || key.record(saved).map_or_else(|| copied(saved, account, server).is_none(), |own| own.on);
-    can_be_connector(server) && server.enabled && switchable(mcp, server) && is_new()
+/// account is in Atelier already.
+fn importable(saved: &Saved, account: &Account, key: Key, server: &Server) -> bool {
+    can_be_connector(server) && server.enabled && !key.is_off(saved) && copied(saved, account, server).is_none()
 }
 
 /// Whether a server can become a connector as its entry is.
@@ -722,7 +662,7 @@ pub fn importables(saved: &Saved, world: &World) -> Vec<Found> {
                 source: server.source,
                 id: &server.id,
             };
-            if !importable(mcp, saved, &known.account, key, &server) {
+            if !importable(saved, &known.account, key, &server) {
                 continue;
             }
             let copy = (Known { account: known.account.clone(), name: known.name.clone() }, project, server);
@@ -753,9 +693,8 @@ fn same_key(server: &Server) -> String {
     digest.iter().take(12).map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Make a connector of each of `keys`, for the accounts that have a copy. It
-/// takes the place of the copies once it works ([`settle`]). Answers the ids
-/// that are to be connected to for the first time.
+/// Make a connector of each of `keys`, for the accounts that have a copy.
+/// Answers the ids that are to be connected to for the first time.
 pub fn import(world: &World, keys: &[String]) -> Result<Vec<String>, String> {
     let known: Vec<Account> = world.accounts().into_iter().map(|known| known.account).collect();
     let mut made = Vec::new();
@@ -802,16 +741,6 @@ pub fn import(world: &World, keys: &[String]) -> Result<Vec<String>, String> {
             let mut connector = connector;
             connector.label = saved.free_label(&connector);
             connector.agent_name = saved.free_agent_name(&connector.agent_name, None);
-            for (one, project, server) in &found.copies {
-                let key = Key {
-                    provider: &one.account.provider,
-                    profile: Some(&one.account.profile_id),
-                    project: project.as_ref().map(|project| project.path.as_str()),
-                    source: server.source,
-                    id: &server.id,
-                };
-                key.forget(saved);
-            }
             saved.connectors.push(connector);
             Ok(())
         })?;

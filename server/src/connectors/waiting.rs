@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::chat::{self, Place};
-use super::own::{self, World};
+use super::own::{self, Out, World};
 use super::reach::Account;
 use super::store::{self, Connector, Saved, State};
 use super::{agent, CHROME};
@@ -67,8 +67,14 @@ impl What {
             }
             Self::Server { provider, id, account } => {
                 let account = Account::new(provider, account.as_deref());
-                let servers = own::of_chat(saved, world, &account, place.at()).has.into_iter();
-                let ready = servers.filter(|server| server.id == *id && !own::needs_sign_in(server));
+                let own = own::of_chat(saved, world, &account, place.at());
+                // A connector can have come in its place.
+                let replaced = own.left_out.into_iter().filter(|(server, _)| server.id == *id);
+                let mut by = replaced.filter_map(|(_, out)| if let Out::Replaced(by) = out { Some(by) } else { None });
+                if let Some(by) = by.next_back() {
+                    return Self::Connector { id: by }.here(saved, world, place);
+                }
+                let ready = own.has.into_iter().filter(|server| server.id == *id && !own::needs_sign_in(server));
                 ready.map(|server| Here { title: own::catalogue(&server).0, name: server.id }).collect()
             }
             Self::Plugin { .. } => Vec::new(),

@@ -191,8 +191,8 @@ export interface OwnServer {
   on: boolean;
   /** Whether Atelier can switch it for its chats alone. */
   switchable: boolean;
-  /** The connector used in its place. */
-  replacedBy: { id: string; name: string } | null;
+  /** The connector that chats use for it. */
+  replacedBy: string | null;
   /** Whether it can be imported as it is. */
   importable: boolean;
   /** Of the service it is for, when Atelier knows it. */
@@ -228,9 +228,7 @@ export interface RepositoryServer {
   args: string[];
   on: boolean;
   switchable: boolean;
-  /** The connector used in its place. */
-  replacedBy: { id: string; name: string } | null;
-  /** The accounts that read it here. */
+  /** The accounts that read it here, and use it. */
   accounts: RepositoryServerAccount[];
 }
 
@@ -252,7 +250,7 @@ export interface ChatConnector {
   /** It arrives after the turn that is running. */
   pending: boolean;
   /** For one that is not in the chat: every reason, as a short label. */
-  reasons: { kind: 'account' | 'project' | 'replaced' | 'off'; text: string }[];
+  reasons: { kind: 'account' | 'project' | 'off'; text: string }[];
 }
 
 /** What `connectors.chat` answers with. */

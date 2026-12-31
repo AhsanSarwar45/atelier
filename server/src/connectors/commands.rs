@@ -254,7 +254,6 @@ pub async fn run(command: &Command, world: World, database: &ChatDb) -> Result<V
         Ask::Import { keys } => import(world.clone(), keys).await?,
         Ask::Own { account } => {
             return files(move || {
-                own::settle(&world)?;
                 Ok(json!({"servers": own::shown(&store::read()?, &world, &account)?}))
             })
             .await
@@ -417,7 +416,6 @@ async fn ready() -> HashSet<&'static str> {
 async fn list(world: World) -> Result<Value, String> {
     let ready = ready().await;
     files(move || {
-        own::settle(&world)?;
         let saved = store::read()?;
         let mut sorted: Vec<&Connector> = saved.connectors.iter().collect();
         sorted.sort_by_key(|connector| connector.title().to_lowercase());

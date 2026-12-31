@@ -113,7 +113,7 @@ const EXPECTED: &[&str] = &[
     "mention resolve",
     "connector list", "connector show", "connector add", "connector remove", "connector enable", "connector disable",
     "connector login", "connector logout", "connector cancel", "connector reconnect", "connector tools",
-    "connector configure",
+    "connector configure", "connector import",
     "mcp add", "mcp remove", "mcp enable", "mcp disable", "mcp detail", "mcp catalogue",
     "plugin find", "plugin show", "plugin install", "plugin uninstall", "plugin configure",
     "marketplace list", "marketplace add", "marketplace remove",

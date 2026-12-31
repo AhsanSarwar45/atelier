@@ -84,13 +84,9 @@ fn now(place: &Place) -> Result<Plan, String> {
     Ok(plan(&store::read()?, &World::of_chats()?, place))
 }
 
-/// What a chat gets, with the copies its connectors take the place of switched
-/// off first. A chat starts without them when they cannot be read.
+/// What a chat gets when its agent starts. It starts without them when they
+/// cannot be read.
 pub fn start(place: &Place) -> Plan {
-    let settled = World::of_chats().and_then(|world| own::settle_chat(&world, &place.account, place.at()));
-    if let Err(error) = settled {
-        tracing::error!(chat = %place.session, %error, "The servers that a chat's connectors replace could not be switched off");
-    }
     now(place).unwrap_or_else(|error| {
         tracing::error!(chat = %place.session, %error, "A chat starts without its connectors");
         Plan { chrome: true, ..Plan::default() }
@@ -217,17 +213,15 @@ pub fn shown(saved: &Saved, world: &World, place: &Place, project_name: &str) ->
     let left_out_now = now.as_ref().is_some_and(|now| now.leave_out != planned.leave_out);
     // The agent starts one of two copies.
     let servers = own.has.into_iter().filter(|server| server.duplicate_of.is_none()).map(|server| (server, None));
-    for (server, left_out) in servers.chain(own.left_out.into_iter().map(|(server, out)| (server, Some(out)))) {
+    // One that a connector stands for is not shown beside it.
+    let left_out = own.left_out.into_iter().filter(|(_, out)| !matches!(out, Out::Replaced(_)));
+    for (server, left_out) in servers.chain(left_out.map(|(server, out)| (server, Some(out)))) {
         let (name, icon) = own::catalogue(&server);
         let state = if own::needs_sign_in(&server) { State::SignedOut } else { State::Connected };
         let of_project = left_out == Some(Out::OffInProject) || own::is_of_project(&place.account, &server);
         let reasons = left_out.map(|out| {
-            let off = |text: &str| Reason { kind: "off", text: text.into() };
-            match out {
-                Out::Replaced(id) => saved.find(&id).map_or_else(|| off("Off"), |by| Reason { kind: "replaced", text: format!("Replaced by {}", by.title()) }),
-                Out::Off => off("Off"),
-                Out::OffInProject => off(&format!("Off in {project_name}")),
-            }
+            let text = if out == Out::OffInProject { format!("Off in {project_name}") } else { "Off".into() };
+            Reason { kind: "off", text }
         });
         add(Row {
             id: None,

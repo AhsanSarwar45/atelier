@@ -149,24 +149,26 @@ fn a_key_in_an_address_is_not_given_to_the_agent() {
 }
 
 #[test]
-fn a_copy_stays_until_the_connector_works() {
+fn a_copy_is_used_only_without_a_connector_that_works() {
     let computer = Computer::new(|_| json!({"mcpServers": {"notes": http(NOTES)}}));
     computer.connect("c", NOTES, Projects::all());
-    settle(&computer.world).unwrap();
     assert_eq!(ids(&computer.chat().has), ["notes"]);
     let importable = |computer: &Computer| importables(&store::read().unwrap(), &computer.world).len();
     assert_eq!(importable(&computer), 0, "it is a connector already");
 
     works("c");
-    settle(&computer.world).unwrap();
     let chat = computer.chat();
     assert_eq!((ids(&chat.has).len(), denied(&chat)), (0, vec!["notes"]));
     assert_eq!(out(&chat, "notes"), Some(&Out::Replaced("c".into())));
+    assert!(switch(&computer.world, &computer.account, "user", "notes", true).is_err());
 
-    // The user can have both.
-    switch(&computer.world, &computer.account, "user", "notes", true).unwrap();
-    settle(&computer.world).unwrap();
-    assert_eq!(ids(&computer.chat().has), ["notes"]);
+    store::change(|saved| {
+        saved.connectors.clear();
+        Ok(())
+    })
+    .unwrap();
+    let chat = computer.chat();
+    assert_eq!((ids(&chat.has), denied(&chat).len()), (vec!["notes"], 0));
 }
 
 #[test]
@@ -177,16 +179,12 @@ fn an_import_takes_the_place_of_its_copies_once_it_works() {
     let found = importables(&store::read().unwrap(), &computer.world);
     let keys: Vec<String> = found.iter().map(|one| one.key.clone()).collect();
     let made = import(&computer.world, &keys).unwrap();
-    settle(&computer.world).unwrap();
     assert_eq!(made.len(), 2);
     assert_eq!(ids(&computer.chat().has), ["notes", "wiki"]);
 
     made.iter().for_each(|id| works(id));
-    settle(&computer.world).unwrap();
     assert_eq!(computer.chat().has.len(), 0);
-    // The one it kept for the folder says what is used in its place.
-    let rows = computer.rows();
-    assert_eq!((&rows[0]["id"], &rows[0]["on"], rows[0]["replacedBy"]["name"].is_string()), (&json!("wiki"), &json!(false), true));
+    assert_eq!(computer.rows(), json!([]));
 }
 
 #[test]
@@ -194,8 +192,18 @@ fn a_server_of_one_folder_gives_way_to_a_connector_of_that_project_alone() {
     let computer = Computer::new(|project| json!({"projects": {project: {"mcpServers": {"notes": http(NOTES)}}}}));
     computer.connect("c", NOTES, Projects::Only(Vec::new()));
     works("c");
-    settle(&computer.world).unwrap();
     assert_eq!(ids(&computer.chat().has), ["notes"]);
+}
+
+#[test]
+fn a_repository_s_server_gives_way_to_a_connector_too() {
+    let computer = Computer::new(|_| json!({}));
+    computer.write(&format!("{}/.mcp.json", computer.project.path), json!({"mcpServers": {"notes": http(NOTES)}}));
+    computer.connect("c", NOTES, Projects::all());
+    works("c");
+    assert_eq!(out(&computer.chat(), "notes"), Some(&Out::Replaced("c".into())));
+    let accounts = &computer.rows()[0]["accounts"];
+    assert!(accounts.as_array().into_iter().flatten().all(|account| account["name"] != "Work"), "{accounts}");
 }
 
 #[test]

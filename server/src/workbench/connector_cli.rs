@@ -139,7 +139,8 @@ pub async fn connector(rest: &[String]) -> Result<i32, String> {
     let shown = match action.as_str() {
         "show" => show(&said.join(" ")).await?,
         "login" | "reconnect" | "enable" => show(&words.join(" ")).await?,
-        "add" => show(&json!({name: given(said)?}).to_string()).await?,
+        "add" => add(name, said).await?,
+        "import" => import(said, &words.join(" ")).await?,
         "logout" | "remove" => {
             let what = if action == "logout" { "Signing out" } else { "Disconnecting" };
             let found = ask("connectors.find", place(said).await?, "name", &words.join(" ")).await?;
@@ -179,6 +180,44 @@ pub async fn connector(rest: &[String]) -> Result<i32, String> {
 async fn show(said: &str) -> Result<String, String> {
     let found = ask("connectors.find", place(&[]).await?, "name", said).await?;
     hand_over(found["control"].as_str().unwrap_or_default(), &object(found["params"].clone())).await
+}
+
+/// Show the user a server to connect, from the entry a configuration file has.
+async fn add(name: &str, rest: &[String]) -> Result<String, String> {
+    show(&json!({name: given(rest)?}).to_string()).await
+}
+
+/// Make a connector of a provider's own server. The user then gives it to the
+/// accounts it is for, and signs in.
+async fn import(rest: &[String], said: &str) -> Result<String, String> {
+    let account = account_of(rest).await?;
+    let list = |kind: &str| command(json!({"type": kind}));
+    let listed = list("connectors.import.list").await?;
+    let rows = listed["rows"].as_array().map_or(&[][..], Vec::as_slice);
+    let row = importable(rows, &account, said)?;
+    let ids = |listed: &Value| -> Vec<String> {
+        listed["connectors"].as_array().into_iter().flatten().filter_map(|one| one["id"].as_str().map(str::to_string)).collect()
+    };
+    let before = ids(&list("connectors.list").await?);
+    let after = ids(&command(json!({"type": "connectors.import", "keys": [row["key"]]})).await?);
+    let Some(id) = after.into_iter().find(|id| !before.contains(id)) else { return Err(format!("{said} was not imported.")) };
+    hand_over("connector", &object(json!({"id": id}))).await
+}
+
+/// The server these words name, on this account before any other.
+fn importable<'r>(rows: &'r [Value], account: &Params, said: &str) -> Result<&'r Value, String> {
+    let is = |name: &Value| name.as_str().is_some_and(|name| name.eq_ignore_ascii_case(said));
+    let copies = |row: &'r Value| row["copies"].as_array().into_iter().flatten();
+    let named: Vec<&Value> = rows.iter().filter(|row| is(&row["name"]) || copies(row).any(|copy| is(&copy["id"]))).collect();
+    let here = |row: &&&'r Value| copies(row).any(|copy| copy["provider"] == account["provider"] && copy["profileId"] == account["profileId"]);
+    match (named.iter().find(here), &named[..]) {
+        (Some(row), _) | (None, [row]) => Ok(row),
+        (None, []) => Err(format!("No account has a server {said} to import. `atelier connector list` lists the connectors and MCP servers of this chat.")),
+        (None, rows) => {
+            let places: Vec<&str> = rows.iter().flat_map(|row| copies(row)).filter_map(|copy| copy["name"].as_str()).collect();
+            Err(format!("Several accounts have {said}: {}. Name one with --provider and --account.", places.join(", ")))
+        }
+    }
 }
 
 /// The JSON a command is given: `--data JSON`, else a file or standard input.
@@ -251,12 +290,16 @@ async fn list(rest: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
-/// `atelier mcp list|login|logout`. Signing in and out are the user's:
-/// both show them the control rather than act.
+/// `atelier mcp list|add|login|logout`. Connecting and signing in and out are
+/// the user's: these show them the control rather than act.
 pub async fn mcp(rest: &[String]) -> Result<i32, String> {
     let words = positional(rest, &VALUED);
     match (words.first().map(String::as_str), words.get(1)) {
         (Some("list"), _) => list(&rest[1..]).await,
+        (Some("add"), Some(id)) => {
+            print!("{}", add(id, rest).await?);
+            Ok(0)
+        }
         (Some(action @ ("login" | "logout")), Some(id)) => {
             let found = match place(rest).await {
                 Ok(place) => ask("connectors.find", place, "name", id).await,

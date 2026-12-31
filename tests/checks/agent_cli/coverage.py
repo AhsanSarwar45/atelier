@@ -33,7 +33,7 @@ worker enable|disable|defaults|defaults set|start|show|set|switch|list|read|send
 worker accept|answer|transfer|tree|progress|usage|reports|wait
 '''),
     'integrations': ('Extend the central connector and plugin work with direct management, account and project targeting, authentication, diagnostics and tool discovery.', '''
-connector list|show|add|remove|enable|disable|login|logout|cancel|reconnect|tools|configure
+connector list|show|add|import|remove|enable|disable|login|logout|cancel|reconnect|tools|configure
 mcp list|add|remove|enable|disable|login|logout|detail|catalogue
 plugin list|find|show|install|uninstall|enable|disable|configure
 marketplace list|add|remove

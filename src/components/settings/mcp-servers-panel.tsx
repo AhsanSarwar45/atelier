@@ -1,15 +1,16 @@
 /**
  * "Only on this account": the MCP servers an account of a provider has of its
  * own, from the provider's settings, its website or a plugin. Each is switched
- * for Atelier's chats, signed in to or removed here, or imported as a
- * connector for every account.
+ * for Atelier's chats, signed in to or removed here, or made a connector that
+ * other accounts can have too. One that a connector stands for is not listed.
  */
 'use client';
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
-import { Download, LogIn, LogOut, Trash2 } from 'lucide-react';
+import { LogIn, LogOut, Share2, Trash2 } from 'lucide-react';
 
+import { ConnectorSheet } from '@/components/settings/connectors/connector-sheet';
 import { importServers, readImportRows } from '@/components/settings/connectors/import-sheet';
 import { ConnectorIcon, OpenRow, RowSwitch } from '@/components/settings/connectors/parts';
 import { useSignInAgain } from '@/components/settings/connectors/sign-in-again';
@@ -47,7 +48,7 @@ export function McpServersPanel({
   onItem,
   onPlugin,
   only,
-  none = null,
+  none,
 }: {
   provider: Provider;
   profileId: string;
@@ -58,8 +59,8 @@ export function McpServersPanel({
   onPlugin?: (plugin: string) => void;
   /** The one server a chat shows. */
   only?: string;
-  /** What is drawn when there is nothing to list. */
-  none?: ReactNode;
+  /** What is drawn when there is nothing to list. It is given the connector that stands for the one server. */
+  none?: (connector: string | null) => ReactNode;
 }) {
   const program = useProvider(provider)?.cliName ?? provider;
   const providerName = useProviderName(provider);
@@ -72,7 +73,9 @@ export function McpServersPanel({
   const [attempt, setAttempt] = useState(0);
   const { toast } = useToast();
   const { list } = useConnectors();
-  const imported = useSignInAgain(list?.services ?? []);
+  /** The connector just made of a server: its sheet says which accounts have it. */
+  const [made, setMade] = useState<{ id: string; signedIn: boolean } | null>(null);
+  const signInToMade = useSignInAgain(list?.services ?? [], () => setMade((was) => was && { ...was, signedIn: true }));
   const where = { provider, scope: 'account', profileId } as const;
 
   useEffect(() => {
@@ -100,8 +103,8 @@ export function McpServersPanel({
     };
   }, [provider, profileId, attempt]);
 
-  // A sign-in finishes in the browser, and a connector that starts to work
-  // takes the place of its copy here.
+  // A sign-in finishes in the browser, and a server is not listed any more once
+  // a connector stands for it.
   const again = useCallback(() => setAttempt((n) => n + 1), []);
   useEffect(() => {
     const stop = onChange(changes.connectors, again);
@@ -141,8 +144,9 @@ export function McpServersPanel({
       </SettingsGroup>
     );
   }
-  const listed = only === undefined ? servers : servers.filter((s) => s.id === only);
-  if (listed.length === 0) return none;
+  const connectorFor = (s: McpServer) => own[keyOf(s)]?.replacedBy ?? null;
+  const asked = only === undefined ? servers : servers.filter((s) => s.id === only);
+  const listed = asked.filter((s) => connectorFor(s) === null);
 
   const signOutOf = (s: McpServer) =>
     act(keyOf(s), 'sign out', async () => {
@@ -160,18 +164,19 @@ export function McpServersPanel({
       again();
     });
   const remove = (s: McpServer) => act(keyOf(s), 'remove the server', () => change(sendCommand({ type: 'mcp.remove', ...where, source: s.source, id: s.id }), 'Removed'));
-  const importIt = (s: McpServer) =>
-    act(keyOf(s), 'import the connector', async () => {
+  const share = (s: McpServer) =>
+    act(keyOf(s), 'use the server in other accounts', async () => {
       const row = (await readImportRows()).find((r) => r.copies.some((copy) => copy.provider === provider && copy.profileId === profileId && keyOf(copy) === keyOf(s)));
       if (!row) throw new Error('It is not on this account any more.');
       const before = new Set(list?.connectors.map((c) => c.id));
       const after = await importServers([row.key]);
-      if (!after) return;
-      toast({ title: `${row.name} imported` });
       again();
+      const connector = after?.connectors.find((c) => !before.has(c.id));
+      if (!connector) return;
       // The provider keeps its own sign-in, so Atelier needs one.
-      const made = after.connectors.find((c) => !before.has(c.id));
-      if (made?.state === 'signedOut') imported.signIn(made);
+      const signedIn = connector.state !== 'signedOut';
+      setMade({ id: connector.id, signedIn });
+      if (!signedIn) signInToMade.signIn(connector);
     });
 
   /** The switch of a server: Atelier's own for its chats alone, or else the provider's. */
@@ -189,7 +194,7 @@ export function McpServersPanel({
       set: (on: boolean) =>
         act(keyOf(s), 'change the server', async () => {
           await sendCommand({ type: 'connectors.own.switch', provider, profileId, source: s.source, id: s.id, on });
-          setOwn((was) => was && { ...was, [keyOf(s)]: { ...was[keyOf(s)]!, on, replacedBy: null } });
+          setOwn((was) => was && { ...was, [keyOf(s)]: { ...was[keyOf(s)]!, on } });
         }),
     };
   };
@@ -198,7 +203,7 @@ export function McpServersPanel({
   /** The copy the provider runs in place of this one: the first that is not off in Atelier. */
   const copyInPlaceOf = (s: McpServer) => {
     if (!s.duplicateOf) return undefined;
-    const isOff = (one: McpServer) => own[keyOf(one)]?.on === false;
+    const isOff = (one: McpServer) => own[keyOf(one)]?.on === false || connectorFor(one) !== null;
     const first = servers.find((one) => one.id === s.duplicateOf);
     if (!first || !isOff(first)) return s.duplicateOf;
     const next = servers.find((one) => one.duplicateOf === s.duplicateOf && !isOff(one));
@@ -207,8 +212,6 @@ export function McpServersPanel({
 
   /** What a row says about a server, after where it comes from: the first that holds. */
   const stateOf = (s: McpServer): { kind: string; text: string; why?: string; warns?: boolean } | null => {
-    const by = own[keyOf(s)]?.replacedBy;
-    if (by) return { kind: 'replaced', text: `Replaced by ${by.name}`, why: `Chats use ${by.name}` };
     if (s.notLoaded) return { kind: 'not-loaded', text: 'Not loaded', why: s.notLoaded };
     const copy = copyInPlaceOf(s);
     if (copy) return { kind: 'duplicate', text: 'Duplicate', why: `${program} runs ${copy} in its place` };
@@ -224,10 +227,10 @@ export function McpServersPanel({
     return why === undefined ? undefined : { label: on ? 'Always on' : 'Always off', value: why };
   };
 
-  const importButton = (s: McpServer, testId: string, className?: string) =>
+  const shareButton = (s: McpServer, testId: string, className?: string) =>
     list && own[keyOf(s)]?.importable && (
-      <Button variant="outline" size="sm" className={className} disabled={busy !== null} aria-label={`Import ${s.name}`} onClick={() => void importIt(s)} data-testid={`${testId}-${s.id}`}>
-        <Download /> Import
+      <Button variant="outline" size="sm" className={className} disabled={busy !== null} aria-label={`Use ${s.name} in other accounts`} onClick={() => void share(s)} data-testid={`${testId}-${s.id}`}>
+        <Share2 /> Use in other accounts
       </Button>
     );
   const signInButton = (s: McpServer, testId: string, className?: string) =>
@@ -238,8 +241,13 @@ export function McpServersPanel({
     );
 
   // A plugin's page names its server bare, which is not always the id it is listed under.
-  const page = open ? servers.find((s) => s.id === open) ?? servers.find((s) => s.plugin && s.name === open) : undefined;
+  const opened = open ? servers.find((s) => s.id === open) ?? servers.find((s) => s.plugin && s.name === open) : undefined;
+  const page = opened && connectorFor(opened) === null ? opened : undefined;
   const paged = page && switchOf(page);
+  const closeConnector = () => {
+    setMade(null);
+    if (open) setOpen(null);
+  };
 
   return (
     <div data-testid={`mcp-servers-${provider}`}>
@@ -251,7 +259,7 @@ export function McpServersPanel({
             actions={
               <>
                 <RowSwitch label={`${page.name} on this account`} checked={paged.on} disabled={busy !== null} why={paged.why} onChange={(on) => void paged.set(on)} testId={`mcp-page-enabled-${page.id}`} />
-                {importButton(page, 'mcp-page-import')}
+                {shareButton(page, 'mcp-page-share')}
                 {signInButton(page, 'mcp-page-login')}
                 {page.actions.includes('signOut') && (
                   <Button variant="outline" size="sm" disabled={busy !== null} aria-label={`Sign out of ${page.name}`} onClick={() => void signOutOf(page)} data-testid={`mcp-page-logout-${page.id}`}>
@@ -269,64 +277,68 @@ export function McpServersPanel({
         )}
       </ItemDialog>
       {signIn.dialog}
-      {imported.dialog}
-      <SettingsGroup title={heading} className={only === undefined ? undefined : 'mb-0'}>
-        {listed.map((s) => {
-          const key = keyOf(s);
-          const { on, why, set } = switchOf(s);
-          const state = stateOf(s);
-          // Asked for by itself, a server the provider knows no sign-in state of can still need one.
-          const mayNeed = state?.warns || (only !== undefined && !state);
-          const signingIn = mayNeed && signInButton(s, 'mcp-login', cn('relative', only === undefined && 'max-md:hidden'));
-          // By itself on a phone, a server shows the one thing it needs.
-          const buttonSays = only !== undefined && signingIn && 'max-md:hidden';
-          return (
-            <OpenRow key={key} label={`Open ${s.name}`} onOpen={() => setOpen(s.id)} openTestId={`mcp-open-${s.id}`} data-testid={`mcp-server-${s.id}`}>
-              <ConnectorIcon icon={s.icon ?? own[key]?.icon ?? null} />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-t-primary" title={s.id}>
-                  {s.title ?? s.name}
-                </p>
-                <p className="truncate text-xs text-t-muted">
-                  <span data-testid={`mcp-source-${s.id}`}>{from(s)}</span>
-                  {state && (
-                    <span className={cn(buttonSays)}>
-                      {' · '}
-                      <Tooltip label={state.why}>
-                        <span className={cn(state.why && 'md:relative', state.warns && on && 'text-warning')} data-testid={`mcp-${state.kind}-${s.id}`}>
-                          {state.text}
-                        </span>
-                      </Tooltip>
-                    </span>
-                  )}
-                </p>
-              </div>
-              {busy === key && <Spinner size="2xs" className="text-t-muted" />}
-              {/* A phone has them on the server's page. */}
-              {importButton(s, 'mcp-import', 'relative max-md:hidden')}
-              {signingIn}
-              {s.actions.includes('remove') && (
-                <Button
-                  variant="ghost"
-                  mode="icon"
-                  size="sm"
-                  className="relative max-md:hidden"
-                  aria-label={`Remove ${s.name}`}
-                  disabled={busy !== null}
-                  onClick={() => void remove(s)}
-                  data-testid={`mcp-remove-${s.id}`}
-                >
-                  <Trash2 />
-                </Button>
-              )}
-              <div className={cn('contents', buttonSays)}>
-                <RowSwitch label={`${s.name} on this account`} checked={on} disabled={busy !== null} why={why} onChange={(next) => void set(next)} testId={`mcp-enabled-${s.id}`} />
-              </div>
-            </OpenRow>
-          );
-        })}
-        {listed.some((s) => s.transport !== 'stdio') && <ProviderCannot provider={provider} ability="mcpSignIn" className="p-3" />}
-      </SettingsGroup>
+      {signInToMade.dialog}
+      <ConnectorSheet id={made?.signedIn ? made.id : (opened && connectorFor(opened)) ?? null} onClose={closeConnector} />
+      {listed.length === 0 && none?.(asked[0] ? connectorFor(asked[0]) : null)}
+      {listed.length > 0 && (
+        <SettingsGroup title={heading} className={only === undefined ? undefined : 'mb-0'}>
+          {listed.map((s) => {
+            const key = keyOf(s);
+            const { on, why, set } = switchOf(s);
+            const state = stateOf(s);
+            // Asked for by itself, a server the provider knows no sign-in state of can still need one.
+            const mayNeed = state?.warns || (only !== undefined && !state);
+            const signingIn = mayNeed && signInButton(s, 'mcp-login', cn('relative', only === undefined && 'max-md:hidden'));
+            // By itself on a phone, a server shows the one thing it needs.
+            const buttonSays = only !== undefined && signingIn && 'max-md:hidden';
+            return (
+              <OpenRow key={key} label={`Open ${s.name}`} onOpen={() => setOpen(s.id)} openTestId={`mcp-open-${s.id}`} data-testid={`mcp-server-${s.id}`}>
+                <ConnectorIcon icon={s.icon ?? own[key]?.icon ?? null} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-t-primary" title={s.id}>
+                    {s.title ?? s.name}
+                  </p>
+                  <p className="truncate text-xs text-t-muted">
+                    <span data-testid={`mcp-source-${s.id}`}>{from(s)}</span>
+                    {state && (
+                      <span className={cn(buttonSays)}>
+                        {' · '}
+                        <Tooltip label={state.why}>
+                          <span className={cn(state.why && 'md:relative', state.warns && on && 'text-warning')} data-testid={`mcp-${state.kind}-${s.id}`}>
+                            {state.text}
+                          </span>
+                        </Tooltip>
+                      </span>
+                    )}
+                  </p>
+                </div>
+                {busy === key && <Spinner size="2xs" className="text-t-muted" />}
+                {/* A phone has them on the server's page. */}
+                {shareButton(s, 'mcp-share', 'relative max-md:hidden')}
+                {signingIn}
+                {s.actions.includes('remove') && (
+                  <Button
+                    variant="ghost"
+                    mode="icon"
+                    size="sm"
+                    className="relative max-md:hidden"
+                    aria-label={`Remove ${s.name}`}
+                    disabled={busy !== null}
+                    onClick={() => void remove(s)}
+                    data-testid={`mcp-remove-${s.id}`}
+                  >
+                    <Trash2 />
+                  </Button>
+                )}
+                <div className={cn('contents', buttonSays)}>
+                  <RowSwitch label={`${s.name} on this account`} checked={on} disabled={busy !== null} why={why} onChange={(next) => void set(next)} testId={`mcp-enabled-${s.id}`} />
+                </div>
+              </OpenRow>
+            );
+          })}
+          {listed.some((s) => s.transport !== 'stdio') && <ProviderCannot provider={provider} ability="mcpSignIn" className="p-3" />}
+        </SettingsGroup>
+      )}
     </div>
   );
 }
