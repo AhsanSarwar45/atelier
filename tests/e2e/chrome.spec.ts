@@ -1,3 +1,7 @@
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 /**
@@ -29,12 +33,21 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
  *      npx playwright test tests/e2e/chrome.spec.ts
  */
 
+/** The project made for an instance that has none, as a run of scripts/workbench-e2e.sh starts with. */
+let made: { id: string; folder: string } | null = null;
+
 async function projectId(request: APIRequestContext): Promise<string> {
   if (process.env.BEADS_E2E_PROJECT) return process.env.BEADS_E2E_PROJECT;
   const api = process.env.BEADS_E2E_BACKEND ?? '';
   const projects = (await (await request.get(`${api}/api/projects`)).json()) as { id: string }[];
-  expect(projects.length, 'the instance lists no projects').toBeGreaterThan(0);
-  return projects[0].id;
+  if (projects.length) return projects[0].id;
+  if (!made) {
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'atelier-chrome-')));
+    const answer = await request.post(`${api}/api/projects`, { data: { name: 'Chrome', path: folder } });
+    expect(answer.status(), await answer.text()).toBe(201);
+    made = { id: ((await answer.json()) as { id: string }).id, folder };
+  }
+  return made.id;
 }
 
 /**
@@ -153,6 +166,13 @@ test.describe('chrome', () => {
   // then reads a screen with no pane on it and fails for a reason that has
   // nothing to do with rails.
   test.describe.configure({ mode: 'serial' });
+
+  test.afterAll(async ({ request }) => {
+    if (!made) return;
+    await request.delete(`${process.env.BEADS_E2E_BACKEND ?? ''}/api/projects/${made.id}`);
+    rmSync(made.folder, { recursive: true, force: true });
+    made = null;
+  });
 
   test('the way out to settings is a control on the first bar, not floating over the screen', async ({
     page,
@@ -358,6 +378,11 @@ test.describe('chrome', () => {
     await page.goto(`/project?id=${id}&tab=chat`);
     await expect(page.getByTestId('project-bar')).toBeVisible({ timeout: 30_000 });
     // The list has to have something in it, or there is no pane to read.
+    if (made) {
+      const chat = (index: number) => ({ sessionId: `chrome-${index}`, externalId: `chrome-${index}`, provider: 'claude', title: `Chat ${index}`, name: `Chat ${index}`, state: 'idle', origin: 'app', projectId: id, folder: null, branch: null, lastActiveAt: new Date(0).toISOString(), cwdHint: made!.folder, runningElsewhere: false, externalSession: null });
+      await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: Array.from({ length: 60 }, (_, index) => chat(index)) }));
+      await page.reload();
+    }
     await expect.poll(() => page.getByTestId('restore-row').count(), { timeout: 90_000 }).toBeGreaterThan(0);
 
     const rails = await page.evaluate(() => {
@@ -437,7 +462,8 @@ test.describe('chrome', () => {
     );
     // The properties exist for Firefox and must stay inside the Firefox-only @supports block: loose
     // in the stylesheet, they take the hairline away from Chrome and Safari.
-    const looseWidth = /(^|[^-])scrollbar-width\s*:/.test(css.replace(/@supports \(-moz-orient[^{]*\{[\s\S]*?\}\s*\}/g, ''));
+    // `none` hides the scrollbar of one element on purpose, as its class says.
+    const looseWidth = /(^|[^-])scrollbar-width\s*:(?!\s*none)/.test(css.replace(/@supports \(-moz-orient[^{]*\{[\s\S]*?\}\s*\}/g, ''));
     expect(looseWidth, 'scrollbar-width is set outside the Firefox-only block, which switches off the hairline').toBe(
       false,
     );

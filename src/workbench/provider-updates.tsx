@@ -73,7 +73,7 @@ export function ProviderUpdateRow({
           ) : row.error ? (
             <span className="break-words">Couldn&rsquo;t check for updates. {row.error}</span>
           ) : (
-            <span>Up to date{row.installed && ` · v${row.installed}`}</span>
+            <span>Up to date</span>
           )}
         </div>
         {waiting && !running && (

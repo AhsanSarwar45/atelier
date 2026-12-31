@@ -47,44 +47,42 @@ export function ThemeSwitcher() {
   };
 
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {THEMES.map((theme) => {
-          const isActive = theme.id === activeTheme;
-          return (
-            <Button
-              key={theme.id}
-              variant="outline"
-              size="md"
-              selected={isActive}
-              onClick={() => handleSelect(theme.id)}
-              aria-pressed={isActive}
-              aria-label={`Apply ${theme.name} theme`}
-              className="h-auto justify-start gap-3 px-3 py-2.5 text-left font-normal"
-            >
-              <ThemePreview theme={theme} isActive={isActive} />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-sm font-medium">
-                    {theme.name}
-                  </span>
-                  <Badge
-                    variant={theme.mode === 'dark' ? 'secondary' : 'warning'}
-                    appearance="light"
-                    size="xs"
-                    className="uppercase tracking-wide"
-                  >
-                    {theme.mode}
-                  </Badge>
-                </div>
-                <p className="text-xs text-t-muted truncate">
-                  {theme.description}
-                </p>
+    <div className="grid w-full min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
+      {THEMES.map((theme) => {
+        const isActive = theme.id === activeTheme;
+        return (
+          <Button
+            key={theme.id}
+            variant="outline"
+            size="md"
+            selected={isActive}
+            onClick={() => handleSelect(theme.id)}
+            aria-pressed={isActive}
+            aria-label={`Apply ${theme.name} theme`}
+            className="h-auto justify-start gap-3 px-3 py-2.5 text-left font-normal"
+          >
+            <ThemePreview theme={theme} isActive={isActive} />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <span className="text-sm font-medium">
+                  {theme.name}
+                </span>
+                <Badge
+                  variant={theme.mode === 'dark' ? 'secondary' : 'warning'}
+                  appearance="light"
+                  size="xs"
+                  className="uppercase tracking-wide"
+                >
+                  {theme.mode}
+                </Badge>
               </div>
-            </Button>
-          );
-        })}
-      </div>
+              <p className="text-xs text-t-muted truncate">
+                {theme.description}
+              </p>
+            </div>
+          </Button>
+        );
+      })}
     </div>
   );
 }

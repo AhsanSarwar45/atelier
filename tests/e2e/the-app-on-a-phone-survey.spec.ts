@@ -327,6 +327,15 @@ test('every screen at a phone width, and what it does there', async ({ page, req
 
   const named = (path: string) =>
     page.locator(`[data-testid="files-tree-row"][data-path="${fixture}/${path}"]`);
+  /** Presses a row of the tree, which on a phone closes once a file is chosen. */
+  const pick = async (path: string) => {
+    const rail = page.getByTestId('files-rail');
+    if ((await rail.getAttribute('data-open')) === 'false') {
+      await page.getByTestId('files-rail-toggle').click();
+      await page.waitForTimeout(400);
+    }
+    await named(path).click();
+  };
 
   try {
     // 1. The project list, which is the way in.
@@ -367,7 +376,7 @@ test('every screen at a phone width, and what it does there', async ({ page, req
     await survey(page, 'the chat tab, the list open', '02b-chat-tab-list-open');
 
     // 4. A chat open.
-    await page.getByTestId('restore-row').first().getByTestId('row-name').click();
+    await page.getByTestId('restore-row').first().click();
     await expect(page.getByTestId('transcript')).toBeVisible({ timeout: WAIT });
     await page.waitForTimeout(2000);
     await survey(page, 'a chat open', '03-chat-open');
@@ -455,7 +464,10 @@ test('every screen at a phone width, and what it does there', async ({ page, req
       }
       // Shut again, or the sheet lies over the message input on every screen after.
       const shutAgain = page.getByTestId('chat-right-rail-scrim');
-      if ((await shutAgain.count()) && (await shutAgain.isVisible())) await shutAgain.click({ position: { x: 20, y: 400 } });
+      if ((await shutAgain.getAttribute('data-open')) === 'true') await shutAgain.click({ position: { x: 20, y: 400 } });
+      // The chat keeps its diff open in place of the messages.
+      const diffClose = page.getByTestId('git-diff-close');
+      if (await diffClose.isVisible()) await diffClose.click();
       await page.waitForTimeout(800);
     }
 
@@ -545,9 +557,9 @@ test('every screen at a phone width, and what it does there', async ({ page, req
     await survey(page, 'the Files tab, the tree', '10-files-tree');
 
     // 10. A text file in the viewer.
-    await named('src').click();
-    await named('src/lib').click();
-    await named('src/lib/deep.ts').click();
+    await pick('src');
+    await pick('src/lib');
+    await pick('src/lib/deep.ts');
     await expect
       .poll(() => page.getByTestId('files-viewer').getAttribute('data-file'), { timeout: WAIT })
       .toBe(deep);
@@ -571,7 +583,7 @@ test('every screen at a phone width, and what it does there', async ({ page, req
 
     // 11. The open-files strip, with several files kept.
     for (const path of ['README.md', 'assets', 'assets/logo.svg', 'assets/shot.png', 'assets/clip.mp4']) {
-      await named(path).click();
+      await pick(path);
       await page.waitForTimeout(900);
     }
     const strip = page.getByTestId('open-files-strip');
@@ -598,7 +610,7 @@ test('every screen at a phone width, and what it does there', async ({ page, req
       ['assets/shot.png', '15-preview-image'],
       ['assets/clip.mp4', '16-preview-video'],
     ] as const) {
-      await named(path).click();
+      await pick(path);
       await expect
         .poll(() => page.getByTestId('files-viewer').getAttribute('data-file'), { timeout: WAIT })
         .toBe(`${fixture}/${path}`);
@@ -607,7 +619,7 @@ test('every screen at a phone width, and what it does there', async ({ page, req
     }
 
     // 13. An image under two fingers.
-    await named('assets/shot.png').click();
+    await pick('assets/shot.png');
     await expect(page.getByTestId('file-preview')).toHaveAttribute('data-kind', 'image', { timeout: WAIT });
     await page.waitForTimeout(1500);
     const stage = page.getByTestId('file-preview-image-stage');

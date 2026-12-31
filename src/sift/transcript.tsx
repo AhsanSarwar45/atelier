@@ -88,7 +88,7 @@ const Line = memo(function Line({ line, language, shown, current, matches, chose
   const original = shown !== 'english' || !english || own.length > 0;
   return (
     <Row gap="lg" inset="none" radius="md" selected={current} className="items-start px-2 py-1.5 text-sm leading-5" onClick={() => onSelect(line)}>
-      <span className={cn('w-12 shrink-0 text-right text-xs leading-5 tabular-nums', current ? 'text-primary' : 'text-t-tertiary')}>{clock(line.start)}</span>
+      <span className={cn('w-12 shrink-0 text-xs leading-5 tabular-nums', current ? 'text-primary' : 'text-t-tertiary')}>{clock(line.start)}</span>
       <span className="min-w-0 flex-1 break-words">
         {original && (
           <span lang={language ?? undefined} className="block">

@@ -195,7 +195,7 @@ test('a creator has a page', async ({ page, request }) => {
   expect(shape, 'the banner keeps its shape').toBeCloseTo(16 / 3, 1);
   await page.getByRole('link', { name: /Good Shop/ }).click();
   await expect(page.getByRole('heading', { name: 'Good Shop' })).toBeVisible();
-  await expect(page.getByText(/Reputation\D*\d+/)).toBeVisible();
+  await expect(page.getByRole('img', { name: /^Reputation \d+ of 100$/ })).toBeVisible();
   await expect(cards(page)).toHaveCount(2);
 });
 
@@ -281,9 +281,9 @@ test('the video page explains the score', async ({ page, request }) => {
   await expect(score.getByText('In the ever-changing landscape')).toBeHidden();
   await button(score, /60% confidence/).click();
   await expect(score.getByText('In the ever-changing landscape')).toBeVisible();
-  await expect(score.getByRole('row', { name: /^Research/ })).toContainText('Confirmed claims: 1 of 1');
-  await expect(score.getByRole('row', { name: /^Sources/ })).toContainText('Primary sources: 1 of 1');
-  await button(page, /^Claims: 1 confirmed/).click();
+  await expect(score.getByRole('row', { name: /^Research/ })).toContainText('1 of 1 claim confirmed');
+  await expect(score.getByRole('row', { name: /^Sources/ })).toContainText('1 of 1 primary source');
+  await button(page, /^Claims 1 confirmed/).click();
   await expect(claims).toContainText('Confirmed');
   await expect(claims.getByRole('link', { name: 'Price table' })).toBeHidden();
   await button(claims, /Prices rose in spring/).click();
@@ -291,7 +291,7 @@ test('the video page explains the score', async ({ page, request }) => {
   await expect(claims).toContainText('The table shows it');
   await expect(claims).toContainText(/Primary source.*Data · Supports the claim.*Counted by the statistics office in 2025/s);
   await page.getByRole('tab', { name: /^Sources/ }).click();
-  await expect(page.getByRole('tabpanel', { name: /^Sources/ })).toContainText(/Primary sources: 1 of 1.*Statistics office.*Primary source.*Original document · Facts/s);
+  await expect(page.getByRole('tabpanel', { name: /^Sources/ })).toContainText(/1 of 1 primary source.*Statistics office.*Primary source.*Original document · Facts/s);
   await expect(page.getByRole('region', { name: 'Up next' }).getByTestId('video-card')).toHaveCount(6);
   await expect(page.getByRole('link', { name: 'Open on YouTube' })).toHaveAttribute('href', 'https://www.youtube.com/watch?v=explained1');
 });
