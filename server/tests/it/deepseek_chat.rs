@@ -1029,7 +1029,7 @@ async fn an_empty_balance_is_said_with_a_way_to_top_up() {
     let app = app().await;
     app.service.set_balance(FIRST, "0.00");
     let (signal, state) = failure(&app).await;
-    assert_eq!((signal["kind"].as_str(), state.as_str()), (Some("insufficient_balance"), Some("errored")), "{signal}");
+    assert_eq!((signal["kind"].as_str(), state.as_str()), (Some("insufficient_balance"), Some("stopped")), "{signal}");
     assert!(signal["action"]["href"].as_str().unwrap_or_default().contains("platform.deepseek.com"), "{signal}");
 }
 

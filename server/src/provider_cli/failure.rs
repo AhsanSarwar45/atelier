@@ -7,7 +7,7 @@
 
 use std::sync::LazyLock;
 
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Local, TimeDelta, Utc};
 use regex::Regex;
 use serde_json::{json, Value};
 
@@ -119,6 +119,8 @@ impl Severity {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Resets {
     At(DateTime<Utc>),
+    /// This long after it was said: "Resets in 1h33m53s".
+    In(TimeDelta),
     /// In the provider's words: `said` is "resets 9pm (Asia/Karachi)" and
     /// `time` is "9pm (Asia/Karachi)". Which day that is depends on when it
     /// was said, so it is not made into an instant here.
@@ -130,7 +132,15 @@ impl Resets {
     pub fn time(&self) -> String {
         match self {
             Self::At(at) => at.with_timezone(&Local).format("%b %-d, %-I:%M %p").to_string(),
+            Self::In(_) => self.clone().said_at(Utc::now()).time(),
             Self::Said { time, .. } => time.clone(),
+        }
+    }
+
+    fn said_at(self, at: DateTime<Utc>) -> Self {
+        match self {
+            Self::In(wait) => Self::At(at + wait),
+            known => known,
         }
     }
 }
@@ -142,6 +152,17 @@ impl Failure {
 
     pub fn blocking(self) -> Self {
         Self { severity: Severity::Blocking, ..self }
+    }
+
+    /// The same failure, read from a record of what was said at `at`.
+    pub fn said_at(self, at: DateTime<Utc>) -> Self {
+        Self { resets: self.resets.map(|resets| resets.said_at(at)), ..self }
+    }
+
+    /// The account has nothing left to run on: its limit is reached, or its
+    /// money is spent.
+    pub fn is_used_up(&self) -> bool {
+        matches!(self.kind, Kind::Limit | Kind::Balance)
     }
 
     /// The turn it was read in did not finish its work.
@@ -165,10 +186,10 @@ impl Failure {
             Kind::Limit => "usage:session".into(),
             _ => format!("condition:{kind}"),
         });
-        let (retry_at, resets) = match &self.resets {
+        let (retry_at, resets) = match self.resets.clone().map(|resets| resets.said_at(Utc::now())) {
             Some(Resets::At(at)) => (json!(at.to_rfc3339()), Value::Null),
             Some(Resets::Said { said, .. }) => (Value::Null, json!(said)),
-            None => (Value::Null, Value::Null),
+            Some(Resets::In(_)) | None => (Value::Null, Value::Null),
         };
         let mut signal = json!({
             "id":id, "kind":kind, "phase":"active", "severity":self.severity.word(),
@@ -195,8 +216,17 @@ pub fn has_any(text: &str, needles: &[&str]) -> bool {
 /// between. A list of the windows would break the next time a provider adds
 /// one. A rate, context or token limit is a different condition.
 static WINDOW: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:hit|reached)\s+(?:your|the)\s+((?:[\w.-]+\s+){0,3})limits?\b").unwrap()
+    Regex::new(r"(?i)\b(?:hit|reached)\s+(?:your|the)\s+((?:[\w.'’-]+\s+){0,3})limits?\b").unwrap()
 });
+
+/// A quota or a spend cap that is used up. A full disk has a quota too.
+static QUOTA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\bquota (?:limit )?(?:reached|exceeded|exhausted)\b|\bexhausted your (?:quota|capacity)\b|\bhit your spend cap\b").unwrap()
+});
+
+/// "in 1h33m53s", "in 3 days and 2 hours".
+static WAIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bin\s+((?:\d+\s*[a-z]+[\s,]*(?:and\s+)?)+)").unwrap());
+static AMOUNT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d+)\s*([a-z]+)").unwrap());
 
 /// The window of the limit `text` says was hit: `Some("")` where it names none.
 fn window(text: &str) -> Option<&str> {
@@ -215,8 +245,11 @@ pub fn in_words(text: &str, resets: &[&str]) -> Option<Failure> {
     let flat = flat(text);
     let lower = flat.to_lowercase();
     let window = window(&flat);
-    let kind = if has_any(&lower, &["usage limit", "out of credits"]) || window.is_some() {
+    let used_up = QUOTA.is_match(&flat) && !lower.contains("disk quota");
+    let kind = if has_any(&lower, &["usage limit"]) || window.is_some() || used_up {
         Kind::Limit
+    } else if has_any(&lower, &["out of credits", "out of usage credits", "credit balance is too low", "credits balance is too low"]) {
+        Kind::Balance
     } else if has_any(&lower, &["sign in", "sign-in", "signin", "log in", "login", "authentication", "unauthenticated", "invalid api key"]) {
         Kind::SignIn
     } else if has_any(&lower, &["service unavailable", "temporarily unavailable", "overloaded"]) {
@@ -240,15 +273,34 @@ pub fn in_words(text: &str, resets: &[&str]) -> Option<Failure> {
 
 /// The words that go before a reset time, for a provider that has none of its
 /// own.
-pub const RESETS: &[&str] = &["resets", "try again at"];
+pub const RESETS: &[&str] = &["resets", "try again at", "try again in"];
 
 /// The time a limit resets, in the provider's words. What follows a `·` is
 /// another sentence.
 fn reset_time(flat: &str, openings: &[&str]) -> Option<Resets> {
     let (at, opening) = openings.iter().filter_map(|opening| Some((found(flat, opening)?, opening))).min()?;
     let said = flat[at..].split('·').next().unwrap_or_default().trim().trim_end_matches('.').trim();
+    if let Some(wait) = wait(said) {
+        return Some(Resets::In(wait));
+    }
     let time = said[opening.len()..].trim();
     (!time.is_empty()).then(|| Resets::Said { said: said.into(), time: time.into() })
+}
+
+/// How long the words say to wait. None for a unit that is not known.
+fn wait(said: &str) -> Option<TimeDelta> {
+    let amounts = WAIT.captures(said)?[1].to_ascii_lowercase();
+    AMOUNT.captures_iter(&amounts).try_fold(TimeDelta::zero(), |sum, amount| {
+        let count = amount[1].parse().ok()?;
+        let more = match &amount[2] {
+            "d" | "day" | "days" => TimeDelta::try_days(count),
+            "h" | "hr" | "hrs" | "hour" | "hours" => TimeDelta::try_hours(count),
+            "m" | "min" | "mins" | "minute" | "minutes" => TimeDelta::try_minutes(count),
+            "s" | "sec" | "secs" | "second" | "seconds" => TimeDelta::try_seconds(count),
+            _ => None,
+        }?;
+        sum.checked_add(&more)
+    })
 }
 
 /// Where an ASCII needle starts, in any case. Over bytes and not over a
@@ -260,13 +312,13 @@ fn found(haystack: &str, needle: &str) -> Option<usize> {
 }
 
 /// An answer that is only the provider's sentence about a limit: it begins
-/// with `opening` and is short. Work the agent does by itself while its
+/// with one of `openings` and is short. Work the agent does by itself while its
 /// account is at a limit ends on that sentence and not on an error.
 ///
 /// Narrow on purpose: an answer that only talks about a limit is an answer.
-pub fn opens_with(answer: &str, opening: &str) -> Option<String> {
+pub fn opens_with(answer: &str, openings: &[&str]) -> Option<String> {
     let answer = answer.trim().replace('\u{2019}', "'");
-    let opens = answer.get(..opening.len()).is_some_and(|start| start.eq_ignore_ascii_case(opening));
+    let opens = openings.iter().any(|opening| answer.get(..opening.len()).is_some_and(|start| start.eq_ignore_ascii_case(opening)));
     (opens && answer.len() <= 400).then_some(answer)
 }
 
@@ -290,13 +342,14 @@ pub fn reported(said: &Value, read: impl Fn(&str) -> Option<Failure>) -> Option<
         _ => None,
     };
     let kind = match (stated, read.as_ref().map(|read| read.kind)) {
-        (Some(Kind::RateLimit), Some(Kind::Limit)) => Kind::Limit,
+        (Some(Kind::RateLimit), Some(used_up @ (Kind::Limit | Kind::Balance))) => used_up,
         (stated, read) => stated.or(read).unwrap_or(Kind::Other),
     };
     let severity = match failure["severity"].as_str() {
         Some("warning") => Severity::Warning,
         Some("info") => Severity::Info,
         Some("blocking") => Severity::Blocking,
+        _ if matches!(kind, Kind::Limit | Kind::Balance) => Severity::Blocking,
         _ => Severity::Error,
     };
     let text = match failure["details"].as_str().filter(|details| !details.is_empty()) {
@@ -346,6 +399,34 @@ mod tests {
         // An unknown provider may write either opening.
         assert_eq!(signal("You've hit your session limit · try again at 9pm")["resets"], "try again at 9pm");
         assert_eq!(signal("You've hit your session limit · resets 9pm · progress saved")["resets"], "resets 9pm");
+    }
+
+    #[test]
+    fn a_used_up_quota_is_a_usage_limit_and_spent_credits_are_a_balance() {
+        for (said, kind) in [
+            ("Individual quota reached. Please upgrade your subscription.", "usage_limit"),
+            ("Quota exceeded. Check your plan and billing details.", "usage_limit"),
+            ("You hit your spend cap set in your workspace.", "usage_limit"),
+            ("You've hit your channel's monthly spend limit.", "usage_limit"),
+            ("Your workspace is out of credits. Add credits to continue.", "insufficient_balance"),
+            ("Credit balance is too low", "insufficient_balance"),
+        ] {
+            let signal = signal(said);
+            assert_eq!((&signal["kind"], &signal["severity"]), (&json!(kind), &json!("blocking")), "{said}");
+        }
+        assert_eq!(in_words("write failed: Disk quota exceeded", RESETS), None);
+    }
+
+    /// A wait counts from when it was said, so the notice keeps the instant.
+    #[test]
+    fn a_wait_becomes_the_instant_it_ends() {
+        let said = "2026-12-31T08:55:31Z".parse::<DateTime<Utc>>().unwrap();
+        let ends = |text: &str| in_words(text, RESETS).unwrap().said_at(said).signal()["retryAt"].as_str().map(str::to_string);
+        assert_eq!(ends("Quota reached. Resets in 1h33m53s.").as_deref(), Some("2026-12-31T10:29:24+00:00"));
+        assert_eq!(ends("Usage limit reached, try again in 3 days and 2 hours.").as_deref(), Some("2027-01-03T10:55:31+00:00"));
+        assert_eq!(ends("Usage limit reached. Resets in 2 moons."), None);
+        assert_eq!(ends("Usage limit reached. Resets in 99999999999999999 days."), None);
+        assert!(signal("Quota reached. Resets in 59m31s.")["retryAt"].is_string());
     }
 
     #[test]

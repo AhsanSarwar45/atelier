@@ -21,13 +21,13 @@ describe('provider-neutral operational message contract', () => {
   it('requires identity and lifecycle independently of provider wording', () => {
     const active = {
       id: 'usage:session', kind: 'usage_limit', phase: 'active', severity: 'blocking', scope: 'session',
-      retryAt: '2026-09-03T16:25:00+05:00', detail: 'vendor-specific prose',
+      window: 'session', retryAt: '2026-09-03T16:25:00+05:00', detail: 'vendor-specific prose',
     } satisfies ProviderMessageSignal;
     const resolved = { ...active, phase: 'resolved' } satisfies ProviderMessageSignal;
 
     expect(resolved.id).toBe(active.id);
     expect(providerMessageReads(active, 'Asia/Karachi')).toBe(
-      "You've hit your session limit · resets 4:25 PM (Asia/Karachi)",
+      "You've hit your session limit · resets Sep 3, 4:25 PM",
     );
   });
 

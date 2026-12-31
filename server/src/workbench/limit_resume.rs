@@ -38,6 +38,10 @@ const EVERY: Duration = Duration::from_secs(15);
 /// runs a little behind has reset the limit by then.
 const GRACE: chrono::Duration = chrono::Duration::minutes(1);
 
+/// How far apart two notices can put the same reset. One that says how long to
+/// wait is a few seconds off.
+const SAME: chrono::Duration = chrono::Duration::minutes(2);
+
 /// What the chat is sent.
 const CONTINUE: &str = "continue";
 
@@ -160,7 +164,8 @@ impl Plan {
             if now >= due {
                 self.resumed.insert(key);
                 steps.push(Step::Resume { session_id: limit.session_id.clone() });
-            } else if self.announced.insert((limit.session_id.clone(), due)) {
+            } else if !self.announced.iter().any(|(chat, at)| *chat == limit.session_id && (*at - due).abs() <= SAME) {
+                self.announced.insert((limit.session_id.clone(), due));
                 steps.push(Step::Announce { session_id: limit.session_id.clone(), at: due });
             }
         }

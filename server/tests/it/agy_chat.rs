@@ -278,6 +278,17 @@ async fn a_reached_limit_is_a_failed_turn_with_its_reset_time() {
     assert_eq!(chat.answers().await, Vec::<String>::new(), "the failure is not also an answer");
 }
 
+/// The work before the limit has usage, so the answer looks like a finished one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quota_used_up_after_some_work_is_a_limit_that_resets_when_it_says() {
+    let (signal, answers, _) = failed("SCENE-QUOTA").await;
+    assert_eq!((signal["kind"].as_str(), signal["severity"].as_str()), (Some("usage_limit"), Some("blocking")), "{signal}");
+    let resets: chrono::DateTime<chrono::Utc> = signal["retryAt"].as_str().expect("an instant").parse().unwrap();
+    let wait = (resets - chrono::Utc::now()).num_minutes();
+    assert!((92..=94).contains(&wait), "{signal}");
+    assert_eq!(answers, ["The server is running."], "the refusal is not also an answer");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_expired_sign_in_asks_to_sign_in() {
     let (signal, answers, state) = failed("SCENE-SIGNEDOUT").await;

@@ -681,7 +681,10 @@ export const SystemMessageLine = memo(
                     {opens && (
                       <ChevronRight className={cn('h-3 w-3 shrink-0 transition-transform', open && 'rotate-90')} />
                     )}
-                    <span className="truncate">{saidBy(row)}</span>
+                    {/* A condition says when it ends, which a phone has no room for on one line. */}
+                    <span className={row.kind.startsWith('provider/') ? 'min-w-0 whitespace-normal break-words text-left' : 'truncate'}>
+                      {saidBy(row)}
+                    </span>
                     {row.lines.length > 1 && (
                       <Badge
                         size="xs"
