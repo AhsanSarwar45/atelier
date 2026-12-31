@@ -124,8 +124,9 @@ pub struct Profile {
     #[serde(alias = "brand")]
     pub provider: String,
     pub name: String,
-    /// True for the boot-time directory, which cannot be renamed or deleted
-    /// because the app does not own it.
+    /// True for the boot-time directory, which cannot be deleted because the
+    /// app does not own it. Its name is a label stored in the index; the folder
+    /// itself never moves.
     pub system: bool,
 }
 
@@ -133,6 +134,10 @@ pub struct Profile {
 struct Index {
     #[serde(default)]
     profiles: Vec<Stored>,
+    /// Custom names for providers' system accounts, by provider. The folder is
+    /// still the one the provider uses by itself; only the label changes.
+    #[serde(default, rename = "systemNames", skip_serializing_if = "BTreeMap::is_empty")]
+    system_names: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -196,11 +201,15 @@ impl Profiles {
     /// for it. An index that cannot be read leaves the system profile, which
     /// still works; a chat on another one is refused with the reason.
     pub fn list(&self, provider: &str) -> Vec<Profile> {
-        let Some(system) = self.system_profile(provider) else {
+        let Some(mut system) = self.system_profile(provider) else {
             return Vec::new();
         };
+        let index = self.read_index().unwrap_or_default();
+        if let Some(name) = index.system_names.get(provider) {
+            system.name = name.clone();
+        }
         let mut profiles = vec![system];
-        profiles.extend(self.read_index().unwrap_or_default().profiles.into_iter().filter_map(|stored| {
+        profiles.extend(index.profiles.into_iter().filter_map(|stored| {
             (stored.provider == provider).then_some(Profile {
                 id: stored.id,
                 provider: stored.provider,
@@ -391,11 +400,7 @@ impl Profiles {
         }
         let _index = index_lock();
         let mut index = self.read_index()?;
-        if index
-            .profiles
-            .iter()
-            .any(|stored| stored.provider == provider && stored.name.eq_ignore_ascii_case(name))
-        {
+        if name_taken(&index, provider, None, name) {
             return Err(already(cli, name));
         }
         let id = self.unique_id(&index, provider, name);
@@ -445,16 +450,28 @@ impl Profiles {
         if name.is_empty() {
             return Err("a profile needs a name".to_string());
         }
-        if id == SYSTEM {
-            return Err("the system profile cannot be renamed".to_string());
-        }
         let cli = adapter(provider)?;
         let _index = index_lock();
         let mut index = self.read_index()?;
-        if index.profiles.iter().any(|stored| {
-            stored.provider == provider && stored.id != id && stored.name.eq_ignore_ascii_case(name)
-        }) {
+        if name_taken(&index, provider, Some(id), name) {
             return Err(already(cli, name));
+        }
+        if id == SYSTEM {
+            if !self.system.contains_key(provider) {
+                return Err(missing(cli, SYSTEM));
+            }
+            if name == "System" {
+                index.system_names.remove(provider);
+            } else {
+                index.system_names.insert(provider.to_string(), name.to_string());
+            }
+            self.write_index(&index)?;
+            return Ok(Profile {
+                id: SYSTEM.to_string(),
+                provider: provider.to_string(),
+                name: name.to_string(),
+                system: true,
+            });
         }
         let stored = index
             .profiles
@@ -507,6 +524,17 @@ fn already(cli: &dyn CliAdapter, name: &str) -> String {
 
 fn missing(cli: &dyn CliAdapter, id: &str) -> String {
     format!("The {} account \"{id}\" is not in Atelier any more.", cli.about().name)
+}
+
+/// Whether an account of `provider` already uses `name`, ignoring the account
+/// `except` (so it can keep or change its own name).
+fn name_taken(index: &Index, provider: &str, except: Option<&str>, name: &str) -> bool {
+    index.profiles.iter().any(|stored| {
+        stored.provider == provider
+            && except != Some(stored.id.as_str())
+            && stored.name.eq_ignore_ascii_case(name)
+    }) || (except != Some(SYSTEM)
+        && index.system_names.get(provider).is_some_and(|one| one.eq_ignore_ascii_case(name)))
 }
 
 fn slug(name: &str) -> String {
@@ -753,10 +781,12 @@ mod tests {
     }
 
     #[test]
-    fn the_system_profile_cannot_be_renamed_or_deleted() {
+    fn the_system_profile_can_be_renamed_but_not_deleted() {
         let root = tempfile::tempdir().unwrap();
         let profiles = profiles(root.path());
-        assert!(profiles.rename("claude", SYSTEM, "Mine").is_err());
+        let renamed = profiles.rename("claude", SYSTEM, "Mine").unwrap();
+        assert_eq!((renamed.id.as_str(), renamed.name.as_str(), renamed.system), (SYSTEM, "Mine", true));
+        assert_eq!(profiles.list("claude")[0].name, "Mine");
         assert!(profiles.delete("claude", SYSTEM).is_err());
         assert_eq!(profiles.list("claude").len(), 1);
     }

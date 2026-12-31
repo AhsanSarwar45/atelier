@@ -14,7 +14,7 @@
  * The chat around them is stood in for down to what this is about: that the
  * chat is working, what it has queued, and what the server was asked for.
  */
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { QueuedMessage, SessionState } from '@/workbench/protocol';
@@ -370,5 +370,123 @@ describe('a stopped chat with a message still waiting', () => {
     const row = screen.getAllByTestId('queued-message')[0];
     expect(row).toHaveTextContent('Queued (chat stopped)');
     expect(row).not.toHaveTextContent('Sending…');
+  });
+});
+
+/**
+ * A queue row shows two lines of a message. Clicking it opens the message in
+ * full in a dialog, with its attachments and the row's own actions.
+ */
+describe('a queued message opened in full', () => {
+  const PIXEL =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const image = { mime: 'image/png', dataUrl: PIXEL, alt: 'shot.png' };
+  const file = { mime: 'application/pdf', dataUrl: 'data:application/pdf;base64,JVBERg==', alt: 'brief.pdf' };
+
+  async function open(at = 0) {
+    const row = screen.getAllByTestId('queued-message')[at]!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Show full message' }));
+    return screen.findByRole('dialog', { name: 'Queued message' });
+  }
+
+  it('shows the whole text, formatted as it will be in the transcript', async () => {
+    const last = 'the very last line';
+    const text = `Steps:\n\n${Array.from({ length: 40 }, (_, n) => `- step ${n}`).join('\n')}\n\n**${last}**`;
+    queued.current = [aWaitingMessage(text)];
+    await aWorkingChat();
+
+    const dialog = await open();
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(40);
+    expect(within(dialog).getByText(last).tagName).toBe('STRONG');
+  });
+
+  it('shows every attachment, and opens an image full size over it', async () => {
+    queued.current = [{ ...aWaitingMessage('look at these'), images: [image, file] }];
+    await aWorkingChat();
+
+    const dialog = await open();
+    expect(within(dialog).getByRole('img', { name: 'shot.png' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'brief.pdf' })).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByTestId('message-image-open'));
+    expect(await screen.findByTestId('image-viewer')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('image-viewer-close'));
+    await waitFor(() => expect(screen.queryByTestId('image-viewer')).toBeNull());
+    expect(screen.getByRole('dialog', { name: 'Queued message' })).toBeInTheDocument();
+  });
+
+  it('opens a message that is only an attachment', async () => {
+    queued.current = [{ ...aWaitingMessage(''), images: [image] }];
+    await aWorkingChat();
+
+    const dialog = await open();
+    expect(within(dialog).getByRole('img', { name: 'shot.png' })).toBeInTheDocument();
+  });
+
+  it('sends or deletes that message from the dialog, and closes', async () => {
+    queued.current = [aWaitingMessage('first thing'), aWaitingMessage('second thing', 'queued-2')];
+    await aWorkingChat();
+
+    fireEvent.click(within(await open(1)).getByRole('button', { name: 'Send now' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(asked('prompt.push')).toEqual([
+      { type: 'prompt.push', sessionId: 's1', queuedId: 'queued-2', takeover: false },
+    ]);
+
+    fireEvent.click(within(await open(0)).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(asked('prompt.drop')).toEqual([{ type: 'prompt.drop', sessionId: 's1', queuedId: 'queued-1' }]);
+  });
+
+  it('moves to the message input with focus when edited from the dialog', async () => {
+    queued.current = [aWaitingMessage('first thing')];
+    const box = await aWorkingChat();
+
+    fireEvent.click(within(await open()).getByRole('button', { name: 'Edit' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(box.value).toBe('first thing');
+    // The visible editor; `box` is its hidden mirror.
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus());
+  });
+
+  it('closes on Escape and returns focus to the row', async () => {
+    queued.current = [aWaitingMessage('first thing')];
+    await aWorkingChat();
+
+    const trigger = within(screen.getByTestId('queued-message')).getByRole('button', { name: 'Show full message' });
+    trigger.focus();
+    const dialog = await open();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it('closes when the message leaves the queue', async () => {
+    const { QueuedMessages } = await import('@/workbench/queued-messages');
+    const none = () => {};
+    const queue = (messages: QueuedMessage[]) => (
+      <QueuedMessages messages={messages} working onPush={none} onEdit={none} onDrop={none} busyId={null} />
+    );
+    const { rerender } = render(queue([aWaitingMessage('first thing'), aWaitingMessage('second thing', 'queued-2')]));
+    await open(0);
+    rerender(queue([aWaitingMessage('second thing', 'queued-2')]));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('shows the full text of a message from another chat, alone or in a group', async () => {
+    const from = { kind: 'chat', label: 'Message from chat "Tiles"' };
+    queued.current = [
+      { ...aWaitingMessage('the first full report'), from },
+      { ...aWaitingMessage('the second full report', 'queued-2'), from },
+    ];
+    await aWorkingChat();
+
+    // Clicking the group's text expands it, as its chevron does.
+    fireEvent.click(screen.getByTestId('queued-message-text'));
+    const part = screen.getAllByTestId('queued-message-part')[1]!;
+    fireEvent.click(within(part).getByRole('button', { name: 'Show full message' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Queued message' });
+    expect(dialog).toHaveTextContent('Message from chat "Tiles"');
+    expect(dialog).toHaveTextContent('the second full report');
   });
 });
