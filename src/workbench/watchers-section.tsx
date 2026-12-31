@@ -41,6 +41,7 @@ import {
 import { Tooltip } from '@/components/ui/tooltip';
 import { request } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { accountLabel } from '@/workbench/account-name';
 import { AgentCard, CardAction, CardActions, CardStat, GroupedCardList } from '@/workbench/agent-card';
 import { ChoiceSubmenu, PickedMark, accountOptions, modelAndEffortOptions, useAccounts, useOffered } from '@/workbench/agent-choice';
 import { chatState, type ChatState } from '@/workbench/chat-state';
@@ -131,7 +132,7 @@ function accountName(row: WatcherRow, accounts: Choices['accounts']): string | n
   const listed = row.provider ? accounts[row.provider as Provider] ?? [] : [];
   const profile = row.profile ?? SYSTEM_PROFILE;
   const found = listed.find((one) => one.id === profile);
-  if (found) return listed.length > 1 ? found.name : null;
+  if (found) return listed.length > 1 ? accountLabel(found) : null;
   return row.profile && row.profile !== SYSTEM_PROFILE ? row.profile : null;
 }
 

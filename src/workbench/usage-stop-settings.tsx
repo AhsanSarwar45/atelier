@@ -18,6 +18,7 @@ import { Progress } from '@/components/ui/progress';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { request, type LimitSettings } from '@/lib/api';
+import { accountLabel } from '@/workbench/account-name';
 import { useAccounts } from '@/workbench/agent-choice';
 import { usePlanUsage } from '@/workbench/live';
 import { percentReads, untilReads, type PlanUsage, type PlanWindow } from '@/workbench/plan-usage';
@@ -69,7 +70,7 @@ export function UsageStopSettings({
       key: `${provider}/${profile.id}`,
       provider,
       profile: profile.id === SYSTEM_PROFILE ? null : profile.id,
-      label: profiles.length > 1 ? `${name} · ${profile.name}` : name,
+      label: profiles.length > 1 ? `${name} · ${accountLabel(profile)}` : name,
     }));
   });
   const setLevel = (key: string, level: number | null) => {
