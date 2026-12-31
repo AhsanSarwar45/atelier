@@ -77,6 +77,7 @@ function ZoomViewport({ transform, onChange, children, testId }: {
     <div
       ref={viewportRef}
       data-testid={testId}
+      data-zoom-viewport=""
       data-pannable={pannable || undefined}
       data-dragging={dragging || undefined}
       className="relative min-h-0 min-w-0 w-full flex-1 overflow-hidden rounded bg-black/30 touch-none"

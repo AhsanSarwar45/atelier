@@ -95,12 +95,20 @@ export function restoreCard(link: HTMLAnchorElement | null) {
   link.focus({ preventScroll: true });
   if (!frame) return;
   const tile = card.querySelector<HTMLElement>('[data-thumbnail]');
-  const target = visibleBox(tile);
-  if (!tile || !target) return;
-  playExit(tile, frame.canvas, frame.box, 'return-video', [
-    { translate: '0 0', scale: '1', opacity: 1 },
-    { ...mediaTransform(frame.box, target), opacity: .35 },
-  ], 170);
+  if (!tile) return;
+  const shrink = () => {
+    const target = visibleBox(tile);
+    if (!target || pending || place.address !== location.href) return;
+    frame.canvas.style.opacity = '0';
+    playExit(tile, frame.canvas, frame.box, 'return-video', [
+      { translate: '0 0', scale: '1', opacity: 1 },
+      { ...mediaTransform(frame.box, target), opacity: .35 },
+    ], 170);
+  };
+  // Virtual grids restore their scroll in the parent layout effect, after
+  // card refs attach. Wait for that commit, still before the next paint.
+  if (place.shelf) shrink();
+  else queueMicrotask(shrink);
 }
 
 function currentFrame(media: HTMLElement, moving?: HTMLCanvasElement): Frame | undefined {
@@ -139,6 +147,7 @@ export function useVideoTransition(
       ready = true;
       if (!canvas || !landed) return;
       landed = false;
+      canvas.style.opacity = '0';
       animation = animateAction(canvas, 'video-ready', [{ opacity: 1 }, { opacity: 0 }], 100);
       if (animation) animation.addEventListener('finish', clear, { once: true });
       else clear();
