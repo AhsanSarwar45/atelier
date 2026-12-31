@@ -1,6 +1,6 @@
 ---
 name: atelier-grids
-description: Coverage grids, their rules, steps and commands. Read before any work on a grid, such as an @matrix, @audit or @grid request, a task with cells, or an `atelier grid` command.
+description: Coverage grids, audits and cells.
 ---
 
 # Atelier grids

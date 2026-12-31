@@ -2,19 +2,21 @@
 
 Run these commands inside the chat that owns the work. Use the identifiers returned by Atelier. A display name can refer to more than one account.
 
-## Inspect the current project
+## Find the right command
 
-```sh
-atelier context --startup --json
-atelier context --json
-atelier permissions show self --json
-atelier capabilities --json
-atelier app controls --json --resolved
-atelier app find 'change a worker account' --json
-atelier commands --json
-```
+- Browse areas and their skills with `atelier commands --groups`.
+- Search by intent with `atelier app find "change worker account"`.
+- Run `atelier worker --help` for one group and `atelier worker switch --help` for flags.
+- Read the named skill for workflows. Pass the listed resource name, such as
+  `references/account.md`, to `atelier_skill_read` for syntax and examples.
+  Atelier generates these pages from the command registry when it pins the library.
 
-Use `atelier app controls --json` for portable provider templates and add `--resolved` for the registered providers and their choices. Read the selected action's inputs, permissions, availability and verification command. Use the companion read command after each change. JSON commands return a nonzero exit code on failure. Inspect the error code, recovery command and any eligible alternatives before retrying. Keep credentials out of prompts, command arguments, logs and saved presets.
+Use `atelier status --json` for the current chat. Request `atelier context --json`
+for the broader project state or `atelier permissions show self --json` for access.
+Reserve `atelier commands --json` and `atelier capabilities --json` for full inventories.
+
+Use `atelier app controls --json` for portable provider templates and add `--resolved`
+for the registered providers and their choices. Read the selected action's inputs, permissions, availability and verification command. Use the companion read command after each change. JSON commands return a nonzero exit code on failure. Inspect the error code, recovery command and any eligible alternatives before retrying. Keep credentials out of prompts, command arguments, logs and saved presets.
 
 ## Choose a provider and account
 

@@ -1,6 +1,6 @@
 ---
 name: atelier-ledger
-description: Atelier ledgers and watchers. Read before recording what you tried, measured, decided or found, or adding a watcher.
+description: Topics, findings and watchers.
 ---
 
 # Atelier ledgers and watchers

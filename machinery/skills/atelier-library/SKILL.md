@@ -1,6 +1,6 @@
 ---
 name: atelier-library
-description: Read before changing instructions, skills, commands or output styles, or reading a pinned skill.
+description: Instructions, skills, styles and agent files.
 ---
 
 # Atelier library

@@ -1,6 +1,6 @@
 ---
 name: atelier-sudo
-description: Read before any command that needs root (sudo, dnf, apt, systemctl, editing /etc). Ask the user for a grant once instead of stopping at a password prompt.
+description: Read before root operations. Request a grant once.
 ---
 
 # Atelier root access

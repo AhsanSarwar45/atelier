@@ -181,14 +181,14 @@ export const ATELIER_COMMANDS = [
   },
   {
     "path": "commands",
-    "args": "[--json]",
-    "summary": "List every atelier command",
+    "args": "[--groups] [--json]",
+    "summary": "List commands or browse groups and their guides",
     "example": "atelier commands --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-presentation",
+    "guide": "atelier-reference",
     "json": true,
-    "inputs": "[--json]",
+    "inputs": "[--groups] [--json]",
     "outputs": {
       "resource": "commands",
       "effect": "read",
@@ -236,7 +236,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier service status --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -261,7 +261,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier service install --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -286,7 +286,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier service uninstall --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -311,7 +311,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier remote status --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -811,7 +811,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier tool present widget --input widget.json --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-presentation",
+    "guide": "atelier-reference",
     "json": true,
     "inputs": "[--input FILE]",
     "outputs": {
@@ -836,7 +836,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier tool present image --file screen.png --alt screen --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-presentation",
+    "guide": "atelier-reference",
     "json": true,
     "inputs": "--file PATH --alt TEXT",
     "outputs": {
@@ -861,7 +861,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier tool present compare --before old.png --after new.png --before-alt old --after-alt new --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-presentation",
+    "guide": "atelier-reference",
     "json": true,
     "inputs": "--before PATH --after PATH --before-alt TEXT --after-alt TEXT",
     "outputs": {
@@ -886,7 +886,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier tool present artifact --file report.json --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-presentation",
+    "guide": "atelier-reference",
     "json": true,
     "inputs": "--file FILE",
     "outputs": {
@@ -2261,7 +2261,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task types feature --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "[TYPE]",
     "outputs": {
@@ -2286,7 +2286,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task types create --json < type.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "[--scope install|project]",
     "outputs": {
@@ -2311,7 +2311,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task types edit feature --json < type.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "TYPE [--scope install|project]",
     "outputs": {
@@ -2336,7 +2336,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task types disable docs --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "TYPE [--item ID] [--scope install|project]",
     "outputs": {
@@ -2361,7 +2361,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task types enable docs --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "TYPE [--item ID] [--scope install|project]",
     "outputs": {
@@ -2386,7 +2386,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task types undo --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "[--scope install|project]",
     "outputs": {
@@ -2411,7 +2411,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task create --json < task.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "[--input FILE]",
     "outputs": {
@@ -2436,7 +2436,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task propose --json < task.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "[--input FILE]",
     "outputs": {
@@ -2461,7 +2461,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task start 12 --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "N",
     "outputs": {
@@ -2486,7 +2486,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task check 12 export --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "N ITEM",
     "outputs": {
@@ -2511,7 +2511,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task block 12 --cause CI is down --needs CI back --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "N --cause TEXT --needs TEXT",
     "outputs": {
@@ -2536,7 +2536,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task unblock 12 --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "N",
     "outputs": {
@@ -2561,7 +2561,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task amend 12 --json < plan.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "N [--input FILE]",
     "outputs": {
@@ -2586,7 +2586,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task done 12 --json < done.json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "N [--input FILE]",
     "outputs": {
@@ -2611,7 +2611,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task cancel 12 --reason Not needed --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "N --reason TEXT",
     "outputs": {
@@ -2636,7 +2636,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task take 12 --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "N",
     "outputs": {
@@ -2661,7 +2661,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task note 12 --text Check the logs --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "N --text TEXT",
     "outputs": {
@@ -2686,7 +2686,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "[--all]",
     "outputs": {
@@ -2711,7 +2711,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task show 12 --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "N",
     "outputs": {
@@ -4311,7 +4311,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier mcp list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "[--provider PROVIDER] [--json]",
     "outputs": {
@@ -4336,7 +4336,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier mcp login linear --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID [--provider PROVIDER]",
     "outputs": {
@@ -4361,7 +4361,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier mcp logout linear --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID [--provider PROVIDER]",
     "outputs": {
@@ -4386,7 +4386,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier plugin list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "[--provider PROVIDER] [--json]",
     "outputs": {
@@ -4411,7 +4411,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier plugin enable skilltap@market --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID [--provider PROVIDER]",
     "outputs": {
@@ -4436,7 +4436,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier plugin disable skilltap@market --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID [--provider PROVIDER]",
     "outputs": {
@@ -4461,7 +4461,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier context --startup --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-activity",
     "json": true,
     "inputs": "[--startup]",
     "outputs": {
@@ -4486,7 +4486,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier status --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-activity",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -4511,7 +4511,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier capabilities --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-activity",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -4586,7 +4586,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier doctor --chat self --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-recovery",
     "json": true,
     "inputs": "[--chat ID | --worker ID | --workflow RUN | --provider PROVIDER [--model MODEL] | --connector ID | --plugin ID] [--resume | --fix [--stalled-after SECONDS] [--compact-at PERCENT]]",
     "outputs": {
@@ -4611,7 +4611,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier provider list --all --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "[--all]",
     "outputs": {
@@ -4636,7 +4636,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier provider show PROVIDER --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "PROVIDER",
     "outputs": {
@@ -4661,7 +4661,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier provider models PROVIDER --account ID --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "PROVIDER [--account ID] [--model MODEL]",
     "outputs": {
@@ -4686,7 +4686,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier provider capabilities PROVIDER --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "PROVIDER",
     "outputs": {
@@ -4711,7 +4711,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier provider defaults PROVIDER --account ID --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "[PROVIDER] [--account ID]",
     "outputs": {
@@ -4736,7 +4736,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier provider settings PROVIDER --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "[PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -4761,7 +4761,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier provider configure PROVIDER --layer LAYER --input patch.json --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "[PROVIDER] [--account ID] [--project ID] --layer LAYER (--input FILE | --data JSON)",
     "outputs": {
@@ -4786,7 +4786,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier provider update PROVIDER --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "PROVIDER",
     "outputs": {
@@ -4811,7 +4811,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier account list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "[--provider PROVIDER]",
     "outputs": {
@@ -4836,7 +4836,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier account show ID --provider PROVIDER --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "ID [--provider PROVIDER]",
     "outputs": {
@@ -4861,7 +4861,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier account usage ID --provider PROVIDER --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "[ID] [--provider PROVIDER]",
     "outputs": {
@@ -4886,7 +4886,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier account refresh --provider PROVIDER --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "[ID] [--provider PROVIDER]",
     "outputs": {
@@ -4911,7 +4911,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier account available --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "[--provider PROVIDER]",
     "outputs": {
@@ -4936,7 +4936,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier account recommend --for external-review --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "[--for ROLE] [--provider PROVIDER] [--account ID] [--selection auto|preferred|strict] [--model MODEL] [--effort LEVEL] [--tool TOOL] [--reviewer NAME] [--prefer ID] [--refresh] [--allow-paid BOOL] [--require-paid] [--budget AMOUNT]",
     "outputs": {
@@ -4961,7 +4961,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier account create Review --provider PROVIDER --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "NAME [--provider PROVIDER]",
     "outputs": {
@@ -4986,7 +4986,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier account rename ID Review --provider PROVIDER --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "ID NAME [--provider PROVIDER]",
     "outputs": {
@@ -5011,7 +5011,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier account default ID --provider PROVIDER --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "ID [--provider PROVIDER]",
     "outputs": {
@@ -5036,7 +5036,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier account delete ID --provider PROVIDER --json",
     "effect": "delete",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "ID [--provider PROVIDER]",
     "outputs": {
@@ -5061,7 +5061,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier account login ID --provider PROVIDER --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "ID [--provider PROVIDER]",
     "outputs": {
@@ -5086,7 +5086,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier account logout ID --provider PROVIDER --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "ID [--provider PROVIDER]",
     "outputs": {
@@ -5111,7 +5111,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier account copy SOURCE_ID TARGET_ID --provider PROVIDER --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "SOURCE_ID TARGET_ID [--provider PROVIDER]",
     "outputs": {
@@ -5136,7 +5136,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier account wait ID --provider PROVIDER --timeout 60 --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "ID [--provider PROVIDER] [--available] [--timeout SECONDS]",
     "outputs": {
@@ -5161,7 +5161,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier review available --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-reviews",
     "json": true,
     "inputs": "[--provider PROVIDER] [--account ID] [--reviewer NAME]",
     "outputs": {
@@ -5186,7 +5186,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier review recommend --reviewer reviewer --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-reviews",
     "json": true,
     "inputs": "[--provider PROVIDER] [--account ID] [--reviewer NAME] [--selection auto|preferred|strict]",
     "outputs": {
@@ -5211,7 +5211,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier review start --base HEAD^ --head HEAD --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-reviews",
     "json": true,
     "inputs": "--base REV --head REV [--provider PROVIDER] [--account ID] [--reviewer NAME] [--criteria TEXT] [--evidence TEXT] [--timeout SECONDS]",
     "outputs": {
@@ -5236,7 +5236,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier review status ID --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-reviews",
     "json": true,
     "inputs": "ID",
     "outputs": {
@@ -5261,7 +5261,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier review result ID --wait 60 --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-reviews",
     "json": true,
     "inputs": "ID [--wait SECONDS]",
     "outputs": {
@@ -6761,7 +6761,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier events watch --type worker.completed --limit 1 --timeout 60 --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-activity",
     "json": true,
     "inputs": "[--after CURSOR] [--type TYPE] [--timeout SECONDS] [--limit N]",
     "outputs": {
@@ -6786,7 +6786,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier events cursor --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-activity",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -7061,7 +7061,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier dashboard projects --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-activity",
     "json": true,
     "inputs": "[--all]",
     "outputs": {
@@ -7086,7 +7086,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier dashboard recent --limit 10 --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-activity",
     "json": true,
     "inputs": "[--project ID] [--limit N] [--all]",
     "outputs": {
@@ -7111,7 +7111,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier dashboard activity --limit 20 --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-activity",
     "json": true,
     "inputs": "[--project ID] [--limit N] [--all]",
     "outputs": {
@@ -7136,7 +7136,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier dashboard counts --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-activity",
     "json": true,
     "inputs": "[--project ID] [--all]",
     "outputs": {
@@ -7161,7 +7161,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier dashboard show --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-activity",
     "json": true,
     "inputs": "[--project ID] [--limit N] [--all]",
     "outputs": {
@@ -7186,7 +7186,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier inbox list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-activity",
     "json": true,
     "inputs": "[--project ID] [--limit N] [--all]",
     "outputs": {
@@ -7211,7 +7211,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier inbox waiting --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-activity",
     "json": true,
     "inputs": "[--project ID] [--limit N] [--all]",
     "outputs": {
@@ -7236,7 +7236,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier inbox errors --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-activity",
     "json": true,
     "inputs": "[--project ID] [--limit N] [--all]",
     "outputs": {
@@ -7261,7 +7261,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier inbox decisions --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-activity",
     "json": true,
     "inputs": "[--project ID] [--limit N] [--all]",
     "outputs": {
@@ -7286,7 +7286,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier notification list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-devices",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -7311,7 +7311,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier notification read --chat self --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-devices",
     "json": true,
     "inputs": "[--chat ID] [--input FILE | --data JSON]",
     "outputs": {
@@ -7336,7 +7336,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier notification test --input notification.json --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-devices",
     "json": true,
     "inputs": "[--input FILE | --data JSON]",
     "outputs": {
@@ -7361,7 +7361,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier notification subscribe --input subscription.json --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-devices",
     "json": true,
     "inputs": "(--input FILE | --data JSON)",
     "outputs": {
@@ -7386,7 +7386,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier notification unsubscribe --input subscription.json --json",
     "effect": "delete",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-devices",
     "json": true,
     "inputs": "(--input FILE | --data JSON)",
     "outputs": {
@@ -7786,7 +7786,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier search chats \"release review\" --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-activity",
     "json": true,
     "inputs": "QUERY [--limit N] [--all]",
     "outputs": {
@@ -7811,7 +7811,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier search files TODO --limit 20 --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-activity",
     "json": true,
     "inputs": "QUERY [--limit N] [--page] [--cursor CURSOR] [--sort SORT]",
     "outputs": {
@@ -7836,7 +7836,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier search messages \"build failed\" --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-activity",
     "json": true,
     "inputs": "QUERY [--limit N] [--all]",
     "outputs": {
@@ -7861,7 +7861,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier search ask \"Where are settings loaded?\" --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-activity",
     "json": true,
     "inputs": "QUESTION [--filters TEXT]",
     "outputs": {
@@ -7886,7 +7886,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier subagent list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-workers",
     "json": true,
     "inputs": "[--chat ID]",
     "outputs": {
@@ -7911,7 +7911,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier subagent show ID --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-workers",
     "json": true,
     "inputs": "ID [--chat ID]",
     "outputs": {
@@ -7936,7 +7936,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier subagent send ID --text \"Report the results\" --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-workers",
     "json": true,
     "inputs": "ID --text TEXT [--chat ID]",
     "outputs": {
@@ -7961,7 +7961,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier subagent park ID --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-workers",
     "json": true,
     "inputs": "ID [--chat ID]",
     "outputs": {
@@ -7986,7 +7986,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier subagent stop ID --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-workers",
     "json": true,
     "inputs": "ID [--chat ID]",
     "outputs": {
@@ -8011,7 +8011,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier process list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-terminal",
     "json": true,
     "inputs": "[--chat ID]",
     "outputs": {
@@ -8036,7 +8036,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier process show PID --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-terminal",
     "json": true,
     "inputs": "PID [--chat ID]",
     "outputs": {
@@ -8061,7 +8061,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier process stop PID --start-time TIME --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-terminal",
     "json": true,
     "inputs": "PID --start-time TIME [--chat ID]",
     "outputs": {
@@ -8086,7 +8086,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier tool-call show ID --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-chats",
     "json": true,
     "inputs": "ID [--chat ID]",
     "outputs": {
@@ -8111,7 +8111,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier tool-call result ID --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-chats",
     "json": true,
     "inputs": "ID [--chat ID]",
     "outputs": {
@@ -8136,7 +8136,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier attachment list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-chats",
     "json": true,
     "inputs": "[--chat ID] [--before SEQ]",
     "outputs": {
@@ -8161,7 +8161,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier attachment upload report.txt --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-chats",
     "json": true,
     "inputs": "FILE",
     "outputs": {
@@ -8186,7 +8186,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier attachment show ID --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-chats",
     "json": true,
     "inputs": "ID [--chat ID] [--before SEQ]",
     "outputs": {
@@ -8211,7 +8211,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier attachment download ID --output report.txt --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-chats",
     "json": true,
     "inputs": "ID --output FILE [--chat ID] [--before SEQ]",
     "outputs": {
@@ -8236,7 +8236,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier attachment reuse ID --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-chats",
     "json": true,
     "inputs": "ID [--chat ID] [--before SEQ]",
     "outputs": {
@@ -8261,7 +8261,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier artifact list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-reference",
     "json": true,
     "inputs": "[--chat ID] [--before SEQ]",
     "outputs": {
@@ -8286,7 +8286,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier artifact show ID --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-reference",
     "json": true,
     "inputs": "ID [--chat ID] [--before SEQ]",
     "outputs": {
@@ -8311,7 +8311,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier artifact download ID --output report.json --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-reference",
     "json": true,
     "inputs": "ID --output FILE [--chat ID] [--before SEQ]",
     "outputs": {
@@ -8336,7 +8336,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier presentation widgets --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-reference",
     "json": true,
     "inputs": "[--chat ID] [--before SEQ]",
     "outputs": {
@@ -8361,7 +8361,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier presentation images --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-reference",
     "json": true,
     "inputs": "[--chat ID] [--before SEQ]",
     "outputs": {
@@ -8386,7 +8386,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier presentation comparisons --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-reference",
     "json": true,
     "inputs": "[--chat ID] [--before SEQ]",
     "outputs": {
@@ -8411,7 +8411,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier presentation videos --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-reference",
     "json": true,
     "inputs": "[--chat ID] [--before SEQ]",
     "outputs": {
@@ -8436,7 +8436,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier presentation artifacts --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-reference",
     "json": true,
     "inputs": "[--chat ID] [--before SEQ]",
     "outputs": {
@@ -8461,7 +8461,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier mention resolve @README.md --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-chats",
     "json": true,
     "inputs": "NAME [--limit N]",
     "outputs": {
@@ -8486,7 +8486,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier connector list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "[--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -8511,7 +8511,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier connector show ID --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -8536,7 +8536,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier connector add ID --source SOURCE --input server.json --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID --source SOURCE (--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -8561,7 +8561,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier connector remove ID --source SOURCE --json",
     "effect": "delete",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -8586,7 +8586,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier connector enable ID --source SOURCE --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -8611,7 +8611,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier connector disable ID --source SOURCE --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -8636,7 +8636,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier connector login ID --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -8661,7 +8661,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier connector logout ID --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -8686,7 +8686,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier connector cancel ID --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -8711,7 +8711,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier connector reconnect ID --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -8736,7 +8736,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier connector tools ID --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -8761,7 +8761,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier connector configure ID --source SOURCE --input server.json --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID --source SOURCE (--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -8786,7 +8786,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier mcp add ID --source SOURCE --input server.json --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID --source SOURCE (--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -8811,7 +8811,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier mcp remove ID --source SOURCE --json",
     "effect": "delete",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -8836,7 +8836,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier mcp enable ID --source SOURCE --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -8861,7 +8861,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier mcp disable ID --source SOURCE --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -8886,7 +8886,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier mcp detail --data '{\"repository\":\"URL\"}' --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "--data JSON [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -8911,7 +8911,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier mcp catalogue --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "[--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -8936,7 +8936,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier plugin find review --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "QUERY [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -8961,7 +8961,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier plugin show ID --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -8986,7 +8986,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier plugin install ID --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -9011,7 +9011,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier plugin uninstall ID --json",
     "effect": "delete",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -9036,7 +9036,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier plugin configure ID --layer LAYER --input patch.json --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "ID --layer LAYER (--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -9061,7 +9061,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier marketplace list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "[--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -9086,7 +9086,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier marketplace add SOURCE --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "SOURCE [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -9111,7 +9111,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier marketplace remove NAME --json",
     "effect": "delete",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-connectors",
     "json": true,
     "inputs": "NAME [--provider PROVIDER] [--account ID] [--project ID]",
     "outputs": {
@@ -9136,7 +9136,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier library effective --scope project --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-library",
     "json": true,
     "inputs": "[--scope global|project]",
     "outputs": {
@@ -9161,7 +9161,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier agent-file list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-library",
     "json": true,
     "inputs": "[--provider PROVIDER] [--account ID]",
     "outputs": {
@@ -9186,7 +9186,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier agent-file read PATH --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-library",
     "json": true,
     "inputs": "PATH [--provider PROVIDER] [--account ID]",
     "outputs": {
@@ -9211,7 +9211,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier agent-file write PATH --text \"Run the focused tests\" --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-library",
     "json": true,
     "inputs": "PATH (--text TEXT | --input FILE | --data JSON) [--provider PROVIDER] [--account ID]",
     "outputs": {
@@ -9236,7 +9236,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier agent-file delete PATH --json",
     "effect": "delete",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-library",
     "json": true,
     "inputs": "PATH [--provider PROVIDER] [--account ID]",
     "outputs": {
@@ -9336,7 +9336,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task proposals --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -9361,7 +9361,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task results N --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "N",
     "outputs": {
@@ -9386,7 +9386,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task evidence N --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "N",
     "outputs": {
@@ -9411,7 +9411,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task review N --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "N",
     "outputs": {
@@ -9436,7 +9436,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task merge N --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "N",
     "outputs": {
@@ -9461,7 +9461,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier task release N --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-tasks",
+    "guide": "atelier-task-tools",
     "json": true,
     "inputs": "N",
     "outputs": {
@@ -9711,7 +9711,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier file list . --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-files",
     "json": true,
     "inputs": "[DIRECTORY]",
     "outputs": {
@@ -9736,7 +9736,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier file read README.md --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-files",
     "json": true,
     "inputs": "PATH",
     "outputs": {
@@ -9761,7 +9761,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier file write notes.txt --text \"Review complete\" --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-files",
     "json": true,
     "inputs": "PATH (--text TEXT | --input FILE | --data JSON) [--if-sha SHA]",
     "outputs": {
@@ -9786,7 +9786,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier file rename notes.txt review.txt --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-files",
     "json": true,
     "inputs": "PATH NEW_NAME",
     "outputs": {
@@ -9811,7 +9811,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier file duplicate notes.txt backup.txt --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-files",
     "json": true,
     "inputs": "PATH DESTINATION",
     "outputs": {
@@ -9836,7 +9836,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier file move notes.txt docs/notes.txt --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-files",
     "json": true,
     "inputs": "PATH DESTINATION",
     "outputs": {
@@ -9861,7 +9861,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier file delete PATH --json",
     "effect": "delete",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-files",
     "json": true,
     "inputs": "PATH",
     "outputs": {
@@ -9886,7 +9886,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier file preview README.md --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-files",
     "json": true,
     "inputs": "PATH",
     "outputs": {
@@ -9911,7 +9911,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier file media image.png --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-files",
     "json": true,
     "inputs": "PATH",
     "outputs": {
@@ -9936,7 +9936,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier editor state --device ID --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-files",
     "json": true,
     "inputs": "--device ID",
     "outputs": {
@@ -9961,7 +9961,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier editor open README.md --device ID --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-files",
     "json": true,
     "inputs": "PATH --device ID [--window WINDOW]",
     "outputs": {
@@ -9986,7 +9986,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier editor close README.md --device ID --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-files",
     "json": true,
     "inputs": "PATH --device ID [--window WINDOW]",
     "outputs": {
@@ -10011,7 +10011,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier editor diff README.md --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-files",
     "json": true,
     "inputs": "[PATH] [--staged]",
     "outputs": {
@@ -10036,7 +10036,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier git status --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-git",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -10061,7 +10061,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier git branches --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-git",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -10086,7 +10086,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier git branch BRANCH --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-git",
     "json": true,
     "inputs": "BRANCH [--track]",
     "outputs": {
@@ -10111,7 +10111,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier git switch BRANCH --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-git",
     "json": true,
     "inputs": "BRANCH [--track]",
     "outputs": {
@@ -10136,7 +10136,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier git diff --staged --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-git",
     "json": true,
     "inputs": "[PATH] [--staged]",
     "outputs": {
@@ -10161,7 +10161,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier git stage README.md --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-git",
     "json": true,
     "inputs": "PATH... | --all",
     "outputs": {
@@ -10186,7 +10186,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier git unstage README.md --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-git",
     "json": true,
     "inputs": "PATH... | --all",
     "outputs": {
@@ -10211,7 +10211,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier git discard PATH --json",
     "effect": "delete",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-git",
     "json": true,
     "inputs": "PATH... | --all",
     "outputs": {
@@ -10236,7 +10236,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier git commit --message \"Update the guide\" --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-git",
     "json": true,
     "inputs": "--message TEXT [--amend]",
     "outputs": {
@@ -10261,7 +10261,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier git message --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-git",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -10286,7 +10286,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier git log --limit 10 --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-git",
     "json": true,
     "inputs": "[--ref REF] [--file PATH] [--author NAME] [--grep TEXT] [--since DATE] [--until DATE] [--skip N] [--limit N]",
     "outputs": {
@@ -10311,7 +10311,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier git show HEAD --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-git",
     "json": true,
     "inputs": "SHA",
     "outputs": {
@@ -10336,7 +10336,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier git remotes --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-git",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -10361,7 +10361,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier git stash push --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-git",
     "json": true,
     "inputs": "push|pop",
     "outputs": {
@@ -10386,7 +10386,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier git conflicts --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-git",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -10411,7 +10411,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier git resolve PATH --side ours --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-git",
     "json": true,
     "inputs": "PATH... --side ours|theirs",
     "outputs": {
@@ -10436,7 +10436,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier git sync fetch --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-git",
     "json": true,
     "inputs": "fetch|pull|push [--set-upstream]",
     "outputs": {
@@ -10461,7 +10461,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier terminal list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-terminal",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -10486,7 +10486,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier terminal open --cwd . --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-terminal",
     "json": true,
     "inputs": "[--shell PATH] [--cwd DIRECTORY]",
     "outputs": {
@@ -10511,7 +10511,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier terminal attach ID --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-terminal",
     "json": true,
     "inputs": "ID",
     "outputs": {
@@ -10536,7 +10536,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier terminal send ID --text \"pwd\" --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-terminal",
     "json": true,
     "inputs": "ID --text TEXT",
     "outputs": {
@@ -10561,7 +10561,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier terminal read ID --wait 1 --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-terminal",
     "json": true,
     "inputs": "ID [--wait SECONDS]",
     "outputs": {
@@ -10586,7 +10586,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier terminal history ID --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-terminal",
     "json": true,
     "inputs": "ID [--wait SECONDS]",
     "outputs": {
@@ -10611,7 +10611,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier terminal close ID --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-terminal",
     "json": true,
     "inputs": "ID",
     "outputs": {
@@ -10636,7 +10636,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier usage show --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "[--provider PROVIDER] [--account ID]",
     "outputs": {
@@ -10661,7 +10661,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier usage windows --provider PROVIDER --account ID --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "[--provider PROVIDER] [--account ID]",
     "outputs": {
@@ -10686,7 +10686,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier usage history --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -10711,7 +10711,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier usage reset RESET_ID --attempt ATTEMPT_ID --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "RESET_ID --attempt ATTEMPT_ID [--provider PROVIDER] [--account ID]",
     "outputs": {
@@ -10736,7 +10736,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier usage cost --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -10761,7 +10761,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier usage tokens --chat self --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "[--chat ID]",
     "outputs": {
@@ -10786,7 +10786,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier usage context --chat self --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "[--chat ID]",
     "outputs": {
@@ -10811,7 +10811,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier usage breakdown --provider PROVIDER --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-accounts",
     "json": true,
     "inputs": "[--provider PROVIDER] [--account ID]",
     "outputs": {
@@ -10836,7 +10836,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier storage usage --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -10861,7 +10861,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier storage largest --limit 10 --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "[--limit N]",
     "outputs": {
@@ -10886,7 +10886,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier storage rules --input rules.json --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "[--input FILE | --data JSON]",
     "outputs": {
@@ -10911,7 +10911,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier storage preview --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "[--input FILE | --data JSON]",
     "outputs": {
@@ -10936,7 +10936,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier storage cleanup --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -10961,7 +10961,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier storage archives --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -10986,7 +10986,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier storage restore ID --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "ID",
     "outputs": {
@@ -11011,7 +11011,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier storage delete ID --json",
     "effect": "delete",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "ID",
     "outputs": {
@@ -11036,7 +11036,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier storage unused --json",
     "effect": "delete",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -11061,7 +11061,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier storage compact --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -11086,7 +11086,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier memory usage --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -11111,7 +11111,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier memory processes --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -11136,7 +11136,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier memory terminate PID --start-time TIME --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "PID --start-time TIME [--chat ID]",
     "outputs": {
@@ -11161,7 +11161,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier system health --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -11186,7 +11186,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier system logs --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -11211,7 +11211,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier system version --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -11236,7 +11236,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier system dependencies --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -11261,7 +11261,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier system paths --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -11286,7 +11286,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier system diagnose --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -11311,7 +11311,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier update check --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -11336,7 +11336,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier update install --json",
     "effect": "run",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -11361,7 +11361,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier update skip VERSION --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "VERSION",
     "outputs": {
@@ -11386,7 +11386,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier update providers --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -11411,7 +11411,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier remote configure --input remote.json --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "(--input FILE | --data JSON)",
     "outputs": {
@@ -11436,7 +11436,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier remote diagnose --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-system",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -11886,7 +11886,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier device list --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-devices",
     "json": true,
     "inputs": "",
     "outputs": {
@@ -11911,7 +11911,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier device show DEVICE --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-devices",
     "json": true,
     "inputs": "DEVICE",
     "outputs": {
@@ -11936,7 +11936,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier device windows DEVICE --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-devices",
     "json": true,
     "inputs": "DEVICE",
     "outputs": {
@@ -11961,7 +11961,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier device open DEVICE --settings appearance.theme --json",
     "effect": "write",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-devices",
     "json": true,
     "inputs": "DEVICE [--window ID] (--chat ID | --file PATH | --message ID [--chat-id CHAT] | --settings KEY)",
     "outputs": {
@@ -11986,7 +11986,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier device preferences DEVICE --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-devices",
     "json": true,
     "inputs": "DEVICE",
     "outputs": {
@@ -12011,7 +12011,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier device sync DEVICE --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-devices",
     "json": true,
     "inputs": "DEVICE",
     "outputs": {
@@ -12036,7 +12036,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier device pending DEVICE --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-devices",
     "json": true,
     "inputs": "DEVICE",
     "outputs": {
@@ -12061,7 +12061,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier device acknowledgements DEVICE --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-devices",
     "json": true,
     "inputs": "DEVICE",
     "outputs": {
@@ -12086,7 +12086,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier device notifications DEVICE --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-devices",
     "json": true,
     "inputs": "DEVICE",
     "outputs": {
@@ -12111,7 +12111,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier device drafts DEVICE --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-devices",
     "json": true,
     "inputs": "DEVICE",
     "outputs": {
@@ -12136,7 +12136,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier device controls DEVICE --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-devices",
     "json": true,
     "inputs": "DEVICE [--window ID]",
     "outputs": {
@@ -12161,7 +12161,7 @@ export const ATELIER_COMMANDS = [
     "example": "atelier device screen DEVICE --json",
     "effect": "read",
     "audience": "agent",
-    "guide": "atelier-settings",
+    "guide": "atelier-devices",
     "json": true,
     "inputs": "DEVICE [--window ID]",
     "outputs": {

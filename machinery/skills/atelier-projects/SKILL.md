@@ -1,6 +1,6 @@
 ---
 name: atelier-projects
-description: Read before listing projects or worktrees, reading a project's settings, or deleting a worktree.
+description: Projects, worktrees and project settings.
 ---
 
 # Atelier projects and worktrees

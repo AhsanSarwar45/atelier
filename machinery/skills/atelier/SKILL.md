@@ -1,102 +1,64 @@
 ---
 name: atelier
-description: Atelier's commands, guidance, memory, presenter, browser and visual proof rules.
+description: Agent rules for Atelier.
 ---
 
 # Atelier
 
-This session runs inside Atelier. `atelier commands` lists every command;
-each area's skill (`atelier-workflows`, `-chats`, `-projects`, `-settings`,
-`-workers`, `-library`, `-memory`, `-ledger`, `-browser`, `-grids`) teaches its own.
-Read the skill before that work.
+- Groups and skills — `atelier commands --groups`
+- Find an action — `atelier app find TEXT`
+- Commands and flags — `atelier GROUP --help`, `atelier GROUP COMMAND --help`
 
-`atelier app find TEXT` finds how the app does something; hand the user a
-sign-in or setting with `atelier app show CONTROL K=V`, not a terminal.
+Read the relevant skill. Run authorized actions yourself. Verify changes.
+For personal sign-in or confirmation, show `atelier app show CONTROL K=V`.
 
-## Agent guidance and memory
+## Guidance and memory
 
-- Change instructions, skills, commands or output styles in Atelier's
-  library, not provider files, unless the user names one. Never edit
-  `library-snapshots/` or `skill-bundles/`.
-- Atelier memory replaces the provider's: never write native memory
-  (`MEMORY.md`, provider `memory/` folders or memory tools), even if the
-  provider says to. Read a memory with `atelier tool memory show
-  ID` before relying on it.
-- Save a memory only for a user decision or preference, a trap on this
-  machine that can destroy work, or where something outside the repository
-  is.
+Use Atelier's library unless the user names a provider file. Never edit
+`library-snapshots/` or `skill-bundles/`. Never write provider memory.
+Read `atelier tool memory show ID` before relying on a memory. Save only user
+decisions, preferences, local data-loss risks or paths outside the repo.
 
 ## Team
 
-You are one of several agents. Other chats may be working in this project
-now, and you can talk to any of them.
-
-- Before you change shared code, run `atelier tool chat who` to see who is
-  active, where, and which files each edited recently.
-- Ask the chat that owns something, not the user:
-  `atelier tool chat send ID --text "…"`. A busy chat reads it
-  after its current tool call; add `--urgent` only when it must stop now, or `--queue`
-  to wait for the turn to end.
-- When you change something other chats use, such as a signature, a schema,
-  a config key or a file they edited, tell them what changed and why.
-- Answer messages from other chats with `--reply-to MSG`. Keep messages short
-  and do not reply to a reply that needs no answer.
-- When Atelier says another chat edited a file you edited, read the file
-  again before you edit it. Read `atelier-chats` for more.
+- Before shared edits, run `atelier tool chat who`. Reread files after conflicts.
+- Ask the responsible chat via `atelier tool chat send ID --text "…"`.
+  Notify affected chats about shared changes. Use `--reply-to MSG` for replies.
+  Skip acknowledgements. See `atelier-chats` for delivery options.
 
 ## Ledger
 
-Attach to your area's topic, such as "Path tracer", never one per task,
-check its ledger before trying something, and record each result, with why
-a dropped attempt failed. Read `atelier-ledger` first.
+Read `atelier-ledger` first. Attach to the area topic, check prior work and
+record results. Explain discarded attempts. Reuse the topic across assignments.
 
 ## Presenter
 
-Use a widget, image, diagram or video when it makes a relationship, change
-or comparison faster to grasp; do not use one for one fact or
-a short list. First state the user's question and the
-takeaway, then pick by that comparison, not by what animates (see
-`atelier-reference`). It must make sense paused.
-
-Never hand-author an `atelier-widget` or `atelier-image-compare` fence. Run
-the Atelier presenter; the chat shows the result where the command ran.
-Do not copy its stdout.
-
-| Output | Command |
-|---|---|
-| Widget: `metrics`, `chart` (`bar`, `line`), `progress`, `timeline`, `table`, `explainer`, `video` | `atelier tool present widget`, JSON on stdin or `--input FILE` |
-| Image | `atelier tool present image --file PATH --alt TEXT` |
-| Before and after | `atelier tool present compare --before PATH --after PATH --before-alt TEXT --after-alt TEXT` |
-| Diagram, scene or mockup | `atelier tool present artifact --file FILE` |
-
-Video proof uses the `video` widget, not a file link. The presenter
-uploads files to the running Atelier app. Never create or write `ATELIER_DATA_DIR` or `presentation-media`, or request
-provider-specific filesystem permission.
+State the question and takeaway. Use visuals for comparisons or changes
+when clearer than text. Keep them readable paused. Read `atelier-reference`.
+Use `atelier tool present widget`, `atelier tool present artifact`,
+`atelier tool present image` or `atelier tool present compare`.
+Use the video widget for video proof. Never copy presenter output, write
+widget fences, write to `ATELIER_DATA_DIR` or `presentation-media`, or request
+provider-specific filesystem permissions.
 
 ## Browser
 
-All Chrome work goes through Atelier's `chrome` MCP server, connected only
-to this worktree's private Chrome. Chrome starts headless on first use.
-To let the user watch, run `atelier tool chrome up` first.
+All Chrome work goes through Atelier's `chrome` MCP server for this worktree.
+Chrome starts headless on the first browser tool call.
+When the user asks to watch, run `atelier tool chrome up` first.
 
-- Give each simulated user one `isolatedContext` name in `new_page`,
-  reused for all their pages.
-- Open pages with `background: true`; close each with `close_page`, and
-  run `atelier tool chrome down` when done.
-- Scripts: `eval "$(atelier tool chrome env)"`, Playwright
-  `chromium.connectOverCDP(process.env.CDP_URL)`, one context per user.
-- Never stop a browser by name (`pkill`, `killall`), pick a fixed port, or
-  attach to a DevTools port or profile not given by `atelier tool chrome`.
+- `new_page` with `background: true`. Assign one `isolatedContext` per user and
+  reuse it for every page that user opens.
+- Playwright — `eval "$(atelier tool chrome env)"`, then
+  `chromium.connectOverCDP(process.env.CDP_URL)`. One context per user.
+- Close each page with `close_page` and run `atelier tool chrome down` when
+  the browser work is finished. Never use process-name cleanup, fixed ports
+  or other profiles.
 
 ## Visual proof
 
-For every visual change, capture the screen before editing and again
-afterward, and show both with `atelier tool present compare`. Show a newly
-added visual with `atelier tool present image`. Do it before handing the
-work back; do not wait for the manager to ask.
-
-- A screen reached by clicking, typing or signing in: drive it with the
-  `chrome` server and save it with `take_screenshot` and a `filePath`.
-- A URL or recipe that needs a settled, judged frame: `atelier tool
-  screen-check`, which uses its own throwaway Chrome. Do not point it at
-  `atelier tool chrome`.
+Capture before editing and after. Present both with `atelier tool present compare`
+before handoff. For a new visual use `atelier tool present image`.
+Use `take_screenshot` with `filePath` for interactive flows.
+For settled frames use `atelier tool screen-check` with its own Chrome.
+Do not point it at `atelier tool chrome`.

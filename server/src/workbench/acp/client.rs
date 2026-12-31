@@ -2985,7 +2985,6 @@ impl AcpDriver {
             session_policy::build_with_library(Path::new(&session.cwd), &shared_library),
             &open_tasks,
         );
-        let task_policy = format!("{task_policy}\n\n## Atelier CLI\nRun `atelier context --json` to inspect this chat, project, permissions, tools and usage. Find direct actions with `atelier app find TEXT --json`. For an external review, run `atelier account recommend --for external-review --json` then `atelier review start --base BASE --head HEAD --json`. For `atelier chat create` or `atelier worker start`, use a compatible signed-in account with capacity. Follow returned alternatives when an account is unavailable, respecting strict selections. Inspect or change settings with `atelier settings describe KEY`, `atelier settings set KEY VALUE`, `atelier chat set ID` and `atelier worker set ID`. Verify the result. Resolve routine issues yourself. Personal sign-in and owner decisions remain with the user.");
         let shared_servers = session_servers(&shared_library, Path::new(&session.cwd))?;
         // Switching accounts deliberately clears the old provider id: that id
         // belongs to the old account's record directory. The local chat stays
