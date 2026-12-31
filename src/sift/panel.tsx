@@ -1,13 +1,14 @@
 /** What stands beside the video, or below it on a phone: its chats and its transcript. */
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { MessageSquare, ScrollText, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip } from '@/components/ui/tooltip';
+import { animateAction, motionAllowed } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import type { ChangeAddress } from '@/sift/paths';
 
@@ -25,14 +26,16 @@ export function usePanel(params: URLSearchParams, onAddress: ChangeAddress) {
   /** The button that opened it gets the focus back. */
   const from = useRef<HTMLElement | null>(null);
   const pressed = useRef(false);
-  const show = useCallback((next: PanelId | null, button?: HTMLElement) => {
+  const [animate, setAnimate] = useState(false);
+  const show = useCallback((next: PanelId | null, button?: HTMLElement, pointer = false) => {
+    setAnimate(pointer && motionAllowed());
     if (button) from.current = button;
     pressed.current = !!button;
     setOpen(next);
     onAddress((address) => (next ? address.set('panel', next) : address.delete('panel')));
   }, [onAddress]);
-  const close = useCallback(() => {
-    show(null);
+  const close = useCallback((pointer = false) => {
+    show(null, undefined, pointer);
     from.current?.focus({ preventScroll: true });
   }, [show]);
 
@@ -49,14 +52,15 @@ export function usePanel(params: URLSearchParams, onAddress: ChangeAddress) {
     pressed.current = false;
     return take;
   }, []);
-  return { open, show, close, takeFocus };
+  return { open, show, close, takeFocus, animate };
 }
 
 export function PanelButtons({ open, show, close }: ReturnType<typeof usePanel>) {
   return (
     <div className="flex gap-2">
       {PANELS.map(({ id, label, icon: Icon }) => (
-        <Button key={id} variant="outline" size="sm" aria-expanded={open === id} onClick={(event) => (open === id ? close() : show(id, event.currentTarget))} className={cn(open === id && 'bg-accent text-accent-foreground')}>
+        <Button key={id} variant="outline" size="sm" data-player-layout="panel" aria-expanded={open === id}
+          onClick={(event) => (open === id ? close(event.detail > 0) : show(id, event.currentTarget, event.detail > 0))} className={cn(open === id && 'bg-accent text-accent-foreground')}>
           <Icon aria-hidden="true" />
           {label}
         </Button>
@@ -65,8 +69,29 @@ export function PanelButtons({ open, show, close }: ReturnType<typeof usePanel>)
   );
 }
 
-export function SidePanel({ open, show, close, hidden, children }: ReturnType<typeof usePanel> & { /** Kept as it is, but not shown. */ hidden: boolean; children: Record<PanelId, ReactNode> }) {
-  if (!open) return null;
+export function SidePanel({ open, show, close, animate, hidden, children }: ReturnType<typeof usePanel> & { /** Kept as it is, but not shown. */ hidden: boolean; children: Record<PanelId, ReactNode> }) {
+  const panel = useRef<HTMLElement>(null);
+  const [previous, setPrevious] = useState<PanelId | null>(null);
+  const visible = open ?? (animate && !hidden ? previous : null);
+  useLayoutEffect(() => {
+    const node = panel.current;
+    if (!node) return;
+    node.inert = !open;
+    if (open || !animate || hidden || !motionAllowed()) setPrevious(open);
+    if (!animate || hidden || !motionAllowed()) return;
+    const side = window.matchMedia('(min-width: 1024px)').matches;
+    const start = { translate: side ? '32px 0' : '0 24px', opacity: 0 };
+    const end = { translate: '0 0', opacity: 1 };
+    const effect = animateAction(node, 'video-panel', open ? [start, end] : [end, start], 220);
+    if (!open && effect) {
+      // The panel is out of layout and inert as soon as focus returns.
+      effect.addEventListener('finish', () => setPrevious(null), { once: true });
+    }
+    if (!open && !effect) setPrevious(null);
+    return () => effect?.cancel();
+  }, [animate, hidden, open, visible]);
+
+  if (!visible) return null;
   const onKeyDown = (event: KeyboardEvent) => {
     // An open menu in the panel closes first.
     if (event.key !== 'Escape' || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
@@ -75,14 +100,17 @@ export function SidePanel({ open, show, close, hidden, children }: ReturnType<ty
   };
   return (
     <aside
-      aria-label={PANELS.find(({ id }) => id === open)?.label}
+      ref={panel}
+      aria-hidden={!open || undefined}
+      aria-label={PANELS.find(({ id }) => id === visible)?.label}
       onKeyDown={onKeyDown}
       className={cn(
         'absolute inset-x-0 bottom-0 top-[--player-height] z-10 flex min-h-0 flex-col border-t border-t-default bg-surface-base lg:static lg:w-[26rem] lg:shrink-0 lg:border-l lg:border-t-0 lg:border-l-default xl:w-[28rem]',
+        !open && 'pointer-events-none lg:absolute lg:inset-y-0 lg:left-auto',
         hidden && 'invisible',
       )}
     >
-      <Tabs value={open} onValueChange={(next) => show(named(next))} className="flex min-h-0 flex-1 flex-col">
+      <Tabs value={visible} onValueChange={(next) => show(named(next))} className="flex min-h-0 flex-1 flex-col">
         <div className="flex h-11 shrink-0 items-center justify-between border-b border-b-default pr-1.5">
           <TabsList variant="strip" className="h-full border-b-0 bg-transparent">
             {PANELS.map(({ id, label, icon: Icon }) => (
@@ -93,13 +121,13 @@ export function SidePanel({ open, show, close, hidden, children }: ReturnType<ty
             ))}
           </TabsList>
           <Tooltip label="Close">
-            <Button variant="ghost" size="icon" mode="icon" className="size-8" aria-label="Close" onClick={close}>
+            <Button variant="ghost" size="icon" mode="icon" className="size-8" aria-label="Close" data-player-layout="panel" onClick={(event) => close(event.detail > 0)}>
               <X aria-hidden="true" />
             </Button>
           </Tooltip>
         </div>
-        <TabsContent key={open} value={open} tabIndex={-1} className="mt-0 flex min-h-0 flex-1 flex-col focus-visible:outline-none">
-          {children[open]}
+        <TabsContent key={visible} value={visible} tabIndex={-1} className="mt-0 flex min-h-0 flex-1 flex-col focus-visible:outline-none">
+          {children[visible]}
         </TabsContent>
       </Tabs>
     </aside>

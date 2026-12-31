@@ -25,9 +25,9 @@ import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { lookOf, opens } from '@/workbench/attachment-look';
+import { useThumbnailSource } from '@/workbench/attachment-motion';
 import { attachmentSrc } from '@/workbench/attachment-store';
 import { AttachmentFace } from '@/workbench/attachment-tile';
-import { useThumbnailSource } from '@/workbench/image-motion';
 import { inlineMediaBounds } from '@/workbench/media-bounds';
 import type { ImagePayload, OnLook } from '@/workbench/protocol';
 import { StoredImage } from '@/workbench/stored-image';
@@ -93,6 +93,7 @@ export function AttachmentGrid({ files, onLook }: AttachmentGridProps): JSX.Elem
   return (
     <div
       data-testid="attachment-grid"
+      data-attachment-group=""
       data-across={across}
       className={`mb-2 grid gap-1 ${BLOCK}`}
       // The column count is a number, not one of a handful of names, so it is
@@ -145,6 +146,7 @@ export function AttachmentGrid({ files, onLook }: AttachmentGridProps): JSX.Elem
               variant="foreground"
               size="none"
               data-testid="message-attachment"
+              onClickCapture={rememberThumbnail}
               data-file-kind={fileKind(file.alt)}
               data-look={look}
               aria-label={file.alt}

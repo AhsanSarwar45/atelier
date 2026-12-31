@@ -19,6 +19,7 @@ import type { Card } from '@/sift/api';
 import { markCard, type Marks } from '@/sift/marks';
 import { pointedAt, pointedAway, prepare } from '@/sift/prepare';
 import { ScoreChanges, ScoreRing } from '@/sift/score';
+import { openVideo, restoreCard } from '@/sift/video-motion';
 import { age, clock, day, SITE, titleOf, views } from '@/sift/words';
 
 export const videoHref = (id: string, more = ''): string => `/sift/video?id=${encodeURIComponent(id).replace(/%3A/g, ':')}${more}`;
@@ -107,7 +108,7 @@ export function ThumbnailImage({ source, eager = false, className }: { source: s
       loading={eager ? 'eager' : 'lazy'}
       fetchPriority={eager ? 'high' : 'auto'}
       onLoad={(event) => drawn(event.currentTarget)}
-      className={cn('size-full object-cover opacity-0 transition-[opacity,transform] duration-300 data-[drawn]:opacity-100', className)}
+      className={cn('size-full object-cover opacity-0 transition-[opacity,transform] duration-300 data-[drawn]:opacity-100 motion-reduce:transition-none', className)}
     />
   );
 }
@@ -115,7 +116,7 @@ export function ThumbnailImage({ source, eager = false, className }: { source: s
 function Thumbnail({ card, large = false, eager = false, className }: { card: Card; large?: boolean; eager?: boolean; className?: string }) {
   const seen = card.watched ? 100 : card.position !== null && card.duration ? Math.min(100, Math.round((card.position / card.duration) * 100)) : null;
   return (
-    <div className={cn('relative aspect-video shrink-0 overflow-hidden bg-surface-inset', className)}>
+    <div data-thumbnail="" className={cn('relative aspect-video shrink-0 overflow-hidden bg-surface-inset', className)}>
       <ThumbnailImage
         source={thumbnail(card, large)}
         eager={eager}
@@ -190,7 +191,7 @@ function CardTitle({ card, as: Heading, className }: { card: Card; as: 'h2' | 'h
     <>
       <Heading className={cn('-mx-1 -mt-1 line-clamp-2 px-1 pt-1 font-medium leading-snug text-t-primary', className)}>
         {/* The whole card opens the video; its other controls lie above this link. */}
-        <Link href={videoHref(card.id)} prefetch={false} className={cn(LINK, OPENS)}>
+        <Link ref={restoreCard} onClick={openVideo} href={videoHref(card.id)} prefetch={false} className={cn(LINK, OPENS)}>
           {titleOf(card)}
         </Link>
       </Heading>

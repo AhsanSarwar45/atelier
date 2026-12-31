@@ -12,6 +12,7 @@ import { LoadingCards, VideoCard } from '@/sift/card';
 import type { Section } from '@/sift/home';
 import { openedFrom } from '@/sift/list';
 import { about } from '@/sift/live';
+import { restoreShelves } from '@/sift/video-motion';
 import { VideoList } from '@/sift/videos';
 import { useSynced } from '@/workbench/synced';
 
@@ -54,12 +55,12 @@ function Shelves({ open }: Pick<Section, 'open'>) {
   if (!data) return error ? <ReadFailed className="m-4 sm:m-6" what="Couldn’t load the library." why={error.message} onRetry={refetch} /> : <LoadingCards />;
   if (data.every((page) => page.total === 0)) return <NothingHere open={open} />;
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain pb-[calc(1rem+var(--mini-player))] pt-4">
+    <div ref={restoreShelves} data-shelves="" className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain pb-[calc(1rem+var(--mini-player))] pt-4">
       {SHELVES.map(({ filter, name }, at) => {
         const { items, total } = data[at];
         if (total === 0) return null;
         return (
-          <section key={filter} aria-label={name} onClickCapture={() => openedFrom({ view: 'library', filter })}>
+          <section key={filter} data-shelf={filter} aria-label={name} onClickCapture={() => openedFrom({ view: 'library', filter })}>
             <div className="mb-1 flex items-center gap-3 px-4 sm:px-6">
               <h2 className="text-base font-semibold text-t-primary">{name}</h2>
               {total > items.length && (
@@ -68,7 +69,7 @@ function Shelves({ open }: Pick<Section, 'open'>) {
                 </Button>
               )}
             </div>
-            <SideScroll arrows="icon" className="[--arrows-at:5.75rem]" paneClassName="snap-x snap-proximity scroll-px-4 sm:scroll-px-6" contentClassName="gap-4 px-4 py-2 sm:px-6">
+            <SideScroll arrows="icon" className="[--arrows-at:5.75rem]" paneClassName="sift-scroll snap-x snap-proximity scroll-px-4 sm:scroll-px-6" contentClassName="gap-4 px-4 py-2 sm:px-6">
               {items.map((card) => (
                 <div key={card.id} className="w-[min(82vw,300px)] shrink-0 snap-start">
                   <VideoCard card={card} />

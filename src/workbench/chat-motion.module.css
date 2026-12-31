@@ -49,9 +49,28 @@
   .terminal { animation: rise 295ms cubic-bezier(.18,.8,.2,1); }
   .stopped { animation-duration: 325ms; }
   .stopped svg { animation: point 270ms ease-out; }
-  .answer { transition: background-color 160ms ease-out, border-color 160ms ease-out; }
+  .answer {
+    position: relative;
+    transition: background-color 220ms ease-out, border-color 220ms ease-out;
+  }
+  .answer::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    inset: 6px auto 6px 0;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: hsl(var(--primary));
+    opacity: 0;
+    scale: 1 .35;
+    transition: opacity 150ms ease-out, scale 220ms cubic-bezier(.2,.75,.2,1);
+  }
+  .answer:has([aria-checked="true"])::after { scale: 1; opacity: 1; }
   .answer [role="radio"], .answer [role="checkbox"] {
-    transition: scale 200ms cubic-bezier(.25,.9,.32,1.65), box-shadow 270ms ease-out;
+    transition: scale 220ms cubic-bezier(.25,.9,.32,1.65), box-shadow 220ms ease-out;
+  }
+  .answer:has(:focus-visible), .answer:has(:focus-visible)::after, .answer [aria-checked]:focus-visible {
+    transition: none;
   }
   .answer [aria-checked="true"] {
     scale: 1.1;
