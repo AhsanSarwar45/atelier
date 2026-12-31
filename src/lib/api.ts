@@ -1212,6 +1212,11 @@ export const fs = {
     }),
 };
 
+/** Whether this browser is on the server's own computer. */
+export const device = {
+  read: () => fetchApi<{ serverComputer: boolean }>('/api/device'),
+};
+
 /**
  * Version check response
  */

@@ -23,6 +23,7 @@ import { useToast } from "@/hooks/use-toast";
 import * as api from "@/lib/api";
 import type { Tag } from "@/lib/db";
 import { projectTitle } from "@/lib/project-title";
+import { useServerComputer } from "@/workbench/server-computer";
 import { WaitingCount } from "@/workbench/waiting-count";
 
 /**
@@ -61,6 +62,7 @@ export function ProjectCard({
   const router = useRouter();
   const [isOpening, setIsOpening] = useState<string | null>(null);
   const { toast } = useToast();
+  const serverComputer = useServerComputer();
 
   const fsPath = path;
 
@@ -177,7 +179,7 @@ export function ProjectCard({
                   <Settings className="h-4 w-4" />
                 </Button>
               </Tooltip>
-              {fsPath && (
+              {fsPath && serverComputer && (
                   <DropdownMenu>
                     <Tooltip label="Open in editor or file manager">
                       <DropdownMenuTrigger asChild>

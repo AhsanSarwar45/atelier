@@ -589,6 +589,7 @@ pub async fn serve(screens: Screens, open_browser: bool) {
         )
         .route("/api/fs/roots", get(routes::fs::fs_roots))
         .route("/api/fs/open-external", post(routes::fs::open_external))
+        .route("/api/device", get(routes::device::device))
         .route("/api/git/branch-status", get(routes::git::branch_status))
         // The Git panel's routes: the read ones answer straight away, the
         // mutating ones queue behind their repository's own lock (bw-8dp8).
@@ -715,7 +716,7 @@ pub async fn serve(screens: Screens, open_browser: bool) {
     // the line below, which is what starts the clock on that drain.
     let (ring, heard) = tokio::sync::oneshot::channel::<()>();
     let served = tokio::spawn(async move {
-        axum::serve(listener, app)
+        axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>())
             .tcp_nodelay(true)
             .with_graceful_shutdown(async move {
                 asked_to_stop().await;

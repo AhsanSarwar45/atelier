@@ -13,15 +13,17 @@
  */
 import { useEffect, useState } from 'react';
 
-import { ExternalLink, Files, FolderOpen, X, type LucideIcon } from 'lucide-react';
+import { Download, ExternalLink, Files, FolderOpen, X, type LucideIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Tooltip } from '@/components/ui/tooltip';
 import * as api from '@/lib/api';
 import { CodeEditor } from '@/workbench/code-editor';
+import { downloadFile } from '@/workbench/download-file';
 import { FilePreview, PREVIEWS_NEEDING_TEXT, previewKind } from '@/workbench/file-preview';
 import type { PathHow, PathTarget } from '@/workbench/path-chip';
+import { useServerComputer } from '@/workbench/server-computer';
 
 type Read =
   | { state: 'reading' }
@@ -61,6 +63,7 @@ export function PathQuickView({
   const kind = previewKind(path);
   const needsText = PREVIEWS_NEEDING_TEXT.includes(kind);
   const read = useRead(path, needsText);
+  const serverComputer = useServerComputer();
 
   const action = (how: PathHow, label: string, Icon: LucideIcon, testId: string) => (
     <Tooltip label={label}>
@@ -101,8 +104,20 @@ export function PathQuickView({
             {target.line === null ? null : <span className="text-muted-foreground">:{target.line}</span>}
           </DialogTitle>
           {action('files', 'Open in Files', Files, 'path-quick-view-files')}
-          {action('editor', 'Open in editor', ExternalLink, 'path-quick-view-editor')}
-          {action('reveal', 'Reveal in file manager', FolderOpen, 'path-quick-view-reveal')}
+          <Tooltip label="Download">
+            <Button
+              variant="ghost"
+              mode="icon"
+              size="sm"
+              aria-label="Download"
+              data-testid="path-quick-view-download"
+              onClick={() => void downloadFile(path)}
+            >
+              <Download className="h-4 w-4" />
+            </Button>
+          </Tooltip>
+          {serverComputer && action('editor', 'Open in editor', ExternalLink, 'path-quick-view-editor')}
+          {serverComputer && action('reveal', 'Reveal in file manager', FolderOpen, 'path-quick-view-reveal')}
           <Button variant="ghost" mode="icon" size="sm" aria-label="Close" data-testid="path-quick-view-close" onClick={onClose}>
             <X className="h-4 w-4" />
           </Button>

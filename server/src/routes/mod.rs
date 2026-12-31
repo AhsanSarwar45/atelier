@@ -4,6 +4,7 @@
 //! Additional handlers will be added as API endpoints are implemented.
 
 pub mod commit_message;
+pub mod device;
 pub mod environment;
 pub mod fs;
 pub mod fs_watch;

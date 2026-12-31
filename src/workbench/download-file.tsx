@@ -2,6 +2,8 @@
 
 import { Download } from 'lucide-react';
 
+import { ToolButton } from '@/components/shell';
+import { Button } from '@/components/ui/button';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { toast } from '@/hooks/use-toast';
 import { fs, request } from '@/lib/api';
@@ -21,11 +23,15 @@ export function saveBlob(blob: Blob, name: string): void {
 }
 
 /** Read the original bytes, including binary files and text beyond the preview limit. */
-async function downloadFile(path: string): Promise<void> {
+export async function downloadFile(path: string): Promise<void> {
   const url = `/api/fs/media?path=${encodeURIComponent(path)}`;
   const name = path.split(/[\\/]/).pop() || 'download';
   // Android's web view cannot save what the page holds; the app downloads it.
-  if (tellAndroidApp({ type: 'download', url, name })) return;
+  if (tellAndroidApp({ type: 'download', url, name })) {
+    // Android reports it only in the notification shade.
+    toast({ title: `Downloading ${name}` });
+    return;
+  }
   try {
     const response = await request(url, { deadlineMs: 5 * 60_000 });
     // The range-based media endpoint returns 416 for an empty file. Confirm
@@ -51,5 +57,19 @@ export function DownloadFileItem({ path, disabled, testId }: {
     <DropdownMenuItem data-testid={testId} disabled={disabled} onSelect={() => void downloadFile(path)}>
       <Download aria-hidden="true" /> Download
     </DropdownMenuItem>
+  );
+}
+
+/** The Download button of a file's header. */
+export function DownloadFileTool({ path, testId }: { path: string; testId: string }) {
+  return <ToolButton size="2xs" icon={<Download />} label="Download" data-testid={testId} onClick={() => void downloadFile(path)} />;
+}
+
+/** The labelled Download button of a file with no preview. */
+export function DownloadFileButton({ path }: { path: string }) {
+  return (
+    <Button type="button" variant="outline" onClick={() => void downloadFile(path)}>
+      <Download aria-hidden="true" /> Download
+    </Button>
   );
 }

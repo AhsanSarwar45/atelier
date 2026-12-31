@@ -189,7 +189,11 @@ const PROSE_CLASSES =
   // sideways. The scrolling stays INSIDE the table, so the message around it
   // and the page behind it do not move (bw-343e.2).
   "[&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto " +
-  "[&_th]:whitespace-nowrap [&_td]:whitespace-nowrap";
+  "[&_th]:whitespace-nowrap [&_td]:whitespace-nowrap " +
+  // A badge that may wrap sets its own `white-space`, so the cell's rule does
+  // not reach it. Able to break between any two letters, it has a min-content
+  // width of about one letter, and its column shrinks to the header's width.
+  "[&_th_[data-slot=badge]]:whitespace-nowrap [&_td_[data-slot=badge]]:whitespace-nowrap";
 
 /**
  * The words inside a marked span — what the user actually wrote, which is
