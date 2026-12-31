@@ -1233,18 +1233,19 @@ const ProjectChats = memo(function ProjectChats({
             />
           )}
           {onNewChat && (
-            <ButtonGroup seam="line" className="ml-auto shrink-0">
+            <ButtonGroup seam="line" className="ml-auto min-w-0">
               <Button
                 size="sm"
                 variant="primary"
                 radius="md"
+                className="min-w-0"
                 data-testid="new-chat-tool"
                 aria-label="New Chat"
                 disabled={startingNewChat || !anyProviderAvailable}
                 onClick={() => onNewChat()}
               >
                 {startingNewChat ? <Spinner size="inherit" /> : <Plus data-testid="new-chat-plus" aria-hidden="true" />}
-                {startingNewChat ? 'Starting…' : 'New Chat'}
+                <span className="truncate">{startingNewChat ? 'Starting…' : 'New Chat'}</span>
               </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -1428,7 +1429,8 @@ const ProjectChats = memo(function ProjectChats({
   return (
     <aside
       data-testid="chat-sidebar"
-      className="flex h-full min-h-0 w-72 shrink-0 flex-col border-r border-border/60 md:w-[var(--chat-left-rail-width,100%)]"
+      // On a phone as wide as its header's buttons need at the size of a finger, with a strip of the chat left beside it.
+      className="flex h-full min-h-0 w-80 max-w-[calc(100vw-2.5rem)] shrink-0 flex-col border-r border-border/60 md:max-w-none md:w-[var(--chat-left-rail-width,100%)]"
     >
       {/*
         Search, the "everything" switch and New Chat all live here now — they

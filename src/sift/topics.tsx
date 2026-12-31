@@ -3,7 +3,7 @@
 
 import { useId, useState, type FormEvent } from 'react';
 
-import { Pencil, Plus, Search, Tags } from 'lucide-react';
+import { ChevronDown, History, ListTree, Pencil, Plus, Search, TextSearch, Tags, Trash2 } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -17,10 +17,13 @@ import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from '@/hooks/use-toast';
+import { cn } from '@/lib/utils';
 import { api, type Topic } from '@/sift/api';
 import { why } from '@/sift/ask';
+import { Detail, DetailList } from '@/sift/detail-list';
 import { FilterBar } from '@/sift/filters';
 import { Loading } from '@/sift/guard';
+import { ICON } from '@/sift/icons';
 import { useTopics } from '@/sift/live';
 import { count, moment, SITE } from '@/sift/words';
 
@@ -168,24 +171,29 @@ function TopicCard({ topic, onChanged }: { topic: Topic; onChanged: () => void }
           </div>
           <Switch aria-label="Search this topic" checked={wanted ?? topic.enabled} disabled={wanted !== null} onCheckedChange={(on) => void enable(on)} />
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-t-tertiary">
-          <span>{count(topic.videos.scored ?? 0, 'scored video')}</span>
-          <span>{(topic.videos.queued ?? 0).toLocaleString('en')} queued</span>
-          <span>
-            {count(topic.subjects.length, 'subject')}, {count(phrases, 'search phrase')}
-          </span>
+        {/* On a phone two columns, so that the icons are below each other. */}
+        <DetailList label="Topic details" className="grid grid-cols-2 text-xs text-t-tertiary sm:flex">
+          <Detail icon={ICON.scored}>{count(topic.videos.scored ?? 0, 'scored video')}</Detail>
+          <Detail icon={ICON.queued}>{(topic.videos.queued ?? 0).toLocaleString('en')} queued</Detail>
+          <Detail icon={ListTree}>{count(topic.subjects.length, 'subject')}</Detail>
+          <Detail icon={TextSearch}>{count(phrases, 'search phrase')}</Detail>
           {topic.searching ? (
-            <span className="flex items-center gap-1.5">
+            <li className="col-span-2 flex items-center gap-1.5">
               <Spinner size="2xs" /> Searching…
-            </span>
+            </li>
           ) : (
-            topic.searched && <span>Last search {moment(topic.searched)}</span>
+            topic.searched && (
+              <Detail icon={History} className="col-span-2">
+                Last search {moment(topic.searched)}
+              </Detail>
+            )
           )}
-        </div>
+        </DetailList>
         {topic.error && <p className="text-sm text-danger">{topic.error}</p>}
         <div className="flex flex-wrap items-center gap-2">
           {topic.subjects.length > 0 && (
             <Button variant="outline" size="xs" aria-expanded={open} onClick={() => setOpen(!open)}>
+              <ChevronDown aria-hidden="true" className={cn('transition-transform duration-200 motion-reduce:transition-none', open && 'rotate-180')} />
               {open ? 'Hide subjects' : 'Show subjects'}
             </Button>
           )}
@@ -228,7 +236,7 @@ function DeleteTopic({ topic, onChanged }: { topic: Topic; onChanged: () => void
     <ConfirmDialog
       trigger={
         <Button variant="outline" size="xs">
-          Delete
+          <Trash2 aria-hidden="true" /> Delete
         </Button>
       }
       title={`Delete “${topic.name}”?`}
