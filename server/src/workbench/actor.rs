@@ -740,10 +740,7 @@ impl ChatDb {
     pub async fn events_since(&self, session_id: String, since: i64) -> Result<Vec<Event>, String> {
         self.read(move |store, menus| {
             let live = menus.lock().unwrap().get(&session_id).cloned().filter(|menu| {
-                menu.fields
-                    .get("seq")
-                    .and_then(serde_json::Value::as_i64)
-                    .is_some_and(|seq| seq > since)
+                menu.seq().is_some_and(|seq| seq > since)
             });
             let events = store.recorded_events(&session_id, since)?;
             Ok(view_with_live_menu(events, live.as_ref()))
@@ -1125,11 +1122,7 @@ fn name_a_heavy_read(asked_by: &'static str, before: Option<crate::maintenance::
 }
 
 fn string(event: &Event, name: &str) -> Option<String> {
-    event
-        .fields
-        .get(name)
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_string)
+    event.str_field(name).map(str::to_string)
 }
 
 fn apply_session_fact(store: &Store, session_id: &str, event: &Event) -> rusqlite::Result<()> {
@@ -1231,7 +1224,7 @@ fn with_kept_notices(store: &Store, mut events: Vec<Event>) -> Result<Vec<Event>
         if event.kind != EventKind::TranscriptReset {
             continue;
         }
-        if let Some(session_id) = event.fields.get("sessionId").and_then(serde_json::Value::as_str) {
+        if let Some(session_id) = event.str_field("sessionId") {
             if !reset.iter().any(|seen| seen == session_id) {
                 reset.push(session_id.to_string());
             }
@@ -1349,12 +1342,7 @@ fn canonical_event(
     mut event: Event,
 ) -> Result<Option<(String, Event)>, String> {
     super::wire::bound_event(&mut event);
-    let session_id = event
-        .fields
-        .get("sessionId")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or_default()
-        .to_string();
+    let session_id = event.session_id().to_string();
     if event.kind == EventKind::TranscriptReset {
         // A provider recipe replay is a new canonical transcript generation.
         // Keeping terminal rows from the previous generation makes the shared
@@ -1507,7 +1495,7 @@ fn view_with_live_menu(mut events: Vec<Event>, live: Option<&Event>) -> Vec<Even
     events.retain(|event| event.kind != EventKind::SessionMenu);
     if let Some(menu) = live {
         events.push(menu.clone());
-        events.sort_by_key(|event| event.fields.get("seq").and_then(serde_json::Value::as_i64));
+        events.sort_by_key(Event::seq);
     }
     events
 }
@@ -1853,12 +1841,7 @@ fn run(
         // the append.
         let command = match command {
             Command::AppendIfStateAt(event, expected, reply) => {
-                let session_id = event
-                    .fields
-                    .get("sessionId")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
+                let session_id = event.session_id().to_string();
                 if store.live().now(&session_id).map(|now| now.seq) != expected {
                     let _ = reply.send(Ok(None));
                     continue;

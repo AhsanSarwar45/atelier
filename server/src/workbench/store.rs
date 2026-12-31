@@ -84,10 +84,7 @@ const VIEW_STATUS_TYPES: &[&str] = &[
 /// does the opposite. Folding the kept events in seq order then ends on what
 /// folding every one does.
 fn view_slots(event: &Event) -> Vec<String> {
-    let kind = serde_json::to_value(event.kind).ok();
-    let Some(kind) = kind.as_ref().and_then(Value::as_str) else {
-        return Vec::new();
-    };
+    let kind = event.kind.as_str();
     if VIEW_STATUS_TYPES.contains(&kind) {
         let mut slots = vec![kind.to_string()];
         let field = |name: &str| event.fields.get(name);

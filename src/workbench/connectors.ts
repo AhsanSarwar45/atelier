@@ -323,7 +323,16 @@ export type ConnectorCommand =
   | { type: 'connectors.repository'; projectId: string }
   | { type: 'connectors.repository.switch'; projectId: string; provider: Provider; source: string; id: string; on: boolean }
   /** → ChatConnectors */
-  | { type: 'connectors.chat'; sessionId: string };
+  | { type: 'connectors.chat'; sessionId: string }
+  /** Agent-facing connector lookups and sign-in waits (`server/src/connectors/commands.rs`). */
+  | ({ type: 'connectors.told'; words?: string } & ConnectorPlace)
+  | ({ type: 'connectors.find'; name: string } & ConnectorPlace)
+  | { type: 'connectors.wait'; sessionId: string; control: string; params: Record<string, unknown> };
+
+/** Either a chat id or an account (and optional project) for connector lookups. */
+export type ConnectorPlace =
+  | { sessionId: string }
+  | { provider: Provider; profileId: string; projectId?: string };
 
 /** "Slack · Acme", or "Codegraph". */
 export function connectorName(connector: Pick<Connector, 'name' | 'label'>): string {
