@@ -90,7 +90,7 @@ export function NewChatSettings() {
     <div data-settings-part>
       <SettingsGroup title="New chats" data-testid="new-chat-settings">
         <AgentPicker
-          id="new-chat"
+          testId="new-chat"
           name="New chat"
           value={agent}
           providers={chats.options}
@@ -110,7 +110,7 @@ export function NewChatSettings() {
       </SettingsGroup>
       <SettingsGroup title="Workers" description="The agent a new chat gives work to." data-testid="new-chat-workers-settings">
         <AgentPicker
-          id="new-chat-workers"
+          testId="new-chat-workers"
           name="Workers"
           value={{ provider: w?.provider ?? null, profile: w?.profileId ?? null, model: w?.model ?? null, effort: w?.effort ?? null }}
           providers={workers.options}

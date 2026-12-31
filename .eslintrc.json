@@ -34,5 +34,20 @@
         "caughtErrorsIgnorePattern": "^_"
       }
     ]
-  }
+  },
+  "overrides": [
+    {
+      "files": ["src/components/settings/**/*.tsx", "src/workbench/*-settings.tsx", "src/sift/settings*.tsx"],
+      "excludedFiles": ["**/__tests__/**", "src/components/settings/settings-search.tsx"],
+      "rules": {
+        "no-restricted-syntax": [
+          "error",
+          {
+            "selector": "JSXAttribute[name.name=/^(id|htmlFor)$/] > Literal, JSXAttribute[name.name=/^(id|htmlFor)$/] > JSXExpressionContainer > TemplateLiteral > TemplateElement:first-child[value.raw=/./], JSXAttribute[name.name=/^(id|htmlFor)$/] > JSXExpressionContainer > Identifier[name=/^[A-Z_]+$/]",
+            "message": "A chat can show a settings page twice. Name its controls with useFieldIds()."
+          }
+        ]
+      }
+    }
+  ]
 }

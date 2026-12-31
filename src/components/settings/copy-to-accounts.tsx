@@ -26,6 +26,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
+import { useFieldIds } from '@/hooks/use-field-ids';
 import { useToast } from '@/hooks/use-toast';
 import { accountLabel } from '@/workbench/account-name';
 import { SignedOutMark, useStanding } from '@/workbench/account-standing';
@@ -57,6 +58,7 @@ export function copyableSections(provider: ProviderInfo | undefined, schema: Pro
 }
 
 export function CopyToAccounts({ provider, schema, from, profiles, page }: { provider: Provider; schema: ProviderSchema; from: string; profiles: ProfileChoice[]; page?: string }) {
+  const fieldId = useFieldIds();
   const info = useProvider(provider);
   const [open, setOpen] = useState(false);
   const [accounts, setAccounts] = useState<Set<string>>(new Set());
@@ -154,13 +156,13 @@ export function CopyToAccounts({ provider, schema, from, profiles, page }: { pro
                 {sections.map((s) => (
                   <li key={s.id} className="flex items-start gap-3 px-3 py-2">
                     <Checkbox
-                      id={`copy-section-${s.id}`}
+                      id={fieldId(`section-${s.id}`)}
                       className="mt-0.5"
                       checked={ticked.has(s.id)}
                       onCheckedChange={(c) => toggle(setTicked, s.id, c === true)}
                       data-testid={`copy-section-${s.id}`}
                     />
-                    <label htmlFor={`copy-section-${s.id}`} className="flex flex-1 cursor-pointer items-center gap-2 text-sm text-t-primary">
+                    <label htmlFor={fieldId(`section-${s.id}`)} className="flex flex-1 cursor-pointer items-center gap-2 text-sm text-t-primary">
                       <span className="flex-1 truncate">{s.label}</span>
                       <Tooltip label={s.hint}>
                         <Badge variant={s.effect === 'Merges' ? 'secondary' : 'outline'} size="sm">
@@ -178,12 +180,12 @@ export function CopyToAccounts({ provider, schema, from, profiles, page }: { pro
                 {others.map((p) => (
                   <li key={p.id} className="flex items-center gap-3 px-3 py-2">
                     <Checkbox
-                      id={`copy-to-${p.id}`}
+                      id={fieldId(`to-${p.id}`)}
                       checked={accounts.has(p.id)}
                       onCheckedChange={(c) => toggle(setAccounts, p.id, c === true)}
                       data-testid={`copy-to-${p.id}`}
                     />
-                    <label htmlFor={`copy-to-${p.id}`} className="flex flex-1 cursor-pointer items-center gap-2 text-sm text-t-primary">
+                    <label htmlFor={fieldId(`to-${p.id}`)} className="flex flex-1 cursor-pointer items-center gap-2 text-sm text-t-primary">
                       {accountLabel(p)}
                       <SignedOutMark standing={standing?.[p.id]} />
                     </label>

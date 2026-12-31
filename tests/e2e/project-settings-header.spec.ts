@@ -48,7 +48,7 @@ test.afterAll(async ({ playwright, baseURL }) => {
 async function changed(page: Page) {
   await page.route('**/api/settings/sift/enabled', (route) => route.fulfill({ json: { enabled: true, error: null } }));
   await page.goto(`/project?id=${id}&settings=project`);
-  await page.locator('#settings-summary').fill('Changed');
+  await page.getByLabel('Project summary').fill('Changed');
   await expect(page.getByTestId('project-settings-save')).toBeVisible();
   await page.waitForLoadState('networkidle');
 }

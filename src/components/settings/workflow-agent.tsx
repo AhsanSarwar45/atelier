@@ -16,8 +16,8 @@ export interface WorkflowAgent {
   effort?: string;
 }
 
-export function WorkflowAgentPicker({ id, agent, onChange, projectPath }: {
-  id: string;
+export function WorkflowAgentPicker({ testId, agent, onChange, projectPath }: {
+  testId: string;
   agent: WorkflowAgent | undefined;
   onChange: (agent: WorkflowAgent | undefined) => void;
   projectPath: string;
@@ -25,7 +25,7 @@ export function WorkflowAgentPicker({ id, agent, onChange, projectPath }: {
   const { options } = useAgentProviders((p) => providerCan([p], p.provider, 'accounts'), agent?.provider);
   return (
     <AgentPicker
-      id={id}
+      testId={testId}
       value={{ provider: agent?.provider ?? null, profile: agent?.profile_id ?? null, model: agent?.model ?? null, effort: agent?.effort ?? null }}
       providers={options}
       projectPath={projectPath}

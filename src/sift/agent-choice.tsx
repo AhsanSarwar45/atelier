@@ -19,7 +19,7 @@ export function AgentChoice({ name, agent, offered, onChange }: {
   const offer = offered.find((one) => one.provider === agent.provider);
   return (
     <AgentPicker
-      id={`sift-${(name ?? 'agent').toLowerCase()}`}
+      testId={`sift-${(name ?? 'agent').toLowerCase()}`}
       name={name}
       layout="grid"
       value={agent}

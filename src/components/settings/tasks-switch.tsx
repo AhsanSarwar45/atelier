@@ -15,6 +15,7 @@ import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { useFieldIds } from '@/hooks/use-field-ids';
 import { tasks as tasksApi, type TasksSetting, type TasksSettingName, type TasksSwitchState } from '@/lib/api';
 import { failure } from '@/workbench/grids/cell-detail';
 
@@ -54,6 +55,7 @@ function MergeBranch({ state, projectId, save }: {
   projectId?: string | null;
   save: (branch: string | null) => Promise<void>;
 }) {
+  const fieldId = useFieldIds();
   const saved = (projectId ? state.mergeBranch?.project : state.mergeBranch?.install) ?? '';
   const [draft, setDraft] = useState(saved);
   useEffect(() => setDraft(saved), [saved]);
@@ -63,9 +65,9 @@ function MergeBranch({ state, projectId, save }: {
     if (next !== saved) void save(next || null);
   };
   return (
-    <SettingRow label="Target branch" description="Empty uses the repository's default branch." htmlFor="merge-branch">
+    <SettingRow label="Target branch" description="Empty uses the repository's default branch." htmlFor={fieldId('merge-branch')}>
       <Input
-        id="merge-branch"
+        id={fieldId('merge-branch')}
         aria-label="Target branch"
         className="w-full sm:w-48"
         value={draft}

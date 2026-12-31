@@ -26,6 +26,7 @@ import { Panel } from '@/components/ui/panel';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { useFieldIds } from '@/hooks/use-field-ids';
 import { cn } from '@/lib/utils';
 import { ComposerEditor, ComposerFrame } from '@/workbench/composer-editor';
 import { commandFeed, mentionCompletions } from '@/workbench/composer-files';
@@ -79,6 +80,7 @@ export function WorkflowEditor({ id, workflows, commands, projectId, projectPath
   onSaved: (id: string) => void;
   onBack: () => void;
 }) {
+  const fieldId = useFieldIds();
   const isNew = id === NEW_WORKFLOW;
   const saved = useMemo(() => workflows.find((w) => w.id === id) ?? BLANK, [workflows, id]);
   const [draft, setDraft] = useState<Workflow>(() => structuredClone(saved));
@@ -257,19 +259,19 @@ export function WorkflowEditor({ id, workflows, commands, projectId, projectPath
       )}
 
       <SettingsGroup title="General" className="mt-6">
-        <SettingRow label="Name" htmlFor="workflow-name">
-          <Input id="workflow-name" value={draft.name} placeholder="Ticket to merge" onChange={(e) => edit((w) => ({ ...w, name: e.target.value }))} className="w-full sm:w-72" />
+        <SettingRow label="Name" htmlFor={fieldId('name')}>
+          <Input id={fieldId('name')} value={draft.name} placeholder="Ticket to merge" onChange={(e) => edit((w) => ({ ...w, name: e.target.value }))} className="w-full sm:w-72" />
         </SettingRow>
-        <SettingRow label="Enabled" htmlFor="workflow-enabled">
-          <Switch id="workflow-enabled" checked={draft.enabled} onCheckedChange={(enabled) => edit((w) => ({ ...w, enabled }))} />
+        <SettingRow label="Enabled" htmlFor={fieldId('enabled')}>
+          <Switch id={fieldId('enabled')} checked={draft.enabled} onCheckedChange={(enabled) => edit((w) => ({ ...w, enabled }))} />
         </SettingRow>
       </SettingsGroup>
 
       <SettingsGroup title="Agent">
-        <WorkflowAgentPicker id="workflow" agent={draft.agent} onChange={(agent) => edit((w) => ({ ...w, agent }))} projectPath={projectPath} />
-        <SettingRow label="Max concurrent runs" description="Additional runs are queued" htmlFor="workflow-max-concurrent">
+        <WorkflowAgentPicker testId="workflow" agent={draft.agent} onChange={(agent) => edit((w) => ({ ...w, agent }))} projectPath={projectPath} />
+        <SettingRow label="Max concurrent runs" description="Additional runs are queued" htmlFor={fieldId('max-concurrent')}>
           <Input
-            id="workflow-max-concurrent"
+            id={fieldId('max-concurrent')}
             type="number"
             min={1}
             inputMode="numeric"
@@ -282,12 +284,12 @@ export function WorkflowEditor({ id, workflows, commands, projectId, projectPath
       </SettingsGroup>
 
       <SettingsGroup title="Trigger">
-        <SettingRow label="Trigger" htmlFor="workflow-trigger">
+        <SettingRow label="Trigger" htmlFor={fieldId('trigger')}>
           <Select
             value={draft.trigger.kind}
             onValueChange={(kind) => edit((w) => ({ ...w, trigger: { ...w.trigger, kind: kind as Workflow['trigger']['kind'], every_minutes: kind === 'schedule' ? w.trigger.every_minutes ?? 10 : w.trigger.every_minutes } }))}
           >
-            <SelectTrigger id="workflow-trigger" aria-label="Trigger" className="w-full sm:w-72"><SelectValue /></SelectTrigger>
+            <SelectTrigger id={fieldId('trigger')} aria-label="Trigger" className="w-full sm:w-72"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="manual">Manual</SelectItem>
               <SelectItem value="schedule">Schedule</SelectItem>
@@ -295,10 +297,10 @@ export function WorkflowEditor({ id, workflows, commands, projectId, projectPath
           </Select>
         </SettingRow>
         {draft.trigger.kind === 'schedule' && (
-          <SettingRow label="Every" htmlFor="workflow-every">
+          <SettingRow label="Every" htmlFor={fieldId('every')}>
             <div className="flex items-center gap-2">
               <Input
-                id="workflow-every"
+                id={fieldId('every')}
                 type="number"
                 min={1}
                 inputMode="numeric"
@@ -310,9 +312,9 @@ export function WorkflowEditor({ id, workflows, commands, projectId, projectPath
             </div>
           </SettingRow>
         )}
-        <SettingRow label="Items command" description="Prints the items to work on as JSON" htmlFor="workflow-items" stack>
+        <SettingRow label="Items command" description="Prints the items to work on as JSON" htmlFor={fieldId('items')} stack>
           <Input
-            id="workflow-items"
+            id={fieldId('items')}
             value={draft.trigger.items ?? ''}
             placeholder="./scripts/list-items.sh"
             onChange={(e) => edit((w) => ({ ...w, trigger: { ...w.trigger, items: e.target.value || undefined } }))}
@@ -322,19 +324,19 @@ export function WorkflowEditor({ id, workflows, commands, projectId, projectPath
       </SettingsGroup>
 
       <SettingsGroup title="Worktree">
-        <SettingRow label="Branch" htmlFor="workflow-branch">
-          <Input id="workflow-branch" value={draft.setup.branch ?? ''} placeholder="{{item.branchName}}" onChange={(e) => edit((w) => ({ ...w, setup: { ...w.setup, branch: e.target.value || undefined } }))} className="w-full font-mono text-xs sm:w-72" />
+        <SettingRow label="Branch" htmlFor={fieldId('branch')}>
+          <Input id={fieldId('branch')} value={draft.setup.branch ?? ''} placeholder="{{item.branchName}}" onChange={(e) => edit((w) => ({ ...w, setup: { ...w.setup, branch: e.target.value || undefined } }))} className="w-full font-mono text-xs sm:w-72" />
         </SettingRow>
-        <SettingRow label="Base branch" htmlFor="workflow-base">
-          <Input id="workflow-base" value={draft.setup.base ?? ''} placeholder="main" onChange={(e) => edit((w) => ({ ...w, setup: { ...w.setup, base: e.target.value || undefined } }))} className="w-full font-mono text-xs sm:w-72" />
+        <SettingRow label="Base branch" htmlFor={fieldId('base')}>
+          <Input id={fieldId('base')} value={draft.setup.base ?? ''} placeholder="main" onChange={(e) => edit((w) => ({ ...w, setup: { ...w.setup, base: e.target.value || undefined } }))} className="w-full font-mono text-xs sm:w-72" />
         </SettingRow>
         <SettingRow
           label="Delete worktree after completion"
-          htmlFor="workflow-delete-worktree"
+          htmlFor={fieldId('delete-worktree')}
           description="When the run reaches Done, delete its worktree if it meets the cleanup conditions."
         >
           <Switch
-            id="workflow-delete-worktree"
+            id={fieldId('delete-worktree')}
             checked={draft.setup.delete_worktree_after_completion ?? true}
             onCheckedChange={(value) => edit((w) => ({ ...w, setup: { ...w.setup, delete_worktree_after_completion: value } }))}
           />
@@ -350,8 +352,8 @@ export function WorkflowEditor({ id, workflows, commands, projectId, projectPath
         )}
       </SettingsGroup>
 
-      <section aria-labelledby="workflow-stages" className="mb-8">
-        <h2 id="workflow-stages" className="mb-3 text-base font-semibold text-t-primary">Stages</h2>
+      <section aria-labelledby={fieldId('stages')} className="mb-8">
+        <h2 id={fieldId('stages')} className="mb-3 text-base font-semibold text-t-primary">Stages</h2>
         {draft.stages.length === 0 && (
           <p className="mb-3 text-sm text-t-muted">No stages yet</p>
         )}

@@ -14,6 +14,7 @@ import { Progress } from '@/components/ui/progress';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Row } from '@/components/ui/row';
 import { Switch } from '@/components/ui/switch';
+import { useFieldIds } from '@/hooks/use-field-ids';
 import { toast } from '@/hooks/use-toast';
 import { AccountRows } from '@/sift/accounts';
 import { AgentChoice } from '@/sift/agent-choice';
@@ -118,6 +119,7 @@ interface FieldsProps {
 }
 
 function GeneralFields({ settings, save }: FieldsProps) {
+  const fieldId = useFieldIds();
   const { notifications } = settings;
   return (
     <>
@@ -131,8 +133,8 @@ function GeneralFields({ settings, save }: FieldsProps) {
         <SettingRow label="Languages you understand" description="Videos in these languages are not translated">
           <Languages settings={settings} onChange={(languages) => save({ languages })} />
         </SettingRow>
-        <SettingRow label="Translate in the background" description="When disabled, a video is translated when you open it" htmlFor="sift-translate">
-          <Switch id="sift-translate" checked={settings.backgroundTranslation} onCheckedChange={(backgroundTranslation) => save({ backgroundTranslation })} />
+        <SettingRow label="Translate in the background" description="When disabled, a video is translated when you open it" htmlFor={fieldId('translate')}>
+          <Switch id={fieldId('translate')} checked={settings.backgroundTranslation} onCheckedChange={(backgroundTranslation) => save({ backgroundTranslation })} />
         </SettingRow>
       </SettingsGroup>
 
@@ -145,8 +147,8 @@ function GeneralFields({ settings, save }: FieldsProps) {
       </SettingsGroup>
 
       <SettingsGroup title="Notifications">
-        <SettingRow label="Notify about high scores" htmlFor="sift-notify">
-          <Switch id="sift-notify" checked={notifications.enabled} onCheckedChange={(enabled) => save({ notifications: { enabled } })} />
+        <SettingRow label="Notify about high scores" htmlFor={fieldId('notify')}>
+          <Switch id={fieldId('notify')} checked={notifications.enabled} onCheckedChange={(enabled) => save({ notifications: { enabled } })} />
         </SettingRow>
         <SettingRow label="Notify from score">
           <NumberField label="Notify from score" min={0} max={100} value={notifications.from} onChange={(from) => save({ notifications: { from } })} />
@@ -160,6 +162,7 @@ function GeneralFields({ settings, save }: FieldsProps) {
 }
 
 function AiFields({ settings, save }: FieldsProps) {
+  const fieldId = useFieldIds();
   const { ai, usage } = settings;
   const share = usageShare(usage);
   const shareText = share ? `Sift used ${share} with ${count(usage.videos ?? 0, 'video')}` : usage.known === false ? 'This account reports no weekly usage, so only the daily limit applies' : 'Pauses scoring until the account’s limit resets';
@@ -174,8 +177,8 @@ function AiFields({ settings, save }: FieldsProps) {
       </SettingsGroup>
 
       <SettingsGroup title="Limits">
-        <SettingRow label="Pause scoring" htmlFor="sift-paused">
-          <Switch id="sift-paused" checked={settings.paused} onCheckedChange={(paused) => save({ paused })} />
+        <SettingRow label="Pause scoring" htmlFor={fieldId('paused')}>
+          <Switch id={fieldId('paused')} checked={settings.paused} onCheckedChange={(paused) => save({ paused })} />
         </SettingRow>
         <SettingRow label="Daily limit">
           <NumberField label="Daily limit" unit="videos" min={0} max={1000} whole value={settings.dailyLimit} onChange={(dailyLimit) => save({ dailyLimit })} />

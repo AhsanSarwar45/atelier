@@ -42,6 +42,7 @@ import { ReadFailed } from '@/components/ui/read-failed';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
+import { useFieldIds } from '@/hooks/use-field-ids';
 import { useToast } from '@/hooks/use-toast';
 import * as api from '@/lib/api';
 import type { ChatNamePart, ProjectManifest } from '@/lib/api';
@@ -142,6 +143,7 @@ export function useProjectPage({
   onUpdated,
   onGone,
 }: ProjectPageProps): SettingsContents {
+  const fieldId = useFieldIds();
   const { toast } = useToast();
   const [name, setName] = useState(projectName);
   const [path, setPath] = useState(projectPath);
@@ -335,13 +337,13 @@ export function useProjectPage({
         {open === 'project' && (
           <>
             <SettingsGroup data-testid="project-general">
-              <SettingRow label="Name" htmlFor="settings-name">
-                <Input id="settings-name" value={name} onChange={(e) => setName(e.target.value)} className="w-full sm:w-72" />
+              <SettingRow label="Name" htmlFor={fieldId('name')}>
+                <Input id={fieldId('name')} value={name} onChange={(e) => setName(e.target.value)} className="w-full sm:w-72" />
               </SettingRow>
-              {pathField('Folder', 'settings-path', path, setPath, 'path')}
+              {pathField('Folder', fieldId('path'), path, setPath, 'path')}
               {manifest && (
-                <SettingRow label="Summary" htmlFor="settings-summary" stack>
-                  <Input id="settings-summary" aria-label="Project summary" value={manifest.project.summary} onChange={(e) => patch('project', { summary: e.target.value })} />
+                <SettingRow label="Summary" htmlFor={fieldId('summary')} stack>
+                  <Input id={fieldId('summary')} aria-label="Project summary" value={manifest.project.summary} onChange={(e) => patch('project', { summary: e.target.value })} />
                 </SettingRow>
               )}
             </SettingsGroup>
@@ -425,7 +427,6 @@ export function useProjectPage({
                   <label className="mt-4 block">
                     <span className="sr-only">Project instructions</span>
                     <Textarea
-                      id="settings-instructions"
                       className="min-h-[max(24rem,calc(100dvh-22rem))] font-mono text-sm leading-relaxed"
                       value={instructions}
                       onChange={(e) => setInstructions(e.target.value)}

@@ -38,8 +38,8 @@ async function open(page: Page, url: string, ready: Locator) {
 }
 
 test('switches and checkboxes stay beside their words on a phone', async ({ page }) => {
-  await open(page, '/settings?section=notifications', page.locator('#notify-permission'));
-  for (const id of ['#notify-permission', '#notify-worker', '#notify-finished']) {
+  await open(page, '/settings?section=notifications', page.locator('[id$="-permission"]'));
+  for (const id of ['[id$="-permission"]', '[id$="-worker"]', '[id$="-finished"]']) {
     const at = await besideWords(page.locator(id));
     expect(at.under, `${id} drops under its words`).toBe(false);
     expect(at.right).toBeLessThan(20);
@@ -63,7 +63,7 @@ test('a select and a text box still take the full width under their words', asyn
   try {
     for (const [section, field] of [
       ['task-types', page.getByRole('combobox', { name: 'Use tasks' })],
-      ['project', page.locator('#settings-name')],
+      ['project', page.getByLabel('Name', { exact: true })],
     ] as const) {
       await open(page, `/project?id=${id}&settings=${section}`, field);
       const at = await besideWords(field);
@@ -104,8 +104,8 @@ test('placeholders fit and path fields show the program name on a phone', async 
   expect(await placeholderFits(page.getByTestId('memory-limit'))).toBe(true);
   await page.screenshot({ path: join(results, 'memory.png') });
 
-  await open(page, '/settings?section=general', page.locator('#terminal-shell'));
-  expect(await placeholderFits(page.locator('#terminal-shell'))).toBe(true);
+  await open(page, '/settings?section=general', page.locator('[id$="-shell"]'));
+  expect(await placeholderFits(page.locator('[id$="-shell"]'))).toBe(true);
   await page.screenshot({ path: join(results, 'general.png') });
 
   await open(page, '/settings?section=updates', page.getByTestId('tool-git'));

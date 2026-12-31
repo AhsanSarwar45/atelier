@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 const draw = (value: AgentValue, onChange = vi.fn()) => {
-  render(<AgentPicker id="work" name="Work" value={value} onChange={onChange} providers={PROVIDERS} unset="Automatic (One)" />);
+  render(<AgentPicker testId="work" name="Work" value={value} onChange={onChange} providers={PROVIDERS} unset="Automatic (One)" />);
   return onChange;
 };
 async function pick(field: string, choice: string) {

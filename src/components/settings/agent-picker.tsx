@@ -17,6 +17,7 @@ import { SettingIcon } from '@/components/settings/setting-icon';
 import { useProviderModels } from '@/components/settings/use-provider-models';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useFieldIds } from '@/hooks/use-field-ids';
 import type { ProviderDefaultsReply } from '@/workbench/model-rows';
 import { SYSTEM_PROFILE, type Provider } from '@/workbench/protocol';
 import { ProviderIcon } from '@/workbench/provider-icon';
@@ -71,8 +72,9 @@ function useAccountDefaults(provider: Provider | null, profile: string | null, k
   return known !== undefined ? known : read?.of === key ? read.is : null;
 }
 
-function Choose({ id, label, value, options, unset, onChange, className }: {
+function Choose({ id, testId, label, value, options, unset, onChange, className }: {
   id: string;
+  testId: string;
   label: string;
   value: string | null;
   options: { value: string; label: string; icon?: ReactNode }[];
@@ -85,7 +87,7 @@ function Choose({ id, label, value, options, unset, onChange, className }: {
   const listed = value && !options.some((o) => o.value === value) ? [...options, { value, label: value }] : options;
   return (
     <Select value={value ?? (unset ? UNSET : '')} onValueChange={(next) => next && onChange(next === UNSET ? null : next)}>
-      <SelectTrigger id={id} aria-label={label} className={className} data-testid={id}>
+      <SelectTrigger id={id} aria-label={label} className={className} data-testid={testId}>
         <SelectValue placeholder="Select" />
       </SelectTrigger>
       <SelectContent>
@@ -120,9 +122,9 @@ function Field({ grid, label, htmlFor, children }: { grid: boolean; label: strin
   );
 }
 
-export function AgentPicker({ id, name, value, onChange, providers, unset, layout = 'rows', projectPath, defaults, withoutModel = false, required = [], models: known = [], hasEffort = () => true }: {
-  /** Starts the id and test id of each field: `<id>-provider`, `<id>-model`, `<id>-effort`. */
-  id: string;
+export function AgentPicker({ testId, name, value, onChange, providers, unset, layout = 'rows', projectPath, defaults, withoutModel = false, required = [], models: known = [], hasEffort = () => true }: {
+  /** Starts the test id of each field: `<testId>-provider`, `<testId>-model`, `<testId>-effort`. */
+  testId: string;
   /** The work the agent does, which starts each field's accessible name. */
   name?: string;
   value: AgentValue;
@@ -146,6 +148,7 @@ export function AgentPicker({ id, name, value, onChange, providers, unset, layou
   /** Whether a model takes an effort. */
   hasEffort?: (model: string | null) => boolean;
 }) {
+  const fieldId = useFieldIds();
   const all = useProviders();
   const { provider, profile, model, effort } = value;
   const offered = useProviderModels(withoutModel ? null : provider, profile, projectPath, model);
@@ -164,9 +167,10 @@ export function AgentPicker({ id, name, value, onChange, providers, unset, layou
 
   const fields = (
     <>
-      <Field grid={grid} label="Provider" htmlFor={`${id}-provider`}>
+      <Field grid={grid} label="Provider" htmlFor={fieldId('provider')}>
         <Choose
-          id={`${id}-provider`}
+          id={fieldId('provider')}
+          testId={`${testId}-provider`}
           label={called('provider')}
           className={width}
           value={provider}
@@ -191,9 +195,10 @@ export function AgentPicker({ id, name, value, onChange, providers, unset, layou
         </Field>
       )}
       {provider && !withoutModel && (
-        <Field grid={grid} label="Model" htmlFor={`${id}-model`}>
+        <Field grid={grid} label="Model" htmlFor={fieldId('model')}>
           <Choose
-            id={`${id}-model`}
+            id={fieldId('model')}
+            testId={`${testId}-model`}
             label={called('model')}
             className={width}
             value={model}
@@ -204,9 +209,10 @@ export function AgentPicker({ id, name, value, onChange, providers, unset, layou
         </Field>
       )}
       {provider && !withoutModel && hasEffort(model) && (
-        <Field grid={grid} label="Effort" htmlFor={`${id}-effort`}>
+        <Field grid={grid} label="Effort" htmlFor={fieldId('effort')}>
           <Choose
-            id={`${id}-effort`}
+            id={fieldId('effort')}
+            testId={`${testId}-effort`}
             label={called('effort')}
             className={width}
             value={effort}

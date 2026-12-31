@@ -7,6 +7,7 @@ import { BatteryCharging, Bell, ExternalLink, Send } from 'lucide-react';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { useFieldIds } from '@/hooks/use-field-ids';
 import {
   type AndroidAppStatus,
   tellAndroidApp,
@@ -42,6 +43,7 @@ export function NotificationSettings() {
 }
 
 function KindRows({ kinds }: { kinds: NotificationKind[] }) {
+  const fieldId = useFieldIds();
   const { preferences, save } = useNotificationPreferences();
 
   const choose = (kind: string, checked: boolean) => {
@@ -54,8 +56,8 @@ function KindRows({ kinds }: { kinds: NotificationKind[] }) {
   };
 
   return kinds.map(({ kind, label, description }) => (
-    <SettingRow key={kind} label={label} description={description} htmlFor={`notify-${kind}`}>
-      <Checkbox id={`notify-${kind}`} checked={!preferences.off.includes(kind)} onCheckedChange={(checked) => choose(kind, checked === true)} />
+    <SettingRow key={kind} label={label} description={description} htmlFor={fieldId(kind)}>
+      <Checkbox id={fieldId(kind)} checked={!preferences.off.includes(kind)} onCheckedChange={(checked) => choose(kind, checked === true)} />
     </SettingRow>
   ));
 }

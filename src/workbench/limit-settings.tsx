@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Switch } from '@/components/ui/switch';
+import { useFieldIds } from '@/hooks/use-field-ids';
 import { limitSettings, saveLimitSettings, type LimitSettings as Settings } from '@/lib/api';
 import { UsageStopSettings } from '@/workbench/usage-stop-settings';
 
@@ -25,6 +26,7 @@ function complete(settings: Settings): Settings {
 }
 
 export function LimitSettings() {
+  const fieldId = useFieldIds();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -83,10 +85,10 @@ export function LimitSettings() {
         <SettingRow
           label="Resume automatically"
           description="Chats stopped by a usage limit or a stop level continue once usage allows."
-          htmlFor="limit-auto-resume"
+          htmlFor={fieldId('auto-resume')}
         >
           <Switch
-            id="limit-auto-resume"
+            id={fieldId('auto-resume')}
             data-testid="limit-auto-resume"
             checked={settings.autoResume}
             disabled={saving}
