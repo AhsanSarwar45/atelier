@@ -264,8 +264,9 @@ function AddToMessage({ image, onAdded }: { image: ImagePayload; onAdded: () => 
  * `actions` is the row of `ViewerAction`s below a single image. Without it an
  * image can be added to the message, where there is one.
  */
-export function ImageViewer({ image, onClose, children, actions }: {
+export function ImageViewer({ image, onClose, children, actions, onOpen }: {
   image: LookableImage;
+  onOpen?: (node: HTMLImageElement | null) => Animation | undefined;
   onClose: () => void;
   children?: ReactNode;
   actions?: ReactNode;
@@ -283,15 +284,11 @@ export function ImageViewer({ image, onClose, children, actions }: {
   const [comparisonMode, setComparisonMode] = useState<ImageComparison['mode'] | null>(comparison?.mode ?? null);
   const single: ImagePayload | null = 'mode' in image ? null : image;
   const label = comparison ? `${comparison.before.alt} and ${comparison.after.alt}` : single?.alt;
-  const motion = useImageMotion(viewer, image, comparisonMode);
-  const close = () => {
-    motion.close();
-    onClose();
-  };
+  const motion = useImageMotion(viewer, image, comparisonMode, onOpen);
   const addable = useContext(AddImageContext) !== null;
   const row = single && (actions ?? (addable && <AddToMessage image={single} onAdded={onClose} />));
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent ref={viewer} shape="screen" still hideClose overlayClassName={row ? 'bg-black sm:bg-black/80' : 'bg-black/80'} aria-describedby={undefined} aria-label={label || 'Image'} data-testid="image-viewer" className={cn('flex h-full w-full flex-col items-center justify-center p-2 pt-16 sm:p-6 sm:pt-16', row ? 'pb-28 sm:pb-28' : 'pb-16 sm:pb-16')}
         onWheelCapture={motion.cancel}
         onPointerDownCapture={e => { if (!(e.target as Element).closest('button')) motion.cancel(); }}>
@@ -310,7 +307,7 @@ export function ImageViewer({ image, onClose, children, actions }: {
         </ImageMenuArea>
         {row && <div data-testid="image-viewer-actions" className="absolute inset-x-0 bottom-4 z-20 flex justify-center gap-4">{row}</div>}
         {children}
-        <Button variant="media" mode="icon" size="sm" aria-label="Close the image" data-testid="image-viewer-close" className="absolute right-4 top-4 z-20" onClick={close}><X /></Button>
+        <Button variant="media" mode="icon" size="sm" aria-label="Close the image" data-testid="image-viewer-close" className="absolute right-4 top-4 z-20" onClick={onClose}><X /></Button>
       </DialogContent>
     </Dialog>
   );
