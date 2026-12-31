@@ -28,12 +28,13 @@ import { Gauge, X } from 'lucide-react';
 
 import { Badge, BadgeDot } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Overlay, overlayPanel } from '@/components/ui/overlay';
+import { overlayPanel } from '@/components/ui/overlay';
 import { Panel } from '@/components/ui/panel';
 import { Progress } from '@/components/ui/progress';
 import { Tooltip } from '@/components/ui/tooltip';
 import { request } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { BadgePanel, type BadgeAnchor } from '@/workbench/badge-panel';
 import type { Inside, TokenUsage, Weight, WindowNow } from '@/workbench/context-breakdown';
 import { reads, TIGHT } from '@/workbench/context-window';
 import type { Split, TaskSpend } from '@/workbench/task-spend';
@@ -361,7 +362,7 @@ function Missing({ note, testId }: { note: string; testId: string }) {
   );
 }
 
-export function TokenView({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
+export function TokenView({ sessionId, onClose, anchor }: { anchor?: BadgeAnchor; sessionId: string; onClose: () => void }) {
   const [usage, setUsage] = useState<TokenUsage | null>(null);
   const [broke, setBroke] = useState(false);
 
@@ -381,7 +382,7 @@ export function TokenView({ sessionId, onClose }: { sessionId: string; onClose: 
   }, [sessionId]);
 
   return (
-    <Overlay testId="token-view" label="Tokens" onClose={onClose}>
+    <BadgePanel wide anchor={anchor} testId="token-view" label="Tokens" onClose={onClose}>
       {/* The panel stands where the screen ends and scrolls inside itself. It
           used to be one growing box with `overflow-y-auto` and no limit, so a
           long chat's usage ran off the bottom of the window with its last
@@ -412,7 +413,7 @@ export function TokenView({ sessionId, onClose }: { sessionId: string; onClose: 
         )}
         </div>
       </div>
-    </Overlay>
+    </BadgePanel>
   );
 }
 
@@ -429,10 +430,12 @@ export function ContextChip({
   used,
   window: room,
   onOpen,
+  expanded = false,
 }: {
   used: number;
   window: number;
-  onOpen: () => void;
+  onOpen: (button: HTMLButtonElement) => void;
+  expanded?: boolean;
 }) {
   return (
     // The hook sits on the pill, not on the button inside it: the line above a
@@ -457,7 +460,9 @@ export function ContextChip({
           data-testid="context-chip-open"
           aria-label={`Context usage: ${used.toLocaleString()} of ${room.toLocaleString()} tokens`}
           className="gap-1"
-          onClick={onOpen}
+          aria-haspopup="dialog"
+          aria-expanded={expanded}
+          onClick={event => onOpen(event.currentTarget)}
         >
           {/* Its own mark, like the coins on the cost chip beside it: three bare
               numbers in a row on one line read as one number. */}

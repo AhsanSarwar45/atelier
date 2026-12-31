@@ -10,6 +10,7 @@ import { Frame } from '@/sift/bar';
 import { CreatorPage, Creators } from '@/sift/creators';
 import { Library } from '@/sift/library';
 import { SearchField } from '@/sift/search';
+import { useSectionMotion } from '@/sift/section-motion';
 import { ABOVE_SECTIONS, SECTIONS, SectionTabs } from '@/sift/sections';
 import { Notices, Status } from '@/sift/status';
 import { useTitle } from '@/sift/title';
@@ -35,6 +36,7 @@ export function Home() {
   const section = useAddress();
   const { view, creator, q, sort } = section.address;
   const { open, choose } = section;
+  const motion = useSectionMotion(view);
   const label = SECTIONS.find((one) => one.view === view)!.label;
   // A creator's page names itself.
   useTitle(creator ? null : label);
@@ -51,10 +53,13 @@ export function Home() {
   );
 
   return (
-    <Tabs value={view} onValueChange={(next) => open({ view: next as View })} className="contents">
+    <Tabs value={view} onValueChange={(next) => {
+      motion.select(next as View);
+      open({ view: next as View });
+    }} className="contents">
       <Frame sections={<SectionTabs />} search={<SearchField label={creators ? 'Search creators' : 'Search videos'} value={here ? q : ''} onChange={search} />} end={<Status />}>
         <Notices />
-        <main className={cn('flex min-h-0 flex-1 flex-col', ABOVE_SECTIONS)}>
+        <main ref={motion.main} className={cn('flex min-h-0 flex-1 flex-col', ABOVE_SECTIONS)}>
           <h1 className="sr-only">{label}</h1>
           {SECTIONS.map(({ view: value }) => (
             <TabsContent key={value} value={value} className="mt-0 min-h-0 flex-1 flex-col data-[state=active]:flex">

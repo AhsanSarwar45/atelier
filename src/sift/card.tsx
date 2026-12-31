@@ -44,7 +44,7 @@ const RISES = cn(
   'motion-reduce:transform-none',
 );
 export function RaisedCard({ children }: { children: ReactNode }) {
-  return <Panel asChild tone="raised" inset="none" className={RISES}>{children}</Panel>;
+  return <Panel asChild data-sift-card="" tone="raised" inset="none" className={RISES}>{children}</Panel>;
 }
 const PRESSED = 'has-[.opens:active]:translate-y-0 has-[.opens:active]:scale-[0.985]';
 const OPENS = 'opens after:absolute after:inset-0';

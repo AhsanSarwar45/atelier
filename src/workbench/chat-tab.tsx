@@ -1895,7 +1895,11 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     [gitOpen, flipGit],
   );
   /** The ways in that live in this tab, each a full-screen panel. */
-  const [showing, setShowing] = useState<'search' | 'usage' | 'tokens' | 'new-chat' | 'switch-provider' | 'fork' | null>(null);
+  type BadgeSelection = { kind: 'usage' | 'tokens'; current: HTMLButtonElement };
+  const [showing, setShowing] = useState<'search' | BadgeSelection | 'new-chat' | 'switch-provider' | 'fork' | null>(null);
+  const badge = typeof showing === 'object' ? showing : null;
+  const toggleBadge = (kind: BadgeSelection['kind'], button: HTMLButtonElement) =>
+    setShowing(previous => typeof previous === 'object' && previous?.current === button ? null : { kind, current: button });
   /**
    * The chat being moved to another provider. The dialog is the New chat one:
    * a chat moves by starting over on the agent and account picked there, with
@@ -2970,9 +2974,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   const panels = useMemo(() => (
     <>
       {showing === 'search' && <SearchPanel projectId={projectId} projectPath={projectPath} onClose={() => setShowing(null)} />}
-      {showing === 'usage' && <UsageView provider={sessionProvider} profile={view.profile} onClose={() => setShowing(null)} />}
-      {showing === 'tokens' && sessionId && (
-        <TokenView sessionId={sessionId} onClose={() => setShowing(null)} />
+      {badge?.kind === 'usage' && <UsageView anchor={badge} provider={sessionProvider} profile={view.profile} onClose={() => setShowing(null)} />}
+      {badge?.kind === 'tokens' && sessionId && (
+        <TokenView anchor={badge} sessionId={sessionId} onClose={() => setShowing(null)} />
       )}
       <Dialog
         open={showing === 'new-chat' || showing === 'switch-provider' || showing === 'fork'}
@@ -3147,7 +3151,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       </Dialog>
     </>
   // eslint-disable-next-line react-hooks/exhaustive-deps -- kept as it was
-  ), [accounts, confirmFork, confirmSwitch, forkPending, moving, newAccount, newAccounts, newAccountsUnread, newProvider, newStanding, newProviderAvailable, newChatDefault, newChatDefaults.profiles, newWhere, projectId, projectPath, providers, sessionProvider, sessionId, setNewChatDefault, setNewChatProfile, showing, start, starting, switchError, view.profile, whereMissing]);
+  ), [accounts, badge, confirmFork, confirmSwitch, forkPending, moving, newAccount, newAccounts, newAccountsUnread, newProvider, newStanding, newProviderAvailable, newChatDefault, newChatDefaults.profiles, newWhere, projectId, projectPath, providers, sessionProvider, sessionId, setNewChatDefault, setNewChatProfile, showing, start, starting, switchError, view.profile, whereMissing]);
 
   const chatList = useMemo(() => (
     <>
@@ -3375,10 +3379,11 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             <ContextChip
               used={view.context.used}
               window={view.context.window}
-              onOpen={() => setShowing('tokens')}
+              expanded={badge?.kind === 'tokens'}
+              onOpen={button => toggleBadge('tokens', button)}
             />
           )}
-          <PlanChip usage={plan} onOpen={() => setShowing('usage')} />
+          <PlanChip usage={plan} expanded={badge?.kind === 'usage' ? badge.current.dataset.window : undefined} onOpen={button => toggleBadge('usage', button)} />
         </div>
       </ChipRow>
 
@@ -3389,7 +3394,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       )}
     </>
   // eslint-disable-next-line react-hooks/exhaustive-deps -- kept as it was
-  ), [checklist, facts, plan, projectPath, sessionProvider, sessionId, sessionProfileName, view.context, view.menu.sharedLibrary, workflowStage]);
+  ), [badge, checklist, facts, plan, projectPath, sessionProvider, sessionId, sessionProfileName, view.context, view.menu.sharedLibrary, workflowStage]);
 
   const queuedList = useMemo(() => (
     <>
@@ -4047,6 +4052,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             mentions={mentions}
             onLook={setLooking}
             pane={pane}
+            atBottom={atTheEnd}
             onOlder={view.loadOlder}
             target={target}
             onArrived={arrived}
