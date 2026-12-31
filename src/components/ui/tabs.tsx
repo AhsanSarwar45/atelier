@@ -126,6 +126,7 @@ const TabsTrigger = React.forwardRef<
   return (
     <div
       data-slot="tab"
+      data-tab-value={props.value}
       className={cn(
         "group/tab flex shrink-0 items-center",
         variant === "strip" &&

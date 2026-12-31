@@ -113,7 +113,7 @@ function Fold({ row, folds, at, onSeek, title, line, current = false, children }
           )}
         </div>
         {children && (
-          <CollapsibleContent className={cn('px-2 pb-3 text-sm leading-relaxed text-t-secondary duration-200 data-[state=open]:animate-in data-[state=open]:fade-in data-[state=open]:slide-in-from-top-1 motion-reduce:animate-none', at !== undefined && 'pl-[4.75rem]')}>
+          <CollapsibleContent className={cn('px-2 pb-3 text-sm leading-relaxed text-t-secondary', at !== undefined && 'pl-[4.75rem]')}>
             {children}
           </CollapsibleContent>
         )}

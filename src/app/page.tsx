@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 
 
@@ -21,6 +21,7 @@ import { PRODUCT_NAME } from "@/lib/identity";
 import { WorkbenchStatus } from "@/workbench/globals";
 
 export default function ProjectsPage() {
+  const addProject = useRef<HTMLButtonElement>(null);
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
@@ -77,7 +78,7 @@ export default function ProjectsPage() {
     // One bar here too, and only the list beneath it scrolls: what is waiting
     // on the user has to be on the screen they start from as well.
     <Shell bar={<><span className="font-heading text-sm font-semibold">{PRODUCT_NAME}</span><WorkbenchStatus /></>}>
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface-base pb-[--mini-player]">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable] bg-surface-base pb-[--mini-player]">
       {/* Hero Section - pushed down with padding. The padding and heading
           shrink below sm: at phone height, the full-size hero left room for
           barely one card (bw-81wt.2) — the desktop numbers are untouched. */}
@@ -92,7 +93,7 @@ export default function ProjectsPage() {
               with the search box beneath the title rather than floating above
               it. On a phone it takes the full width, above the search. */}
           <div className="mb-3 flex flex-col-reverse gap-3 sm:flex-row sm:items-center">
-            {projects.length > 0 && (
+            {isLoading && !projects.length ? <Skeleton className="h-11 sm:h-9 sm:flex-1" /> : projects.length > 0 && (
               <div className="relative sm:flex-1">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-t-muted" aria-hidden="true" />
                 <Input
@@ -105,7 +106,7 @@ export default function ProjectsPage() {
                 />
               </div>
             )}
-            <Button variant="mono" size="md" onClick={() => setIsAddDialogOpen(true)} className="w-full sm:ml-auto sm:w-auto">
+            <Button ref={addProject} variant="mono" size="md" onClick={() => setIsAddDialogOpen(true)} className="w-full sm:ml-auto sm:w-auto">
               <Plus aria-hidden="true" />
               Add Project
             </Button>
@@ -142,28 +143,24 @@ export default function ProjectsPage() {
                       </Badge>
                     );
                   })}
-                  {hasActiveFilters && (
-                    <Button
-                      type="button"
-                      variant="dim"
-                      size="xs"
-                      onClick={clearFilters}
-                      className="ml-2"
-                      aria-label="Clear all filters"
-                    >
-                      <X className="h-3 w-3" aria-hidden="true" />
-                      Clear
-                    </Button>
-                  )}
+                  <Button
+                    type="button"
+                    variant="dim"
+                    size="xs"
+                    onClick={clearFilters}
+                    className={hasActiveFilters ? "ml-2" : "invisible ml-2"}
+                    aria-label="Clear all filters"
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                    Clear
+                  </Button>
                 </div>
               )}
 
-              {/* Results count when filtering */}
-              {hasActiveFilters && (
-                <p className="text-xs text-t-muted">
-                  Showing {filteredProjects.length} of {projects.length} project{projects.length !== 1 ? "s" : ""}
-                </p>
-              )}
+              {/* Keep the first matching card under the pointer when filtering. */}
+              <p className="min-h-4 text-xs text-t-muted" aria-live="polite">
+                {hasActiveFilters && <>Showing {filteredProjects.length} of {projects.length} project{projects.length !== 1 ? "s" : ""}</>}
+              </p>
             </div>
           )}
 
@@ -253,6 +250,7 @@ export default function ProjectsPage() {
 
       {/* Add Project Dialog */}
       <AddProjectDialog
+        trigger={addProject}
         open={isAddDialogOpen}
         onOpenChange={setIsAddDialogOpen}
         onInitialized={refetch}

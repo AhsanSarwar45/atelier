@@ -1428,7 +1428,7 @@ const ProjectChats = memo(function ProjectChats({
   return (
     <aside
       data-testid="chat-sidebar"
-      className="flex h-full min-h-0 w-72 shrink-0 flex-col border-r border-border/60 md:w-full"
+      className="flex h-full min-h-0 w-72 shrink-0 flex-col border-r border-border/60 md:w-[var(--chat-left-rail-width,100%)]"
     >
       {/*
         Search, the "everything" switch and New Chat all live here now — they
@@ -1439,11 +1439,6 @@ const ProjectChats = memo(function ProjectChats({
       */}
       {header}
 
-      {pending && fetched.length === 0 && (
-        <div role="status" className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
-          <Spinner /> Loading chats…
-        </div>
-      )}
       <div className="relative z-10 h-0">
         <RefreshStatus active={pending && fetched.length > 0}>Refreshing chats…</RefreshStatus>
       </div>
@@ -1490,6 +1485,11 @@ const ProjectChats = memo(function ProjectChats({
         </DialogContent>
       </Dialog>
       <div ref={list} data-testid="chat-list" className="min-h-0 flex-1 overflow-y-auto">
+        {pending && fetched.length === 0 && (
+          <div role="status" className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
+            <Spinner /> Loading chats…
+          </div>
+        )}
         {groups.map((group) => (
           <div key={group.heading}>
             <div

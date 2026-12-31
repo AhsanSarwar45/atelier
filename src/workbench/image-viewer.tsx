@@ -3,6 +3,7 @@
 import { useContext, useRef, useState, type ReactNode, type Ref } from 'react';
 
 import { GripVertical, ImagePlus, Minus, Plus, RotateCcw, X, type LucideIcon } from 'lucide-react';
+import { flushSync } from 'react-dom';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -284,6 +285,12 @@ export function ImageViewer({ image, onClose, children, actions }: {
   const single: ImagePayload | null = 'mode' in image ? null : image;
   const label = comparison ? `${comparison.before.alt} and ${comparison.after.alt}` : single?.alt;
   const motion = useImageMotion(viewer, image, comparisonMode);
+  const interruptZoom = () => {
+    const displayed = motion.interrupt();
+    // Update the pointer handlers and the native wheel listener before
+    // this same event reaches the viewport. Direct input skips this render.
+    if (displayed) flushSync(() => setTransform(displayed));
+  };
   const close = () => {
     motion.close();
     onClose();
@@ -293,8 +300,8 @@ export function ImageViewer({ image, onClose, children, actions }: {
   return (
     <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
       <DialogContent ref={viewer} shape="screen" still hideClose overlayClassName={row ? 'bg-black sm:bg-black/80' : 'bg-black/80'} aria-describedby={undefined} aria-label={label || 'Image'} data-testid="image-viewer" className={cn('flex h-full w-full flex-col items-center justify-center p-2 pt-16 sm:p-6 sm:pt-16', row ? 'pb-28 sm:pb-28' : 'pb-16 sm:pb-16')}
-        onWheelCapture={motion.cancel}
-        onPointerDownCapture={e => { if (!(e.target as Element).closest('button')) motion.cancel(); }}>
+        onWheelCapture={interruptZoom}
+        onPointerDownCapture={e => { if (!(e.target as Element).closest('button')) interruptZoom(); }}>
         <DialogTitle className="sr-only">{label || 'Image'}</DialogTitle>
         <Controls transform={transform} onChange={next => { motion.zoom(next); setTransform(next); }} />
         {comparison && <Panel asChild tone="media" inset="bar">

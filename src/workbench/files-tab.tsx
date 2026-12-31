@@ -142,14 +142,15 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
   const router = useRouter();
   const params = useSearchParams();
   const openSearch = useOpenSearch();
-  const [width, setWidth] = useState(DEFAULT_PANEL_WIDTH);
+  const [width, setWidth] = useState(() => rememberedPanelWidth(FILES_RAIL_WIDTH));
   const [trees, setTrees] = useState<GitTree[]>([]);
   const [remembered, setRemembered] = useState<string | null>(null);
 
   // Whether the tree is showing. It only decides anything below `md`, where the
   // rail is a sheet; above it the rail is a column and the CSS keeps it drawn
   // whatever this says.
-  const [railOpen, setRailOpen] = useState(false);
+  // On a phone, open the tree only when there is no file to read.
+  const [railOpen, setRailOpen] = useState(() => !isPhoneScreen() || !file);
   useShutOnNavigation(useCallback(() => setRailOpen(false), []));
   /*
    * The column on the other edge, which is the chat's own — the same switch,
@@ -175,22 +176,6 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
    */
   const showDiff = diffTab !== null;
   const openCommit = diffTab?.commit ?? null;
-  // The file the tab was opened on, read once: putting `file` in the effect
-  // below would throw the sheet open again on every file the user picks.
-  const openedOn = useRef(file);
-
-  useEffect(() => {
-    // A phone that arrived with a file to read starts shut — the sheet would
-    // otherwise lie over the very file the address named. A phone that arrived
-    // with none starts open, because the alternative is a tab that opens on
-    // "Select a file" with the file list hidden.
-    setRailOpen(!isPhoneScreen() || !openedOn.current);
-  }, []);
-
-  useEffect(() => {
-    setWidth(rememberedPanelWidth(FILES_RAIL_WIDTH));
-  }, []);
-
   const changeWidth = useCallback((next: number) => {
     setWidth(next);
     localStorage.setItem(FILES_RAIL_WIDTH, String(Math.round(next)));

@@ -113,8 +113,11 @@ function measureList(parent: HTMLElement | null, attribute: string) {
   if (!parent || !motionAllowed()) return;
   const positions = () => Array.from(parent.querySelectorAll<HTMLElement>(`[${attribute}]`),
     node => ({ key: node.getAttribute(attribute)!, node, box: node.getBoundingClientRect() }));
-  const before = new Map(positions().map(({ key, box }) => [key, box]));
+  const original = positions();
+  const before = new Map(original.map(({ key, box }) => [key, box]));
   return (action: string) => {
+    // Measure the destination without a previous reorder's remaining offset.
+    for (const { node } of original) playing.get(node)?.cancel();
     const bounds = parent.getBoundingClientRect();
     for (const { key, node, box } of positions()) {
       if (box.bottom < bounds.top || box.top > bounds.bottom || box.right < bounds.left || box.left > bounds.right) continue;

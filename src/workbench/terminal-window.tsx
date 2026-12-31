@@ -56,6 +56,7 @@ import { Maximize2, Minimize2, X } from 'lucide-react';
 
 import { ToolButton } from '@/components/shell';
 import { FloatingWindow } from '@/components/ui/floating-window';
+import { animateAction, motionAllowed } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 
 /** Where the window is and how big it is, in pixels from the top left of the page. */
@@ -224,6 +225,14 @@ export function TerminalWindow({
     pointerId: number;
   } | null>(null);
   const panel = useRef<HTMLDivElement | null>(null);
+  const resizing = useRef<Animation>();
+  const stopResize = useCallback(() => {
+    const node = panel.current;
+    if (!node || resizing.current?.playState !== 'running') return rect;
+    const { x, y, width, height } = node.getBoundingClientRect();
+    resizing.current.cancel();
+    return { x, y, width, height };
+  }, [rect]);
 
   // Nothing is drawn until the page is real. The window lives in the body, and
   // the body is not there when Next renders this on the server; deciding that
@@ -247,6 +256,7 @@ export function TerminalWindow({
   // one only has to still be reachable.
   useEffect(() => {
     const onResize = () => {
+      resizing.current?.cancel();
       const view = viewportNow();
       setRect((current) =>
         filled ? { x: 0, y: 0, width: view.width, height: view.height } : clampToViewport(current, view),
@@ -284,13 +294,20 @@ export function TerminalWindow({
 
   const toggleFill = useCallback(() => {
     const view = viewportNow();
-    if (remembered) {
-      setRect(clampToViewport(remembered, view));
-      setRemembered(null);
-      return;
+    const next = remembered ? clampToViewport(remembered, view) : { x: 0, y: 0, width: view.width, height: view.height };
+    const node = panel.current;
+    if (node && motionAllowed()) {
+      // Animate the bounds so the controls and terminal text keep their size.
+      const from = node.getBoundingClientRect();
+      if (from.width && from.height) {
+        resizing.current = animateAction(node, 'terminal-resize', [
+          { left: `${from.x}px`, top: `${from.y}px`, width: `${from.width}px`, height: `${from.height}px` },
+          { left: `${next.x}px`, top: `${next.y}px`, width: `${next.width}px`, height: `${next.height}px` },
+        ]);
+      }
     }
-    setRemembered(rect);
-    setRect({ x: 0, y: 0, width: view.width, height: view.height });
+    setRemembered(remembered ? null : rect);
+    setRect(next);
   }, [remembered, rect]);
 
   const grab = (edge: WindowEdge | null) => (event: ReactPointerEvent<HTMLElement>) => {
@@ -305,10 +322,12 @@ export function TerminalWindow({
     // than by stopping the event on each button, so that the rule lives with
     // the thing it constrains: the bar takes presses that are its own.
     if ((event.target as Element).closest?.('button')) return;
+    const start = stopResize();
+    setRect(start);
     gesture.current = {
       edge,
       from: { x: event.clientX, y: event.clientY },
-      start: rect,
+      start,
       handle: event.currentTarget,
       pointerId: event.pointerId,
     };
@@ -353,10 +372,11 @@ export function TerminalWindow({
     const upright = edge === 'e' || edge === 'w';
     if ((sideways && moved.dx) || (upright && moved.dy)) return;
     event.preventDefault();
+    const start = stopResize();
     settle(
       edge
-        ? resizedBy(rect, edge, moved.dx, moved.dy)
-        : { ...rect, x: rect.x + moved.dx, y: rect.y + moved.dy },
+        ? resizedBy(start, edge, moved.dx, moved.dy)
+        : { ...start, x: start.x + moved.dx, y: start.y + moved.dy },
     );
   };
 
@@ -407,12 +427,14 @@ export function TerminalWindow({
       rect={phone ? undefined : rect}
       className={className}
       data-testid="terminal-window"
+      data-terminal-window=""
       data-filled={filled ? 'true' : undefined}
     >
       <div
         className={cn(
           'flex h-9 shrink-0 select-none items-center gap-1 border-b border-border/40 bg-surface-overlay px-2',
-          phone ? 'rounded-none' : 'rounded-t-md',
+          // Keep the touch target's height when maximizing removes the drag handle.
+          phone ? 'rounded-none' : 'rounded-t-md [@media(pointer:coarse)]:min-h-[44px]',
           movable && 'cursor-move touch-none',
         )}
         {...handle}

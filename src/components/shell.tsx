@@ -262,7 +262,12 @@ export function Shell({
           {/* Before the tabs, not inside `tab-tools`: a tab that opens a drawer
               beside the transcript wants its handle first on the row, ahead of
               Chat/Board, not mixed in with its own toolbar. */}
-          <div data-testid="tab-lead" ref={setLead} className="flex shrink-0 items-center gap-2" />
+          <div data-testid="tab-lead" ref={setLead} className={cn(
+            'flex shrink-0 items-center gap-2',
+            // Reserve the toggle's hit area until the tab's portal mounts.
+            activeTab === 'chat' && 'w-11',
+            activeTab === 'files' && 'max-md:w-11',
+          )} />
           {tabs}
           {/* `grow` off its own content width, not `flex-1` off zero: that is
               what lets the row wrap only when the tools really do not fit

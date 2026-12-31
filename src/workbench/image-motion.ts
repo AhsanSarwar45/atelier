@@ -99,8 +99,21 @@ export function useImageMotion(
     });
   });
 
-  // Read both transforms before writing either one. Wheel and pointer input
-  // cancel interpolation and remain directly coupled to the gesture.
+  // Both comparison layers share a transform. Sample it before cancelling
+  // the animation so a gesture starts at the displayed scale and position.
+  function interrupt(): ImageTransform | undefined {
+    if (!active.current.some(animation => animation.playState !== 'finished')) return;
+    const layer = viewer.current?.querySelector('[data-scale]');
+    const matrix = layer && /^matrix(3d)?\((.+)\)$/.exec(getComputedStyle(layer).transform);
+    cancel();
+    if (!matrix) return;
+    // The layer only uses translation and uniform scale.
+    const values = matrix[2].split(',').map(Number);
+    const offset = matrix[1] ? 12 : 4;
+    return { scale: values[0], x: values[offset], y: values[offset + 1] };
+  }
+
+  // Read both transforms before writing either one.
   function zoom(next: ImageTransform) {
     if (!motionAllowed()) return cancel();
     const layers = viewer.current?.querySelectorAll<HTMLElement>('[data-scale]') ?? [];
@@ -114,5 +127,5 @@ export function useImageMotion(
       if (animation) active.current.push(animation);
     }
   }
-  return { open, close, cancel, zoom };
+  return { open, close, interrupt, zoom };
 }

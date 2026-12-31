@@ -131,7 +131,7 @@ import { QueuedMessages } from '@/workbench/queued-messages';
 import { useDescribeReference, type DescribeReference } from '@/workbench/reference-names';
 import { findReferences, parseDiffId, resolveReference, type AtelierKind, type Reference as FileReference } from '@/workbench/references';
 import { RefreshStatus } from '@/workbench/refresh-status';
-import { DEFAULT_PANEL_WIDTH, ResizeDivider, rememberedPanelWidth } from '@/workbench/resize-divider';
+import { ResizeDivider, rememberedPanelWidth } from '@/workbench/resize-divider';
 import { conversationOf, openElsewhere, sessionOwnership, streamStillAnswers } from '@/workbench/running';
 import { SearchPanel } from '@/workbench/search-panel';
 import { SectionHeading } from '@/workbench/section-heading';
@@ -1353,16 +1353,13 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   const hasAccounts = useCallback((provider: Provider) => providerCan(providers, provider, 'accounts'), [providers]);
   const accounted = useMemo(() => providers.map((entry) => entry.provider).filter(hasAccounts), [hasAccounts, providers]);
   const shellRef = useRef<HTMLDivElement | null>(null);
-  const [leftWidth, setLeftWidth] = useState(DEFAULT_PANEL_WIDTH);
-  const [rightWidth, setRightWidth] = useState(DEFAULT_PANEL_WIDTH);
+  const [leftWidth, setLeftWidth] = useState(() => rememberedPanelWidth(LEFT_PANEL_WIDTH));
+  const [rightWidth, setRightWidth] = useState(() => rememberedPanelWidth(RIGHT_PANEL_WIDTH));
+  const [resizingLeft, setResizingLeft] = useState(false);
   const [resizingRight, setResizingRight] = useState(false);
-  const [diffWidth, setDiffWidth] = useState(DEFAULT_DIFF_WIDTH);
-
-  useEffect(() => {
-    setLeftWidth(rememberedPanelWidth(LEFT_PANEL_WIDTH));
-    setRightWidth(rememberedPanelWidth(RIGHT_PANEL_WIDTH));
-    setDiffWidth(rememberedPanelWidth(DIFF_PANE_WIDTH, { fallback: DEFAULT_DIFF_WIDTH, largest: MAX_DIFF_WIDTH }));
-  }, []);
+  const [diffWidth, setDiffWidth] = useState(() =>
+    rememberedPanelWidth(DIFF_PANE_WIDTH, { fallback: DEFAULT_DIFF_WIDTH, largest: MAX_DIFF_WIDTH }),
+  );
 
   const changeLeftWidth = useCallback((width: number) => {
     setLeftWidth(width);
@@ -3168,10 +3165,11 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           'z-50 h-full shrink-0 bg-background transition-transform md:relative md:z-30 md:translate-x-0',
           // As wide as the list inside it, with no edge of its own, rather than
           // the three-quarter-width bordered sheet the library would draw.
-          'absolute inset-y-0 left-0 w-auto max-w-none border-r-0 sm:max-w-none md:w-[var(--chat-left-rail-width)]',
+          'absolute inset-y-0 left-0 w-auto max-w-none border-r-0 sm:max-w-none md:overflow-clip',
           railOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full',
           // Folded away manually on a wide screen (bw-flq1.1).
-          !leftOpen && 'md:hidden',
+          leftOpen ? 'md:w-[var(--chat-left-rail-width)]' : 'md:invisible md:w-0',
+          !resizingLeft && 'md:transition-[width,visibility] md:duration-200 md:ease-out',
         )}
       >
         <ChatSidebar
@@ -3195,13 +3193,15 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       {leftOpen && (
         <ResizeDivider
           side="left"
+          panelId={chatListId}
           value={leftWidth}
           onChange={changeLeftWidth}
+          onDragging={setResizingLeft}
           maximum={() => (shellRef.current?.clientWidth ?? window.innerWidth) - (rightOpen && sessionId ? rightWidth : 0) - MIN_CHAT_WIDTH}
         />
       )}
     </>
-  ), [changeLeftWidth, chatListId, everything, flipEverything, forkFromList, leftOpen, leftWidth, newChat, openFromList, openSearch, phone, projectId, projectPath, railOpen, rightOpen, rightWidth, sessionId, starting, switchProvider]);
+  ), [changeLeftWidth, chatListId, everything, flipEverything, forkFromList, leftOpen, leftWidth, newChat, openFromList, openSearch, phone, projectId, projectPath, railOpen, resizingLeft, rightOpen, rightWidth, sessionId, starting, switchProvider]);
 
   const rail = useMemo(() => (
     <>
@@ -3210,6 +3210,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           {rightOpen && (
             <ResizeDivider
               side="right"
+              panelId={detailsId}
               value={rightWidth}
               onChange={changeRightWidth}
               onDragging={setResizingRight}

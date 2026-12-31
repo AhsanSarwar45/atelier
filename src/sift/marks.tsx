@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 
 import { ToastAction } from '@/components/ui/toast';
 import { toast } from '@/hooks/use-toast';
+import { animateAction, motionAllowed } from '@/lib/interaction-motion';
 import { api, type Card } from '@/sift/api';
 import { why } from '@/sift/ask';
 import { changed } from '@/sift/list';
@@ -11,21 +12,24 @@ export type Marks = Partial<Pick<Card, 'rating' | 'saved' | 'watched'>>;
 
 const CARDS = '[data-video-id]';
 const cards = (): HTMLElement[] => Array.from(document.querySelectorAll<HTMLElement>(CARDS));
-const MOVE: KeyframeAnimationOptions = { duration: 280, easing: 'cubic-bezier(0.2, 0, 0, 1)' };
+const movements = new WeakMap<HTMLElement, Animation>();
 
 /** Draws `change`, and lets the cards that it moves slide to their new places. */
 function moving(change: () => void): void {
-  const before = new Map(cards().map((card) => [card.dataset.videoId, card.getBoundingClientRect()]));
+  if (!motionAllowed()) return flushSync(change);
+  // Saved and Watched can both show the same video.
+  const before = new Map(cards().map((card) => [card, card.getBoundingClientRect()]));
+  for (const card of before.keys()) movements.get(card)?.cancel();
   flushSync(change);
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  for (const card of cards()) {
-    const was = before.get(card.dataset.videoId);
-    const now = card.getBoundingClientRect();
-    if (!was) card.animate([{ opacity: 0, transform: 'scale(0.96)' }, {}], MOVE);
-    else if (was.left !== now.left || was.top !== now.top || was.width !== now.width) {
-      const transform = `translate(${was.left - now.left}px, ${was.top - now.top}px) scale(${was.width / now.width})`;
-      card.animate([{ transform, transformOrigin: 'top left' }, { transform: 'none', transformOrigin: 'top left' }], MOVE);
-    }
+  const after = cards().map(card => ({ card, now: card.getBoundingClientRect() }));
+  for (const { card, now } of after) {
+    const was = before.get(card);
+    if (!now.width || (was && was.left === now.left && was.top === now.top && was.width === now.width)) continue;
+    const from = was
+      ? { translate: `${was.left - now.left}px ${was.top - now.top}px`, scale: String(was.width / now.width), transformOrigin: 'top left' }
+      : { opacity: 0, scale: '.96' };
+    const motion = animateAction(card, 'mark', [from, { translate: '0 0', scale: '1', transformOrigin: from.transformOrigin }]);
+    if (motion) movements.set(card, motion);
   }
 }
 

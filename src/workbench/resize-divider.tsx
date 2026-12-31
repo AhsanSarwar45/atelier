@@ -28,6 +28,7 @@ export function rememberedPanelWidth(
   key: string,
   { fallback = DEFAULT_PANEL_WIDTH, largest = MAX_PANEL_WIDTH }: { fallback?: number; largest?: number } = {},
 ): number {
+  if (typeof window === 'undefined') return fallback;
   const width = Number(localStorage.getItem(key));
   return Number.isFinite(width) && width >= MIN_PANEL_WIDTH ? Math.min(width, largest) : fallback;
 }
@@ -38,6 +39,7 @@ export function ResizeDivider({
   onChange,
   maximum,
   onDragging,
+  panelId,
   largest = MAX_PANEL_WIDTH,
   label = `Resize ${side} panel`,
   testId = `${side}-panel-resizer`,
@@ -47,6 +49,7 @@ export function ResizeDivider({
   onChange: (width: number) => void;
   maximum: () => number;
   onDragging?: (dragging: boolean) => void;
+  panelId?: string;
   /** A pane that is more than a rail, such as the diff beside a chat, may grow past a rail's limit. */
   largest?: number;
   label?: string;
@@ -64,6 +67,7 @@ export function ResizeDivider({
       role="separator"
       aria-label={label}
       aria-orientation="vertical"
+      aria-controls={panelId}
       aria-valuemin={MIN_PANEL_WIDTH}
       aria-valuemax={Math.max(MIN_PANEL_WIDTH, maximum())}
       aria-valuenow={Math.round(value)}
@@ -75,7 +79,13 @@ export function ResizeDivider({
       // scrollbar and took its drags (bw-f9z9l).
       className="group relative z-40 -mr-2 hidden w-2 shrink-0 cursor-col-resize touch-none md:block"
       onPointerDown={(event) => {
-        drag.current = { x: event.clientX, width: value };
+        // An opening panel can still be moving under the pointer. Start
+        // from its current edge before turning off the width transition.
+        const panel = panelId && document.getElementById(panelId);
+        const width = panel ? panel.getBoundingClientRect().width : value;
+        if (width < MIN_PANEL_WIDTH) return;
+        drag.current = { x: event.clientX, width };
+        if (width !== value) onChange(width);
         onDragging?.(true);
         event.currentTarget.setPointerCapture(event.pointerId);
       }}

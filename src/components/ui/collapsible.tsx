@@ -58,7 +58,25 @@ const CollapsibleTriggerRow = React.forwardRef<
 ))
 CollapsibleTriggerRow.displayName = "CollapsibleTriggerRow"
 
-const CollapsibleContent = CollapsiblePrimitive.Content
+// Transition the grid outside Radix's measuring element. Changing direction
+// mid-toggle then starts at the height currently on screen. The short exit
+// animation keeps the children mounted until the grid has finished closing.
+const CollapsibleContent = React.forwardRef<
+  React.ElementRef<typeof CollapsiblePrimitive.Content>,
+  React.ComponentPropsWithoutRef<typeof CollapsiblePrimitive.Content>
+>(({ className, children, asChild, ...props }, ref) => (
+  <div className="collapsible-grid">
+    <CollapsiblePrimitive.Content
+      {...props}
+      ref={ref}
+      asChild={asChild}
+      className={cn("min-h-0 overflow-clip", asChild && className)}
+    >
+      {asChild ? children : <div className={cn("flow-root", className)}>{children}</div>}
+    </CollapsiblePrimitive.Content>
+  </div>
+))
+CollapsibleContent.displayName = CollapsiblePrimitive.Content.displayName
 
 export {
   Collapsible,

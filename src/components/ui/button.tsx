@@ -463,9 +463,8 @@ const Button = React.forwardRef<
       selected?: boolean;
       asChild?: boolean;
       /**
-       * Work the button started is still going: a spinner is drawn before the
-       * label, the button stops taking presses, and `aria-busy` says why. The
-       * label itself is the caller's, so it can say "Saving…" if it likes.
+       * Keep the label in the layout while the spinner replaces the icon or
+       * covers the label. The accessible name stays available while busy.
        */
       loading?: boolean;
     }
@@ -498,6 +497,7 @@ const Button = React.forwardRef<
         ref={ref}
         data-slot="button"
         className={cn(
+          loading && 'relative',
           buttonVariants({
             variant,
             size,
@@ -521,7 +521,7 @@ const Button = React.forwardRef<
             marked as the one the button's props land on — as a sibling, not
             inside a fragment, which the Slot would not look into. */}
         {loading ? [
-          <Spinner key="spinner" size="inherit" />,
+          <Spinner key="spinner" size="inherit" className="button-spinner" />,
           asChild ? <SlotPrimitive.Slottable key="child">{children}</SlotPrimitive.Slottable> : <React.Fragment key="child">{children}</React.Fragment>,
         ] : children}
       </Comp>

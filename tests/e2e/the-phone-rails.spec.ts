@@ -228,7 +228,9 @@ test('the phone rails: the bar stays reachable, one breakpoint decides, and the 
 
     // The chat list's own sheet, from the other edge.
     if ((await page.getByTestId('chat-right-rail').getAttribute('data-open')) === 'true') {
-      await page.getByTestId('chat-right-rail-scrim').click();
+      // The sheet covers the centre of its backdrop. Tap the exposed strip.
+      await page.getByTestId('chat-right-rail-scrim').click({ position: { x: 24, y: 80 } });
+      await expect(page.getByTestId('chat-right-rail')).toHaveAttribute('data-open', 'false');
       await page.waitForTimeout(700);
     }
     await page.getByTestId('chat-rail-toggle').click();
@@ -366,7 +368,14 @@ test('the phone rails: the bar stays reachable, one breakpoint decides, and the 
       const header = document.querySelector('[data-testid="file-viewer-header"]') as HTMLElement | null;
       return {
         railLeft: rail ? Math.round(rail.getBoundingClientRect().left) : -1,
-        code: scroller ? { shown: scroller.clientWidth, scroll: scroller.scrollWidth } : null,
+        code: scroller ? {
+          width: scroller.getBoundingClientRect().width,
+          shown: scroller.clientWidth,
+          scroll: scroller.scrollWidth,
+          scrollbar: scroller.scrollHeight > scroller.clientHeight
+            ? parseFloat(getComputedStyle(scroller, '::-webkit-scrollbar').width)
+            : 0,
+        } : null,
         header: header ? { shown: header.clientWidth, scroll: header.scrollWidth } : null,
       };
     });
@@ -376,7 +385,11 @@ test('the phone rails: the bar stays reachable, one breakpoint decides, and the 
         `[file-viewer-header] holds ${afterPick.header?.scroll ?? -1}px in ${afterPick.header?.shown ?? -1}px`,
     );
     expect(afterPick.railLeft, 'the tree stayed over the file it just opened').toBeLessThan(0);
-    expect(afterPick.code!.shown, 'the code pane is not the width of the screen').toBe(PHONE.width);
+    // clientWidth excludes the editor's vertical scrollbar on platforms
+    // where it occupies space. The pane itself must fill the screen.
+    const code = afterPick.code!;
+    expect(code.width, 'the code pane is not the width of the screen').toBe(PHONE.width);
+    expect([0, code.scrollbar], 'only the scrollbar may take space from the code').toContain(PHONE.width - code.shown);
     expect(
       afterPick.header!.scroll,
       "[file-viewer-header]'s buttons are off the right of the pane",

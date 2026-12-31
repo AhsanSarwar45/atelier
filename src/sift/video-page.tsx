@@ -15,6 +15,7 @@ import { ReadFailed } from '@/components/ui/read-failed';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useSteadyCallback } from '@/hooks/use-steady-callback';
 import { toast } from '@/hooks/use-toast';
+import { motionAllowed } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import { api, type Card, type Video } from '@/sift/api';
 import { why } from '@/sift/ask';
@@ -352,7 +353,7 @@ export function VideoPage({ params, phone, mini, moving, floats, onMoving, onAdd
       player.play();
       // On a phone the player is always in view, and the list keeps its place.
       const [seen, all] = [stage?.getBoundingClientRect(), scroller.current?.getBoundingClientRect()];
-      if (seen && all && seen.top < all.top - 1) scroller.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      if (seen && all && seen.top < all.top - 1) scroller.current?.scrollTo({ top: 0, behavior: motionAllowed() ? 'smooth' : 'auto' });
     },
     [player, stage],
   );

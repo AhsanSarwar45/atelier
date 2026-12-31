@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 
+import { motionAllowed } from "@/lib/interaction-motion";
+
 /**
  * Which rows of a long list are worth putting on the screen.
  *
@@ -206,9 +208,9 @@ export function useDrawnRows(
     const top = tops[at];
     const deep = tall.current.get(show) ?? guess(show);
     if (top < pane.scrollTop) {
-      pane.scrollTo({ top, behavior: "smooth" });
+      pane.scrollTo({ top, behavior: motionAllowed() ? "smooth" : "auto" });
     } else if (top + deep > pane.scrollTop + pane.clientHeight) {
-      pane.scrollTo({ top: top + deep - pane.clientHeight, behavior: "smooth" });
+      pane.scrollTo({ top: top + deep - pane.clientHeight, behavior: motionAllowed() ? "smooth" : "auto" });
     }
   });
 
@@ -228,7 +230,7 @@ export function useDrawnRows(
       const top = latest.current(key);
       if (smooth && drawn.current.has(key)) {
         centered.current = null;
-        pane.scrollTo({ top, behavior: "smooth" });
+        pane.scrollTo({ top, behavior: motionAllowed() ? "smooth" : "auto" });
         return;
       }
       centered.current = key;

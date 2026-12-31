@@ -96,7 +96,7 @@ export function ProjectSwitcher({
       // inside takes ITS name from what is underneath, so the screen's heading
       // would have stopped being the project's name (bw-r8dg.2).
       aria-haspopup="dialog"
-      className="flex min-w-0 items-center gap-1 text-left text-t-primary transition-opacity hover:bg-transparent hover:opacity-80"
+      className="flex min-h-7 min-w-0 items-center gap-1 text-left text-t-primary transition-opacity hover:bg-transparent hover:opacity-80"
     >
       <span data-testid="project-name" className={cn('truncate', nameClassName)}>
         {name}

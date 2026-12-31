@@ -4,7 +4,7 @@
  */
 'use client';
 
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 
 import { ChevronRight, Search } from 'lucide-react';
 
@@ -14,6 +14,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Panel } from '@/components/ui/panel';
 import { Row } from '@/components/ui/row';
+import { motionAllowed } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 
 const RESULTS = 'settings-results';
@@ -175,7 +176,7 @@ export function findLabel(root: HTMLElement, label: string): HTMLElement | null 
 
 /** Scrolls to the setting `find` names once its page has drawn it, focuses it and highlights it briefly. */
 export function useFindSetting(body: RefObject<HTMLElement>, find: string | null, place: string) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = body.current;
     if (!root || !find) return;
     let label: HTMLElement | null = null;
@@ -196,7 +197,7 @@ export function useFindSetting(body: RefObject<HTMLElement>, find: string | null
       target.tabIndex = -1;
       target.style.outline = 'none';
       target.focus({ preventScroll: true });
-      target.animate?.([{ boxShadow: '0 0 0 2px hsl(var(--ring))' }, { boxShadow: '0 0 0 2px transparent' }], { duration: 2000, easing: 'ease-in' });
+      if (motionAllowed()) target.animate?.([{ boxShadow: '0 0 0 2px hsl(var(--ring))' }, { boxShadow: '0 0 0 2px transparent' }], { duration: 2000, easing: 'ease-in' });
     };
     const drawn = new MutationObserver(look);
     const stop = () => {

@@ -149,6 +149,7 @@ function Settings() {
       // them to the page the user opened settings from.
       backSteps={() => stepsOut((url) => url.pathname !== '/settings' && !url.pathname.startsWith('/settings/'), 1)}
       sections={pages}
+      loadingSections={read === 'loading'}
       section={section}
       tab={tab}
       find={here.get('find')}

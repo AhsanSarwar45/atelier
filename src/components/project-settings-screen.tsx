@@ -399,6 +399,7 @@ export function ProjectSettingsScreen({
       backHref={backHref}
       backSteps={backSteps}
       sections={pages}
+      loadingSections={read === 'loading'}
       section={section}
       tab={tab}
       find={find}

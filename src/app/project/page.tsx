@@ -196,36 +196,40 @@ function ProjectTabs() {
 
               A flex box so the switcher inside gives way with it: as a block
               it kept the name's full width and ran over the dots. */}
-          <h1 className="ml-2.5 flex min-w-0">
-            <ProjectSwitcher
-              projectId={projectId}
-              name={`${project?.name ?? ''}${terminal ? '_' : ''}`}
-              // The neo-brutalist theme spells a project's name its own way;
-              // the bar it sits in is the same bar.
-              nameClassName={
-                terminal
-                  ? 'font-mono text-lg font-bold uppercase tracking-wide'
-                  : 'text-lg font-semibold'
-              }
-            />
-          </h1>
-          <Button
-            variant="ghost"
-            size="icon"
-            data-reach="band"
-            // The same box as the arrow and the house. It used to be drawn
-            // smaller than both, which gave it less padding than them and so a
-            // different gap on either side of it (bw-r8dg.1).
-            className="shrink-0 text-t-tertiary hover:bg-surface-overlay hover:text-t-primary"
-            aria-label="Project settings"
-            data-testid="project-menu"
-            // The list, not the first section: on a phone the list is the
-            // screen settings open on, and a wide screen shows the first
-            // section beside it anyway.
-            onClick={() => goSettings({ settings: 'list', ptab: null, pitem: null, find: null })}
-          >
-            <EllipsisVertical className="h-4 w-4 opacity-100" />
-          </Button>
+          {(project || projectError) && (
+            <>
+              <h1 className="ml-2.5 flex min-w-0">
+                <ProjectSwitcher
+                  projectId={projectId}
+                  name={`${project?.name ?? ''}${terminal ? '_' : ''}`}
+                  // The neo-brutalist theme spells a project's name its own way;
+                  // the bar it sits in is the same bar.
+                  nameClassName={
+                    terminal
+                      ? 'font-mono text-lg font-bold uppercase tracking-wide'
+                      : 'text-lg font-semibold'
+                  }
+                />
+              </h1>
+              <Button
+                variant="ghost"
+                size="icon"
+                data-reach="band"
+                // The same box as the arrow and the house. It used to be drawn
+                // smaller than both, which gave it less padding than them and so a
+                // different gap on either side of it (bw-r8dg.1).
+                className="shrink-0 text-t-tertiary hover:bg-surface-overlay hover:text-t-primary"
+                aria-label="Project settings"
+                data-testid="project-menu"
+                // The list, not the first section: on a phone the list is the
+                // screen settings open on, and a wide screen shows the first
+                // section beside it anyway.
+                onClick={() => goSettings({ settings: 'list', ptab: null, pitem: null, find: null })}
+              >
+                <EllipsisVertical className="h-4 w-4 opacity-100" />
+              </Button>
+            </>
+          )}
           <WorkbenchStatus />
         </>
       }
