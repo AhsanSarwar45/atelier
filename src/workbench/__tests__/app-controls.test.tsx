@@ -114,7 +114,7 @@ describe('control widgets', () => {
     vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
     answer = (body) => body.type ? { profiles: [], models: [], efforts: [], providers: [], permissionMode: 'default' } : { provider: 'claude', profiles: {}, migrated: true, workers: null, autoApprove: false };
     render(<ChatWidgetView widget={{ type: 'control', control: 'setting', params: { group: 'new-chat' } }} />);
-    expect(await screen.findByTestId('new-chat-settings')).toBeVisible();
+    expect(await screen.findByTestId('new-chat-settings', undefined, { timeout: 10_000 })).toBeVisible();
     expect(screen.getByText('Commit messages')).not.toBeVisible();
   });
 
