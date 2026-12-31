@@ -11,7 +11,9 @@ pub struct Worktree {
     pub path: PathBuf,
     /// The branch checked out, without `refs/heads/`; None when detached.
     pub branch: Option<String>,
-    /// The project's own folder: the first checkout git lists.
+    /// True only for git's main working tree (the first porcelain entry when it
+    /// is not a bare repository). Linked worktrees of a bare repository have
+    /// `is_main == false`.
     pub is_main: bool,
 }
 
@@ -24,15 +26,44 @@ pub(super) async fn git(at: &Path, args: &[&str]) -> Result<String, String> {
     }
 }
 
-/// The checkouts of the repository at `project`, the project's own first.
-pub async fn list(project: &Path) -> Result<Vec<Worktree>, String> {
-    let listed = git(project, &["worktree", "list", "--porcelain", "-z"]).await?;
+/// Runs `git worktree list --porcelain -z`, falling back to `--porcelain` when
+/// an older git (< 2.36) rejects `-z`.
+pub async fn list_output(at: &Path) -> Result<std::process::Output, std::io::Error> {
+    let output = crate::routes::git_output(at, &["worktree", "list", "--porcelain", "-z"]).await?;
+    if !output.status.success() {
+        let err = String::from_utf8_lossy(&output.stderr);
+        if output.status.code() == Some(129)
+            || err.contains("unknown switch")
+            || err.contains("usage:")
+        {
+            return crate::routes::git_output(at, &["worktree", "list", "--porcelain"]).await;
+        }
+    }
+    Ok(output)
+}
+
+/// Parse `git worktree list --porcelain` (either `-z` NUL-delimited or
+/// newline-delimited). Bare repository entries are omitted; only git's real
+/// main working tree (the first porcelain entry when not bare) is marked
+/// `is_main`.
+pub fn parse_porcelain(listed: &str) -> Vec<Worktree> {
     let mut trees = Vec::new();
     let mut current: Option<Worktree> = None;
-    for line in listed.split(char::from(0)) {
+    let mut first_entry = true;
+    let lines: Box<dyn Iterator<Item = &str> + '_> = if listed.contains('\0') {
+        Box::new(listed.split('\0'))
+    } else {
+        Box::new(listed.lines())
+    };
+    for line in lines {
         if let Some(path) = line.strip_prefix("worktree ") {
             trees.extend(current.take());
-            current = Some(Worktree { path: PathBuf::from(path), branch: None, is_main: trees.is_empty() });
+            let is_main = std::mem::take(&mut first_entry);
+            current = Some(Worktree {
+                path: PathBuf::from(path),
+                branch: None,
+                is_main,
+            });
         } else if let (Some(branch), Some(tree)) = (line.strip_prefix("branch "), current.as_mut()) {
             tree.branch = Some(branch.strip_prefix("refs/heads/").unwrap_or(branch).to_string());
         } else if line == "bare" {
@@ -40,7 +71,19 @@ pub async fn list(project: &Path) -> Result<Vec<Worktree>, String> {
         }
     }
     trees.extend(current);
-    Ok(trees)
+    trees
+}
+
+/// The checkouts of the repository at `project`, the project's own first.
+pub async fn list(project: &Path) -> Result<Vec<Worktree>, String> {
+    let output = list_output(project)
+        .await
+        .map_err(|error| format!("git could not run: {error}"))?;
+    if output.status.success() {
+        Ok(parse_porcelain(&String::from_utf8_lossy(&output.stdout)))
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
+    }
 }
 
 /// The checkout of `project` that is `folder` or holds it.
@@ -198,4 +241,78 @@ pub fn branch_slug(words: &str) -> String {
         slug.push_str(&word);
     }
     slug.chars().take(48).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_nul_delimited_porcelain_worktrees() {
+        let output = concat!(
+            "worktree /repo/my project\0",
+            "HEAD 1111111\0",
+            "branch refs/heads/main\0",
+            "\0",
+            "worktree /repo/my project/worktrees/feat-a\0",
+            "HEAD 2222222\0",
+            "branch refs/heads/feat/a\0",
+            "\0",
+            "worktree /repo/my project/worktrees/detached\0",
+            "HEAD 3333333\0",
+            "detached\0",
+            "\0"
+        );
+        assert_eq!(
+            parse_porcelain(output),
+            vec![
+                Worktree {
+                    path: PathBuf::from("/repo/my project"),
+                    branch: Some("main".to_string()),
+                    is_main: true,
+                },
+                Worktree {
+                    path: PathBuf::from("/repo/my project/worktrees/feat-a"),
+                    branch: Some("feat/a".to_string()),
+                    is_main: false,
+                },
+                Worktree {
+                    path: PathBuf::from("/repo/my project/worktrees/detached"),
+                    branch: None,
+                    is_main: false,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn parses_newline_porcelain_and_skips_bare_entries() {
+        let output = "\
+worktree /repo.git
+bare
+
+worktree /repo/main
+HEAD 1111111
+branch refs/heads/main
+
+worktree /repo/other
+HEAD 2222222
+branch refs/custom/topic
+";
+        assert_eq!(
+            parse_porcelain(output),
+            vec![
+                Worktree {
+                    path: PathBuf::from("/repo/main"),
+                    branch: Some("main".to_string()),
+                    is_main: false,
+                },
+                Worktree {
+                    path: PathBuf::from("/repo/other"),
+                    branch: Some("refs/custom/topic".to_string()),
+                    is_main: false,
+                },
+            ]
+        );
+    }
 }

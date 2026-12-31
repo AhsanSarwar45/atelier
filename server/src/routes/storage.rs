@@ -15,11 +15,10 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::routes::Refusal;
 use crate::workbench::cleanup::{self, Cleaner, Rule};
 use crate::workbench::disk_usage::{self, Usage};
 use crate::workbench::registry::WorkbenchRegistry;
-
-type Refusal = (StatusCode, String);
 
 /// How long a measurement is shown before the folders are walked again, in
 /// the background: walking them takes a while on a large data folder, so the

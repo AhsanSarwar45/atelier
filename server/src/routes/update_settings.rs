@@ -16,9 +16,7 @@ use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
 use serde::{Deserialize, Serialize};
 
 use crate::routes::projects::AppState;
-
-/// A refusal in the words the user should see, rather than a code alone.
-type Refusal = (StatusCode, String);
+use crate::routes::{trimmed, unreadable, Refusal};
 
 /// The version the user asked not to be told about again.
 pub const SKIPPED: &str = "workbench.update.skipped-version";
@@ -58,11 +56,7 @@ async fn write(
     State(db): State<AppState>,
     Json(asked): Json<Choosing>,
 ) -> Result<Json<UpdateSettings>, Refusal> {
-    let skipping = asked
-        .skipped_version
-        .as_deref()
-        .map(str::trim)
-        .filter(|v| !v.is_empty());
+    let skipping = trimmed(asked.skipped_version.as_deref());
 
     // A version is skipped by name. Storing anything that is not a version
     // would leave a row nothing can ever match, and so a notice that never
@@ -95,10 +89,6 @@ fn looks_like_a_version(version: &str) -> bool {
         && bare
             .split('.')
             .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()))
-}
-
-fn unreadable(what: &str, why: impl std::fmt::Display) -> Refusal {
-    (StatusCode::INTERNAL_SERVER_ERROR, format!("{what}: {why}"))
 }
 
 /// The routes, behind the guard the settings next door wear.

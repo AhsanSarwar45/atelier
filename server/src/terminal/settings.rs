@@ -43,10 +43,8 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 use crate::routes::projects::AppState;
+use crate::routes::{trimmed, unreadable, Refusal};
 use crate::terminal::shell;
-
-/// A refusal in the words the user should see, rather than a code alone.
-type Refusal = (StatusCode, String);
 
 /// The terminal's shell setting, and everything the screen needs to draw it.
 #[derive(Serialize)]
@@ -84,11 +82,7 @@ async fn write_terminal(
     // An empty field and an absent one both mean "no choice". Trimmed first,
     // because a path pasted out of a terminal brings a space with it and a
     // trailing space is not something a person can see to remove.
-    let chosen = asked
-        .shell
-        .as_deref()
-        .map(str::trim)
-        .filter(|named| !named.is_empty());
+    let chosen = trimmed(asked.shell.as_deref());
 
     if let Some(named) = chosen {
         if let Some(why) = why_not(named) {
@@ -156,15 +150,6 @@ fn why_not(named: &str) -> Option<String> {
 /// `/etc/shells`, and both of those are already valid text.
 fn said(path: PathBuf) -> String {
     path.to_string_lossy().into_owned()
-}
-
-/// The database refusing to answer, which is not the user's doing and is not
-/// written as though it were.
-fn unreadable(what: &str, why: impl std::fmt::Display) -> Refusal {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        format!("{what}: {why}"),
-    )
 }
 
 /// The settings routes, behind the guard that decides who may reach them.

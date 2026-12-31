@@ -22,8 +22,7 @@ use crate::db::Database;
 use crate::provider_cli::{self, ProviderId};
 use crate::routes::git::{checked_repo, run_git, spoke_or_refused, GitJson, Refused};
 use crate::routes::projects::AppState;
-
-type Refusal = (StatusCode, String);
+use crate::routes::{trimmed, unreadable, Refusal};
 
 const PROVIDER: &str = "workbench.commit-message.provider";
 const PROFILE: &str = "workbench.commit-message.profile";
@@ -105,14 +104,6 @@ async fn write(
 
 fn can_write(provider: &str) -> Result<(), String> {
     provider_cli::find(&ProviderId::stored(provider))?.one_shot().or_refuse().map(drop)
-}
-
-fn trimmed(value: Option<&str>) -> Option<&str> {
-    value.map(str::trim).filter(|value| !value.is_empty())
-}
-
-fn unreadable(what: &str, why: impl std::fmt::Display) -> Refusal {
-    (StatusCode::INTERNAL_SERVER_ERROR, format!("{what}: {why}"))
 }
 
 /// `GET`/`PUT /api/settings/commit-message`, from this computer only.

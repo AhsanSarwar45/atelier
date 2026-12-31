@@ -45,10 +45,8 @@ use std::collections::BTreeMap;
 
 use crate::provider_cli::{self, CliAdapter, ProviderId};
 use crate::routes::projects::AppState;
+use crate::routes::{trimmed, unreadable, Refusal};
 use crate::workbench::profiles;
-
-/// A refusal in the words the user should see, rather than a code alone.
-type Refusal = (StatusCode, String);
 
 /// Which agent the dialog opens on.
 const PROVIDER: &str = "workbench.new-chat.provider";
@@ -250,11 +248,6 @@ fn auto_approve_on(db: &crate::db::Database, accounts: Option<&profiles::Profile
     }
 }
 
-/// A value as stored, with the two spellings of "nothing" folded into one.
-fn trimmed(value: Option<&str>) -> Option<&str> {
-    value.map(str::trim).filter(|value| !value.is_empty())
-}
-
 fn save(db: &AppState, key: &str, value: Option<&str>) -> Result<(), Refusal> {
     db.set_setting(key, value)
         .map_err(|why| unreadable("The new-chat defaults could not be saved", why))
@@ -279,12 +272,6 @@ fn known(named: &str) -> Result<&'static dyn CliAdapter, Refusal> {
 
 fn unprocessable(why: String) -> Refusal {
     (StatusCode::UNPROCESSABLE_ENTITY, why)
-}
-
-/// The database refusing to answer, which is not the user's doing and is not
-/// written as though it were.
-fn unreadable(what: &str, why: impl std::fmt::Display) -> Refusal {
-    (StatusCode::INTERNAL_SERVER_ERROR, format!("{what}: {why}"))
 }
 
 /// The routes, behind the guard the settings next door wear.

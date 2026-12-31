@@ -614,3 +614,53 @@ mod measured_on_request {
         assert!(error.contains("is not a worktree of this project"), "OUTSIDE_ERROR {error}");
     }
 }
+
+#[tokio::test]
+async fn bare_repo_project_linked_worktree_cannot_be_deleted_and_lists_as_main() {
+    let dir = tempfile::tempdir().unwrap();
+    let seed = dir.path().join("seed");
+    let bare = dir.path().join("repo.git");
+    let project_wt = dir.path().join("main");
+    let other_wt = dir.path().join("feat");
+    std::fs::create_dir_all(&seed).unwrap();
+    git(&seed, &["init", "-q", "-b", "main"]);
+    git(&seed, &["config", "user.name", "Atelier test"]);
+    git(&seed, &["config", "user.email", "atelier@example.invalid"]);
+    git(&seed, &["config", "commit.gpgsign", "false"]);
+    std::fs::write(seed.join("README.md"), "hello\n").unwrap();
+    git(&seed, &["add", "."]);
+    git(&seed, &["commit", "-qm", "initial"]);
+
+    git(dir.path(), &["clone", "-q", "--bare", seed.to_str().unwrap(), bare.to_str().unwrap()]);
+    git(&bare, &["worktree", "add", "-q", project_wt.to_str().unwrap(), "main"]);
+    git(&bare, &["worktree", "add", "-q", "-b", "feat", other_wt.to_str().unwrap()]);
+
+    let project = Project {
+        _root: dir,
+        root: project_wt.parent().unwrap().to_path_buf(),
+        repo: project_wt.clone(),
+        tree: other_wt.clone(),
+    };
+    let (_database, registry) = a_registry(&project).await;
+
+    let listed = registry
+        .execute(&command(json!({"type":"worktrees.list","projectPath":project.repo.display().to_string()})))
+        .await
+        .unwrap();
+    let trees = listed["trees"].as_array().unwrap();
+    let own = trees.iter().find(|t| t["branch"] == json!("main")).unwrap();
+    let feat = trees.iter().find(|t| t["branch"] == json!("feat")).unwrap();
+    assert_eq!(own["isMain"], json!(true));
+    assert_eq!(feat["isMain"], json!(false));
+
+    let refused = registry
+        .execute(&command(json!({
+            "type": "worktree.delete",
+            "projectPath": project.repo.display().to_string(),
+            "path": project.repo.display().to_string(),
+            "force": true
+        })))
+        .await;
+    assert!(refused.is_err(), "project's own linked worktree must not be deleted");
+    assert!(project.repo.exists());
+}

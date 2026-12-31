@@ -3075,41 +3075,16 @@ pub struct TreesResponse {
     pub place: String,
 }
 
-/// What `git worktree list --porcelain` says, before anything is measured.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct ListedTree {
-    path: String,
-    branch: Option<String>,
-}
-
-/// Read `git worktree list --porcelain`.
-///
-/// One paragraph per checkout: `worktree <path>` opens it, and `branch
-/// <ref>` names its branch when it has one — a detached checkout says
-/// `detached` instead, and a bare repository says `bare`, so neither carries a
-/// branch here.
-fn read_worktree_list(said: &str) -> Vec<ListedTree> {
-    let mut trees: Vec<ListedTree> = Vec::new();
-    for line in said.lines() {
-        if let Some(path) = line.strip_prefix("worktree ") {
-            trees.push(ListedTree { path: path.to_string(), branch: None });
-        } else if let Some(reference) = line.strip_prefix("branch ") {
-            if let Some(current) = trees.last_mut() {
-                current.branch =
-                    Some(reference.strip_prefix("refs/heads/").unwrap_or(reference).to_string());
-            }
-        }
-    }
-    trees
-}
-
 /// The worktree that has `branch` checked out, if one does.
 pub(crate) async fn tree_on_branch(repo: &Path, branch: &str) -> Option<String> {
-    let listed = run_git(repo, &["worktree", "list", "--porcelain"]).await.ok()?;
-    read_worktree_list(&String::from_utf8_lossy(&listed.stdout))
+    let listed = crate::workbench::worktrees::list_output(repo).await.ok()?;
+    if !listed.status.success() {
+        return None;
+    }
+    crate::workbench::worktrees::parse_porcelain(&String::from_utf8_lossy(&listed.stdout))
         .into_iter()
         .find(|tree| tree.branch.as_deref() == Some(branch))
-        .map(|tree| tree.path)
+        .map(|tree| tree.path.to_string_lossy().into_owned())
 }
 
 /// The checkout a directory is inside of, as git sees it from in there.
@@ -3158,23 +3133,11 @@ pub async fn checkout_at(at: &Path) -> Option<Checkout> {
 }
 
 /// The directory's own name — what the chip on a chat says.
-fn name_of(path: &str) -> String {
-    Path::new(path)
-        .file_name()
+fn name_of(path: impl AsRef<Path>) -> String {
+    let path = path.as_ref();
+    path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.to_string())
-}
-
-/// Whether anything in this checkout is unsaved.
-///
-/// A checkout git still lists but whose directory has been deleted answers
-/// nothing rather than failing the whole listing: one worktree somebody moved
-/// out from under git must not cost the user the other nine.
-async fn tree_is_dirty(at: &Path) -> bool {
-    matches!(
-        super::git_output(at, &["status", "--porcelain"]).await,
-        Ok(out) if out.status.success() && !out.stdout.is_empty()
-    )
+        .unwrap_or_else(|| path.to_string_lossy().into_owned())
 }
 
 /// What this checkout's drift is measured against: its upstream when it
@@ -3218,15 +3181,19 @@ async fn tree_drift(at: &Path, landing: Option<&str>) -> (i32, i32) {
 
 /// Measure one listed checkout. The main one is measured too, so the user
 /// sees the same three numbers for every row.
-async fn measure_tree(listed: ListedTree, is_main: bool, landing: Option<String>) -> TreeEntry {
-    let at = PathBuf::from(&listed.path);
-    let (dirty, (ahead, behind)) =
-        futures::join!(tree_is_dirty(&at), tree_drift(&at, landing.as_deref()));
+async fn measure_tree(
+    listed: crate::workbench::worktrees::Worktree,
+    landing: Option<String>,
+) -> TreeEntry {
+    let (dirty, (ahead, behind)) = futures::join!(
+        crate::workbench::worktrees::dirty(&listed.path),
+        tree_drift(&listed.path, landing.as_deref())
+    );
     TreeEntry {
         name: name_of(&listed.path),
-        path: listed.path,
+        path: listed.path.to_string_lossy().into_owned(),
         branch: listed.branch,
-        is_main,
+        is_main: listed.is_main,
         dirty,
         ahead,
         behind,
@@ -3240,10 +3207,10 @@ async fn measure_tree(listed: ListedTree, is_main: bool, landing: Option<String>
 /// place beside the checkout rather than inside it. A project with none gets
 /// `worktrees/` under its own root, which is what this product's own trees
 /// use. Never guessed from a name the caller sent.
-fn place_for_trees(repo: &Path, trees: &[ListedTree]) -> PathBuf {
+fn place_for_trees(repo: &Path, trees: &[crate::workbench::worktrees::Worktree]) -> PathBuf {
     let mut seen: Vec<(PathBuf, usize)> = Vec::new();
-    for beside in trees.iter().skip(1) {
-        let Some(parent) = Path::new(&beside.path).parent() else { continue };
+    for beside in trees.iter().filter(|tree| !tree.is_main) {
+        let Some(parent) = beside.path.parent() else { continue };
         match seen.iter_mut().find(|(known, _)| known == parent) {
             Some((_, count)) => *count += 1,
             None => seen.push((parent.to_path_buf(), 1)),
@@ -3264,19 +3231,24 @@ pub async fn trees(GitQuery(params): GitQuery<PathParams>) -> Answer {
     let repo = checked_repo(&params.path)?;
     let listed = read_or_not_a_repository(
         &repo,
-        run_git(&repo, &["worktree", "list", "--porcelain"]).await?,
+        crate::workbench::worktrees::list_output(&repo)
+            .await
+            .map_err(could_not_run)?,
     )
     .await?;
-    let listed = read_worktree_list(&String::from_utf8_lossy(&listed.stdout));
+    let listed = crate::workbench::worktrees::parse_porcelain(&String::from_utf8_lossy(&listed.stdout));
     let place = place_for_trees(&repo, &listed);
     // The main checkout's branch is what a worktree nobody has pushed is
     // measured against, so it is read once and handed to all of them.
-    let landing = listed.first().and_then(|main| main.branch.clone());
+    let landing = listed
+        .iter()
+        .find(|tree| tree.is_main)
+        .or_else(|| listed.first())
+        .and_then(|main| main.branch.clone());
     let measured = futures::future::join_all(
         listed
             .into_iter()
-            .enumerate()
-            .map(|(index, one)| measure_tree(one, index == 0, landing.clone())),
+            .map(|one| measure_tree(one, landing.clone())),
     )
     .await;
     Ok(Json(TreesResponse {
@@ -3411,14 +3383,16 @@ pub(crate) async fn add_tree(repo: &Path, body: &NewTreeRequest) -> Result<TreeE
 
     let listed = read_or_not_a_repository(
         &repo,
-        run_git(&repo, &["worktree", "list", "--porcelain"]).await?,
+        crate::workbench::worktrees::list_output(&repo)
+            .await
+            .map_err(could_not_run)?,
     )
     .await?;
-    let listed = read_worktree_list(&String::from_utf8_lossy(&listed.stdout));
+    let listed = crate::workbench::worktrees::parse_porcelain(&String::from_utf8_lossy(&listed.stdout));
     if let Some(taken) = listed.iter().find(|one| name_of(&one.path) == name) {
         return Err(Refused::new(
             StatusCode::CONFLICT,
-            format!("There is already a worktree called {name:?}, at {}", taken.path),
+            format!("There is already a worktree called {name:?}, at {}", taken.path.display()),
         ));
     }
 
@@ -3453,10 +3427,17 @@ pub(crate) async fn add_tree(repo: &Path, body: &NewTreeRequest) -> Result<TreeE
     // already — are better than anything invented here.
     spoke_or_refused(run_git(&repo, &args).await?)?;
 
-    let landing = listed.first().and_then(|main| main.branch.clone());
+    let landing = listed
+        .iter()
+        .find(|tree| tree.is_main)
+        .or_else(|| listed.first())
+        .and_then(|main| main.branch.clone());
     let entry = measure_tree(
-        ListedTree { path: made, branch: Some(branch.to_string()) },
-        false,
+        crate::workbench::worktrees::Worktree {
+            path: where_it_goes,
+            branch: Some(branch.to_string()),
+            is_main: false,
+        },
         landing,
     )
     .await;
@@ -3495,17 +3476,19 @@ pub async fn drop_tree(GitJson(body): GitJson<DropTreeRequest>) -> Answer {
 
     let listed = read_or_not_a_repository(
         &repo,
-        run_git(&repo, &["worktree", "list", "--porcelain"]).await?,
+        crate::workbench::worktrees::list_output(&repo)
+            .await
+            .map_err(could_not_run)?,
     )
     .await?;
-    let listed = read_worktree_list(&String::from_utf8_lossy(&listed.stdout));
-    let Some(going) = listed.iter().position(|one| name_of(&one.path) == name) else {
+    let listed = crate::workbench::worktrees::parse_porcelain(&String::from_utf8_lossy(&listed.stdout));
+    let Some(going) = listed.iter().find(|one| name_of(&one.path) == name) else {
         return Err(Refused::new(
             StatusCode::NOT_FOUND,
             format!("This project has no worktree called {name:?}"),
         ));
     };
-    if going == 0 {
+    if going.is_main {
         return Err(Refused::new(
             StatusCode::BAD_REQUEST,
             format!("{name:?} is the project's own checkout, not a worktree of it"),
@@ -3516,7 +3499,8 @@ pub async fn drop_tree(GitJson(body): GitJson<DropTreeRequest>) -> Answer {
     if body.force {
         args.push("--force");
     }
-    args.push(listed[going].path.as_str());
+    let going_path = going.path.to_string_lossy();
+    args.push(going_path.as_ref());
     spoke_or_refused(run_git(&repo, &args).await?)?;
     Ok(did_it())
 }
@@ -4026,6 +4010,69 @@ mod tests {
 
         assert_eq!(said["folderMissing"], true, "no folderMissing flag in {said}");
         assert!(said.get("notARepository").is_none(), "a missing folder was called no repository: {said}");
+    }
+
+    #[tokio::test]
+    async fn bare_repository_worktrees_place_siblings_beside_them_and_allow_removing_first_linked() {
+        let dir = a_scratch_repository_under_home();
+        let seed = dir.path().join("seed");
+        let bare = dir.path().join("repo.git");
+        let main_wt = dir.path().join("main");
+        std::fs::create_dir_all(&seed).unwrap();
+        git(&seed, &["init", "-q", "-b", "main"]);
+        git(&seed, &["config", "user.name", "Atelier test"]);
+        git(&seed, &["config", "user.email", "atelier@example.invalid"]);
+        git(&seed, &["config", "commit.gpgsign", "false"]);
+        std::fs::write(seed.join("readme.txt"), "hello\n").unwrap();
+        git(&seed, &["add", "readme.txt"]);
+        git(&seed, &["commit", "-qm", "initial"]);
+
+        git(dir.path(), &["clone", "-q", "--bare", seed.to_str().unwrap(), bare.to_str().unwrap()]);
+        git(&bare, &["worktree", "add", "-q", main_wt.to_str().unwrap(), "main"]);
+
+        // Listing from the linked worktree of a bare repo must not mark it isMain,
+        // and must place new worktrees beside it (in dir.path()), not inside main_wt/worktrees.
+        let answer = trees(GitQuery(PathParams { path: main_wt.to_string_lossy().into_owned() }))
+            .await
+            .expect("listing worktrees of a bare repo");
+        let listed = read_json(answer).await;
+        assert_eq!(listed["trees"].as_array().unwrap().len(), 1);
+        assert_eq!(listed["trees"][0]["name"], "main");
+        assert_eq!(listed["trees"][0]["isMain"], false);
+        assert_eq!(
+            std::fs::canonicalize(listed["place"].as_str().unwrap()).unwrap(),
+            std::fs::canonicalize(dir.path()).unwrap()
+        );
+
+        // Create a second linked worktree beside `main`, then remove the first linked
+        // worktree (`main`) via `drop_tree` using the second worktree as repo path.
+        let feat = add_tree(
+            &main_wt,
+            &NewTreeRequest {
+                path: main_wt.to_string_lossy().into_owned(),
+                name: "feat".to_string(),
+                branch: "feat".to_string(),
+                create: true,
+                base: None,
+            },
+        )
+        .await
+        .expect("creating second linked worktree");
+        let feat_path = PathBuf::from(&feat.path);
+        assert_eq!(
+            std::fs::canonicalize(feat_path.parent().unwrap()).unwrap(),
+            std::fs::canonicalize(dir.path()).unwrap()
+        );
+
+        let dropped = drop_tree(GitJson(DropTreeRequest {
+            path: feat.path.clone(),
+            name: "main".to_string(),
+            force: false,
+        }))
+        .await
+        .expect("removing the first linked worktree of a bare repo must succeed");
+        assert_eq!(dropped.status(), StatusCode::OK);
+        assert!(!main_wt.exists());
     }
 }
 

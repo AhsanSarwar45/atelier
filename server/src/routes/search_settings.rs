@@ -14,9 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::provider_cli::{self, ProviderId};
 use crate::routes::projects::AppState;
-
-/// A refusal in the words the user should see, rather than a code alone.
-type Refusal = (StatusCode, String);
+use crate::routes::{trimmed, unreadable, Refusal};
 
 const PROVIDER: &str = "workbench.search.provider";
 const PROFILE: &str = "workbench.search.profile";
@@ -110,14 +108,6 @@ async fn write(
             .map_err(|why| unreadable("The search settings could not be saved", why))?;
     }
     read(State(db)).await
-}
-
-fn trimmed(value: Option<&str>) -> Option<&str> {
-    value.map(str::trim).filter(|value| !value.is_empty())
-}
-
-fn unreadable(what: &str, why: impl std::fmt::Display) -> Refusal {
-    (StatusCode::INTERNAL_SERVER_ERROR, format!("{what}: {why}"))
 }
 
 /// The routes, behind the guard the settings next door wear.

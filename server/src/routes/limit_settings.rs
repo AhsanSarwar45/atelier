@@ -16,10 +16,8 @@ use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
 use serde::{Deserialize, Serialize};
 
 use crate::routes::projects::AppState;
+use crate::routes::{unreadable, Refusal};
 use crate::workbench::usage_stop::{self, Levels};
-
-/// A refusal in the words the user should see, rather than a code alone.
-type Refusal = (StatusCode, String);
 
 pub const AUTO_RESUME: &str = "workbench.limits.auto-resume";
 
@@ -113,10 +111,6 @@ async fn write(
             .map_err(|why| unreadable("The usage limit settings could not be saved", why))?;
     }
     read(State(db)).await
-}
-
-fn unreadable(what: &str, why: impl std::fmt::Display) -> Refusal {
-    (StatusCode::INTERNAL_SERVER_ERROR, format!("{what}: {why}"))
 }
 
 /// The routes, behind the guard the settings next door wear.

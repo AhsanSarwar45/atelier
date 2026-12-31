@@ -2152,6 +2152,7 @@ impl WorkbenchRegistry {
     /// uncommitted changes and chats.
     async fn list_worktrees(&self, project: &Path) -> Result<Value, String> {
         let trees = super::worktrees::list(project).await?;
+        let project_root = super::worktrees::canonical(project);
         let roots: Vec<PathBuf> = trees.iter().map(|tree| super::worktrees::canonical(&tree.path)).collect();
         let sessions = self.database.list_sessions(None).await?;
         let mut listed = Vec::new();
@@ -2167,7 +2168,7 @@ impl WorkbenchRegistry {
                 "path": root.display().to_string(),
                 "name": root.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default(),
                 "branch": tree.branch,
-                "isMain": tree.is_main,
+                "isMain": tree.is_main || *root == project_root,
                 "bytes": bytes,
                 "dirty": dirty,
                 "chats": chats,
@@ -2194,15 +2195,20 @@ impl WorkbenchRegistry {
     /// kept, and its chats move to the project's folder.
     async fn delete_worktree(&self, project: &Path, path: &Path, force: bool) -> Result<Value, String> {
         let trees = super::worktrees::list(project).await?;
+        let project_root = super::worktrees::canonical(project);
         let target = super::worktrees::canonical(path);
         let tree = trees
             .iter()
             .find(|tree| super::worktrees::canonical(&tree.path) == target)
             .ok_or_else(|| format!("{} is not a worktree of this project", path.display()))?;
-        if tree.is_main {
+        let home = trees
+            .iter()
+            .find(|tree| tree.is_main)
+            .map(|tree| super::worktrees::canonical(&tree.path))
+            .unwrap_or_else(|| project_root.clone());
+        if tree.is_main || target == project_root || target == home {
             return Err("The project's own folder cannot be deleted.".into());
         }
-        let home = trees.iter().find(|tree| tree.is_main).map(|tree| super::worktrees::canonical(&tree.path)).unwrap_or_else(|| super::worktrees::canonical(project));
         let roots: Vec<PathBuf> = trees.iter().map(|tree| super::worktrees::canonical(&tree.path)).collect();
         let sessions = self.database.list_sessions(None).await?;
         let chats = Self::chats_in(&sessions, &target, &roots);

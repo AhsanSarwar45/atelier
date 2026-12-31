@@ -40,7 +40,7 @@ pub type Steps = mpsc::UnboundedSender<String>;
 pub type Called = Result<Value, (i64, String)>;
 
 /// A refusal in the words the user should see.
-pub type Refusal = (StatusCode, String);
+pub use crate::routes::Refusal;
 
 /// One thing that can be searched: the chats, the board, the files.
 pub trait Source: Send + Sync + 'static {

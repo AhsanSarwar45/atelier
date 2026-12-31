@@ -12,9 +12,7 @@ use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
 use serde::{Deserialize, Serialize};
 
 use crate::routes::projects::AppState;
-
-/// A refusal in the words the user should see, rather than a code alone.
-type Refusal = (StatusCode, String);
+use crate::routes::{unreadable, Refusal};
 
 pub const LIMIT_GB: &str = "workbench.memory.limit-gb";
 
@@ -95,10 +93,6 @@ async fn write(
     db.set_setting(LIMIT_GB, stored.as_deref())
         .map_err(|why| unreadable("The memory limit could not be saved", why))?;
     read(State(db)).await
-}
-
-fn unreadable(what: &str, why: impl std::fmt::Display) -> Refusal {
-    (StatusCode::INTERNAL_SERVER_ERROR, format!("{what}: {why}"))
 }
 
 /// The routes, behind the guard the settings next door wear.

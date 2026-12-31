@@ -38,6 +38,14 @@ describe('which checkout the Files tab shows', () => {
     expect(roots[0]).toMatchObject({ name: 'atelier', path: '/work/atelier', isMain: true });
   });
 
+  it('puts the project first without duplicating it in a bare-repo layout where no tree has isMain', () => {
+    const bareMain = tree('main', '/work/main', false, 'main');
+    const bareFeat = tree('feat', '/work/feat', false, 'feat');
+    const roots = rootsAmong([bareFeat, bareMain], '/work/main');
+    expect(roots.map((root) => root.path)).toEqual(['/work/main', '/work/feat']);
+    expect(rootShown(roots, null, '/work/main')).toBe('/work/main');
+  });
+
   it('keeps the remembered checkout while it is still there', () => {
     expect(rootShown([main, job], job.path, '/work/atelier')).toBe(job.path);
   });

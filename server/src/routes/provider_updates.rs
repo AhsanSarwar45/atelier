@@ -15,9 +15,7 @@ use crate::provider_cli::capabilities::Releases;
 use crate::provider_cli::releases::{self, Refused, Standing};
 use crate::provider_cli::{self, CliAdapter, ProviderId};
 use crate::routes::projects::AppState;
-
-/// A refusal in the words the user should see, rather than a code alone.
-type Refusal = (StatusCode, String);
+use crate::routes::{trimmed, unreadable, Refusal};
 
 /// Where the version the user skipped is kept, one setting for each provider.
 fn skipped_key(provider: &str) -> String {
@@ -51,7 +49,7 @@ async fn list(State(db): State<AppState>, Query(asked): Query<Asking>) -> Result
     for row in &mut rows {
         row.skipped_version = db
             .setting(&skipped_key(row.provider))
-            .map_err(|why| (StatusCode::INTERNAL_SERVER_ERROR, format!("The update settings could not be loaded: {why}")))?;
+            .map_err(|why| unreadable("The update settings could not be loaded", why))?;
     }
     Ok(Json(rows))
 }
@@ -68,13 +66,13 @@ async fn start(Path(provider): Path<String>) -> Result<StatusCode, Refusal> {
 async fn skip(State(db): State<AppState>, Path(provider): Path<String>, Json(asked): Json<Skipping>) -> Result<StatusCode, Refusal> {
     let cli = adapter(&provider)?;
     updated(cli)?;
-    let version = asked.version.as_deref().map(str::trim).filter(|version| !version.is_empty());
+    let version = trimmed(asked.version.as_deref());
     // Anything but a version would match no release, and hide nothing.
     if let Some(version) = version.filter(|version| !releases::is_version(version)) {
         return Err((StatusCode::UNPROCESSABLE_ENTITY, format!("Enter a version like 1.2.3, not {version:?}.")));
     }
     db.set_setting(&skipped_key(cli.about().id), version)
-        .map_err(|why| (StatusCode::INTERNAL_SERVER_ERROR, format!("The update settings could not be saved: {why}")))?;
+        .map_err(|why| unreadable("The update settings could not be saved", why))?;
     Ok(StatusCode::OK)
 }
 
