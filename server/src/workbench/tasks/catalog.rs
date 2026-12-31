@@ -545,7 +545,7 @@ pub fn widget(project: &str, scope: &str, summary: &str, id: &str) -> Result<Str
 pub fn project_dir(data: &Path, root: &Path) -> Option<PathBuf> {
     crate::project_manifest::locate(root, data)
         .and_then(|manifest| manifest.path.parent().map(Path::to_path_buf))
-        .or_else(|| Some(crate::project_manifest::personal_folder(root, data)))
+        .or_else(|| Some(crate::project_manifest::settings_folder(root, data)))
 }
 
 /// The types for the project in `root` (or the install's alone).

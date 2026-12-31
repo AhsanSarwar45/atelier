@@ -2283,9 +2283,8 @@ mod tests {
             ChatNamePart::Text { text: ": ".into() },
             ChatNamePart::Title,
         ];
-        let manifest_path = crate::project_manifest::repository_path(&project);
-        std::fs::create_dir_all(manifest_path.parent().unwrap()).unwrap();
-        crate::project_manifest::write_atomic(&manifest_path, &manifest).unwrap();
+        crate::identity::use_test_data_dir(&place.root.join("data"));
+        crate::project_manifest::create(&project, &place.root.join("data"), &manifest).unwrap();
 
         let store = Store::open(&place.chats).unwrap();
         for id in ["keyed", "renamed"] {

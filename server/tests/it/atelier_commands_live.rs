@@ -1,7 +1,7 @@
 //! The commands that reach the running app, run the way an agent runs them:
 //! the real program started on a data folder of the test's own, and the
 //! `atelier` command typed in the project's folder.
-use atelier::project_manifest::{self, ManifestStorage};
+use atelier::project_manifest;
 use atelier::workbench::{actor::ChatDb, store::Session};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
@@ -68,7 +68,7 @@ async fn app() -> App {
     std::fs::write(repo.join("README.md"), "hello\n").unwrap();
     git(&repo, &["add", "README.md"]);
     git(&repo, &["commit", "-q", "-m", "first"]);
-    project_manifest::create(&repo, &data, ManifestStorage::Repository, &project_manifest::named("Live test")).unwrap();
+    project_manifest::create(&repo, &data, &project_manifest::named("Live test")).unwrap();
     {
         let database = ChatDb::open(&data.join("workbench.db")).unwrap();
         database.create_session(chat("chat-live-1", "Fix the login page", &repo)).await.unwrap();
@@ -229,6 +229,29 @@ async fn an_agent_lists_and_deletes_worktrees() {
     assert!(!worktree.exists(), "the worktree folder has been removed");
     assert!(!app.ok(&["worktree", "list"], None).contains(worktree.to_str().unwrap()));
     assert!(app.refused(&["worktree", "delete", app.repo.to_str().unwrap()], None).contains("main"), "the project's own folder is not a worktree to delete");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_changes_the_project_settings_it_names() {
+    let app = app().await;
+    let set = |changes: Value| app.ok(&["project", "set"], Some(&changes.to_string()));
+    set(json!({"instructions": "Run the tests.", "manifest": {"tasks": {"visual_files": [".tsx"], "test_command": "npm test"}}}));
+    set(json!({"manifest": {"project": {"summary": "A summary"}, "tasks": {"visual_files": []}}}));
+    let shown = app.ok(&["project", "show"], None);
+    let settings: Value = serde_json::from_str(&shown[shown.find('{').unwrap()..]).unwrap();
+    assert_eq!(settings["manifest"]["project"], json!({"display_name": "Live test", "summary": "A summary"}));
+    assert_eq!(settings["manifest"]["tasks"], json!({"test_command": "npm test"}), "only what was named changes");
+    assert_eq!(settings["instructions"], "Run the tests.");
+    // What `project show` prints is accepted as it is.
+    set(settings.clone());
+
+    let refused = |changes: Value| app.refused(&["project", "set"], Some(&changes.to_string()));
+    assert!(refused(json!({"manifest": {"tasks": {"test_comand": "npm test"}}})).contains("manifest.tasks.test_comand"));
+    assert!(refused(json!({"summary": "misplaced"})).contains("summary"));
+    assert!(refused(json!({"manifest": {"project": {"display_name": " "}}})).contains("display_name"));
+    let after = app.ok(&["project", "show"], None);
+    assert_eq!(after, shown, "a refused change was saved");
+    assert!(!app.repo.join(".atelier").exists(), "a change was written to the project's folder");
 }
 
 #[tokio::test(flavor = "multi_thread")]

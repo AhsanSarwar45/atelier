@@ -21,15 +21,13 @@ test('a new project reviews inferred settings and can edit the saved policy', as
 
     await expect(page.getByLabel('Project Name')).toBeVisible();
     await page.getByLabel('Project Name').fill('Onboarding Proof');
-    await page.getByRole('combobox', { name: 'Store project settings' }).click();
-    await page.getByRole('option', { name: 'In the repository' }).click();
     const initialized = page.waitForResponse((response) => response.url().endsWith('/api/projects/initialize'));
     await page.getByRole('button', { name: 'Add Project' }).click();
     const response = await initialized;
     expect(response.status(), await response.text()).toBe(201);
 
     await expect(page.getByTestId('project-card').filter({ hasText: 'Onboarding Proof' })).toBeVisible();
-    expect(existsSync(join(repo, '.atelier/project.toml'))).toBe(true);
+    expect(existsSync(join(repo, '.atelier')), 'adding a project wrote to its folder').toBe(false);
     project = ((await (await request.get('/api/projects')).json()) as { id: string; name: string }[])
       .find((row) => row.name === 'Onboarding Proof') ?? null;
     expect(project).not.toBeNull();
@@ -45,7 +43,7 @@ test('a new project reviews inferred settings and can edit the saved policy', as
 
     const saved = await (await request.get(`/api/projects/${project!.id}/settings`)).json();
     expect(saved.manifest.project.summary).toBe('The settings screen owns this project policy.');
-    expect(saved.storage).toBe('repository');
+    expect(execFileSync('git', ['-C', repo, 'status', '--porcelain', '--untracked-files=all']).toString()).toBe('');
   } finally {
     if (project) await request.delete(`/api/projects/${project.id}`);
     rmSync(repo, { recursive: true, force: true });

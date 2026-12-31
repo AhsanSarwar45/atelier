@@ -20,8 +20,6 @@ export interface CreateProjectInput {
   path: string;
 }
 
-export type ManifestStorage = 'personal' | 'repository';
-
 export interface ProjectManifest {
   schema_version: number;
   project: { display_name: string; summary: string };
@@ -29,7 +27,8 @@ export interface ProjectManifest {
   chat_name?: ChatNameSettings;
   /**
    * What tasks need to know: the files whose change shows on screen, as
-   * extensions or globs. Absent means the app's own list. Edited in the file.
+   * extensions or globs. Absent means the app's own list. Changed with
+   * `atelier project set`.
    */
   tasks?: { visual_files?: string[] };
 }
@@ -57,7 +56,6 @@ export interface ProjectProbe {
   /** What the project tells its agents, in its own words (bw-a9ln.4). */
   instructions: string;
   existing: boolean;
-  storage?: ManifestStorage;
   manifestPath?: string;
 }
 
@@ -66,7 +64,6 @@ export interface ProjectSettingsAnswer {
   /** What the project tells its agents, in its own words (bw-a9ln.4). */
   instructions: string;
   path: string;
-  storage: ManifestStorage;
 }
 
 /**
@@ -366,9 +363,9 @@ export const projects = {
     method: 'POST', body: JSON.stringify({ path }),
   }),
 
-  initialize: (path: string, storage: ManifestStorage, manifest: ProjectManifest, instructions = '') =>
+  initialize: (path: string, manifest: ProjectManifest, instructions = '') =>
     fetchApi<Project>('/api/projects/initialize', {
-      method: 'POST', body: JSON.stringify({ path, storage, manifest, instructions }),
+      method: 'POST', body: JSON.stringify({ path, manifest, instructions }),
     }),
 
   settings: (id: string) => fetchApi<ProjectSettingsAnswer>(`/api/projects/${id}/settings`),
@@ -381,11 +378,6 @@ export const projects = {
   chatNamePreview: (projectId: string, chatName: ChatNameSettings) =>
     fetchApi<ChatNamePreview>('/api/workbench/chat-name/preview', {
       method: 'POST', body: JSON.stringify({ projectId, chatName }),
-    }),
-
-  moveSettings: (id: string, storage: ManifestStorage) =>
-    fetchApi<ProjectSettingsAnswer>(`/api/projects/${id}/settings/move`, {
-      method: 'POST', body: JSON.stringify({ storage }),
     }),
 };
 

@@ -1,5 +1,5 @@
 //! Worktree cleanup through the workflow runner and the storage cleaner.
-use atelier::project_manifest::{self, ManifestStorage};
+use atelier::project_manifest;
 use atelier::routes::workbench::{router, WorkbenchState};
 use atelier::workbench::{
     actor::ChatDb,
@@ -82,8 +82,7 @@ impl Project {
         );
         project_manifest::create(
             &repo,
-            dir,
-            ManifestStorage::Repository,
+            crate::database_fixture::in_process_data(),
             &project_manifest::named("Cleanup"),
         )
         .unwrap();
@@ -99,7 +98,7 @@ impl Project {
     }
 
     async fn start(&self, setup: Value, stage: &str) -> Value {
-        let root = self.data.path();
+        let root = crate::database_fixture::in_process_data();
         let current = workflows::read(root, &self.repo).unwrap();
         let file = serde_json::from_value(json!({"workflows":[{
             "id":"review","name":"Review","enabled":true, "agent":{"provider":"claude"}, "setup":setup,
@@ -221,7 +220,7 @@ async fn disabling_cleanup_keeps_the_checkout_and_its_chat() {
     let cwd = p.cwd(&run).await;
     assert_ne!(Path::new(&cwd), p.repo);
     assert_eq!(git(Path::new(&cwd), &["branch", "--show-current"]), "topic");
-    let saved = workflows::read(p.data.path(), &p.repo).unwrap();
+    let saved = workflows::read(crate::database_fixture::in_process_data(), &p.repo).unwrap();
     let setup = serde_json::to_value(&saved.workflows[0].setup).unwrap();
     assert_eq!(
         setup["delete_worktree_after_completion"], false,

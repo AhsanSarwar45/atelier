@@ -1337,6 +1337,15 @@ export const ATELIER_COMMANDS = [
     "guide": "atelier-projects"
   },
   {
+    "path": "project set",
+    "args": "[--input FILE]",
+    "summary": "Change the project settings named in the JSON on stdin",
+    "example": "atelier project set < changes.json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-projects"
+  },
+  {
     "path": "worktree list",
     "args": "",
     "summary": "List this project's worktrees",

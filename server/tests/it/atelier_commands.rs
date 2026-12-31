@@ -65,7 +65,7 @@ const EXPECTED: &[&str] = &[
     "workflow show", "workflow done", "workflow wait", "workflow block",
     "workflow list", "workflow save", "workflow delete", "workflow start", "workflow runs", "workflow stop",
     "chat list", "chat read", "chat rename", "chat reload", "chat move", "chat send", "chat who",
-    "project list", "project show",
+    "project list", "project show", "project set",
     "worktree list", "worktree delete",
     "library list", "library show", "library save", "library delete",
     "settings list", "settings get", "settings set",

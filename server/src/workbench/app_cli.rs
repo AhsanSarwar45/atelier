@@ -497,7 +497,7 @@ fn project_line(project: &Value) -> String {
     )
 }
 
-/// `atelier project list|show`.
+/// `atelier project list|show|set`.
 pub async fn project(rest: &[String]) -> Result<i32, String> {
     match rest.first().map(String::as_str) {
         Some("list") => {
@@ -518,7 +518,78 @@ pub async fn project(rest: &[String]) -> Result<i32, String> {
             }
             Ok(0)
         }
+        Some("set") => {
+            let changes = input(rest)?;
+            let (project, _) = this_project().await?;
+            let settings = format!("/api/projects/{}/settings", project["id"].as_str().unwrap_or_default());
+            let body = changed_settings(&get(&settings, &[]).await?, changes)?;
+            let saved = send(reqwest::Method::PATCH, &settings, &[], &body).await?;
+            println!("{}", serde_json::to_string_pretty(&saved).unwrap_or_default());
+            Ok(0)
+        }
         _ => Err(crate::commands::area_help("project")),
+    }
+}
+
+/// The body that saves `changes`, in the shape `project show` prints, over the
+/// `current` settings. A field left out stays as it is and `null` clears it. A
+/// field that does not exist is refused, since the server would drop it.
+fn changed_settings(current: &Value, changes: Value) -> Result<Value, String> {
+    let Value::Object(mut changes) = changes else {
+        return Err("The input must be a JSON object like the one `atelier project show` prints.".into());
+    };
+    changes.remove("path");
+    let instructions = match changes.remove("instructions") {
+        None => current["instructions"].clone(),
+        Some(Value::Null) => json!(""),
+        Some(Value::String(text)) => json!(text),
+        Some(_) => return Err("instructions must be text".into()),
+    };
+    let wanted = changes.remove("manifest").unwrap_or_else(|| json!({}));
+    if let Some(name) = changes.keys().next() {
+        return Err(format!("There is no project setting {name}. The input holds \"manifest\" and \"instructions\"."));
+    }
+    let mut manifest = current["manifest"].clone();
+    merge(&mut manifest, &wanted);
+    let manifest: crate::project_manifest::ProjectManifest =
+        serde_json::from_value(manifest).map_err(|error| format!("manifest: {error}"))?;
+    let mut body = serde_json::to_value(&manifest).map_err(|error| error.to_string())?;
+    if let Some(name) = missing_from(&body, &wanted) {
+        return Err(format!("There is no project setting manifest{name}."));
+    }
+    body["instructions"] = instructions;
+    Ok(body)
+}
+
+/// Applies a JSON merge patch (RFC 7396).
+fn merge(target: &mut Value, patch: &Value) {
+    let Value::Object(patch) = patch else {
+        *target = patch.clone();
+        return;
+    };
+    if !target.is_object() {
+        *target = json!({});
+    }
+    for (name, value) in patch {
+        if value.is_null() {
+            if let Some(fields) = target.as_object_mut() { fields.remove(name); }
+        } else {
+            merge(&mut target[name.as_str()], value);
+        }
+    }
+}
+
+/// The first field of `wanted` holding something that `saved` does not have.
+/// An empty value may be left out of `saved`: it is how a setting is cleared.
+fn missing_from(saved: &Value, wanted: &Value) -> Option<String> {
+    match wanted {
+        Value::Object(fields) => fields.iter()
+            .find_map(|(name, value)| missing_from(&saved[name.as_str()], value).map(|rest| format!(".{name}{rest}"))),
+        Value::Array(items) => items.iter().enumerate()
+            .find_map(|(at, value)| missing_from(&saved[at], value).map(|rest| format!("[{at}]{rest}"))),
+        Value::Null => None,
+        _ if saved.is_null() => Some(String::new()),
+        _ => None,
     }
 }
 

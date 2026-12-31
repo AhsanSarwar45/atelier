@@ -4,7 +4,7 @@
 //! real app on a data folder of the test's own, the `atelier task` commands
 //! typed in a chat's worktree, the user's settings and approvals sent over
 //! HTTP.
-use atelier::project_manifest::{self, ManifestStorage};
+use atelier::project_manifest;
 use atelier::workbench::{actor::ChatDb, store::Session};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
@@ -121,10 +121,7 @@ async fn app(settings: Value) -> App {
     git(&repo, &["commit", "-q", "-m", "first"]);
     git(&repo, &["branch", "release"]);
     git(&repo, &["worktree", "add", "-q", "-b", "work", work.to_str().unwrap()]);
-    project_manifest::create(&repo, &data, ManifestStorage::Repository, &project_manifest::named("Merge test")).unwrap();
-    git(&repo, &["add", "-A"]);
-    git(&repo, &["commit", "-q", "-m", "project"]);
-    git(&work, &["merge", "-q", "main"]);
+    project_manifest::create(&repo, &data, &project_manifest::named("Merge test")).unwrap();
     let mut saved = settings;
     saved["approval"] = json!(false);
     std::fs::write(data.join("tasks.json"), saved.to_string()).unwrap();
@@ -290,11 +287,6 @@ async fn a_reviewed_task_is_merged_after_the_user_approves_it() {
     app.ok(&["task", "types", "create"], Some(&json!({
         "name": "reviewed", "description": "Work the user approves", "code": true, "review": true, "items": []
     }).to_string()));
-    // The new type is saved in the project's folder; commit it so main's
-    // checkout is clean for the merge.
-    git(&app.repo, &["add", "-A"]);
-    git(&app.repo, &["commit", "-q", "-m", "type"]);
-    git(&app.work, &["merge", "-q", "main"]);
     let number = app.started("reviewed");
     let sha = app.commit_work();
     app.check(number);
@@ -337,9 +329,6 @@ async fn review_approval_with_uncommitted_changes_requests_separate_merge_permis
     app.ok(&["task", "types", "create"], Some(&json!({
         "name": "reviewed", "description": "Work the user approves", "code": true, "review": true, "items": []
     }).to_string()));
-    git(&app.repo, &["add", "-A"]);
-    git(&app.repo, &["commit", "-q", "-m", "type"]);
-    git(&app.work, &["merge", "-q", "main"]);
     let number = app.started("reviewed");
     let sha = app.commit_work();
     app.check(number);

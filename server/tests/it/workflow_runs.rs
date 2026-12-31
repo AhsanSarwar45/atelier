@@ -7,7 +7,7 @@
 //! writes the chat's row and a driver that records every command. The git
 //! repository, the router, the registry and the database are real.
 
-use atelier::project_manifest::{self, ManifestStorage};
+use atelier::project_manifest;
 use atelier::routes::workbench::{router, WorkbenchState};
 use atelier::workbench::{
     actor::ChatDb,
@@ -102,7 +102,7 @@ fn git(repo: &str, args: &[&str]) -> String {
 }
 
 /// A git repository with one commit on `main` and a `staging` branch, set up
-/// as an Atelier project that keeps its settings in the repository.
+/// as an Atelier project.
 async fn fixture() -> Fixture {
     let directory = tempfile::tempdir().unwrap();
     let repo = directory.path().join("repo");
@@ -116,8 +116,7 @@ async fn fixture() -> Fixture {
     git(&repo, &["add", "README.md"]);
     git(&repo, &["commit", "-q", "-m", "first"]);
     git(&repo, &["branch", "staging"]);
-    project_manifest::create(std::path::Path::new(&repo), directory.path(), ManifestStorage::Repository,
-        &project_manifest::named("Run test")).unwrap();
+    project_manifest::create(std::path::Path::new(&repo), crate::database_fixture::in_process_data(), &project_manifest::named("Run test")).unwrap();
     crate::database_fixture::seed_workbench(directory.path());
     boot(Arc::new(directory), repo)
 }
@@ -170,7 +169,7 @@ fn ticket_flow() -> Value {
 
 fn save(fixture: &Fixture, workflow: Value) {
     let root = std::path::Path::new(&fixture.repo);
-    let data = fixture._directory.path();
+    let data = crate::database_fixture::in_process_data();
     let current = workflows::read(data, root).unwrap();
     let file: workflows::WorkflowsFile = serde_json::from_value(json!({"workflows": [workflow]})).unwrap();
     workflows::write(data, root, &file, &workflows::revision(&current)).unwrap();

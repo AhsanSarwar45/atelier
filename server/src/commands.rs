@@ -201,6 +201,7 @@ pub const COMMANDS: &[Spec] = &[
     agent(CHATS, "chat move", "NAME|PATH | --new BRANCH", "Move this chat to another worktree when its turn ends", "atelier chat move --new fix/login", "write"),
     agent(PROJECTS, "project list", "", "List the projects", "atelier project list", "read"),
     agent(PROJECTS, "project show", "", "Show the current project", "atelier project show", "read"),
+    agent(PROJECTS, "project set", "[--input FILE]", "Change the project settings named in the JSON on stdin", "atelier project set < changes.json", "write"),
     agent(PROJECTS, "worktree list", "", "List this project's worktrees", "atelier worktree list", "read"),
     agent(PROJECTS, "worktree delete", "PATH [--force]", "Delete a worktree and its folder", "atelier worktree delete ../repo-job", "delete"),
     agent(SIFT, "sift videos", "[--search TEXT] [--list LIST] [--topic NAME] [--limit N]", "List or search Sift's videos with their scores", "atelier sift videos --search rice prices", "read"),

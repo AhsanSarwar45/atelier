@@ -1187,19 +1187,14 @@ fn locations(data: &Path, folder: &Path) -> Result<Value, String> {
     let git_root = git.ok().filter(|out| out.status.success())
         .map(|out| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()));
     let root = git_root.unwrap_or_else(|| {
-        folder.ancestors().find(|dir| {
-            crate::project_manifest::repository_path(dir).is_file()
-                || crate::project_manifest::personal_path(dir, data).is_file()
-        }).unwrap_or(&folder).to_path_buf()
+        folder.ancestors().find(|dir| crate::project_manifest::is_configured(dir, data)).unwrap_or(&folder).to_path_buf()
     });
-    let repository = crate::project_manifest::repository_path(&root);
-    let personal = crate::project_manifest::personal_path(&root, data);
-    let selected = if repository.is_file() { Some((repository, "repository")) }
-        else if personal.is_file() { Some((personal, "personal")) } else { None };
-    let project = selected.map(|(manifest, storage)| {
+    crate::project_manifest::import(&root, &crate::project_manifest::personal_folder(&root, data))?;
+    let manifest = crate::project_manifest::personal_path(&root, data);
+    let project = manifest.is_file().then(|| {
         crate::project_manifest::read(&manifest)?;
         Ok::<_, String>(json!({
-            "root": root, "storage": storage, "manifest": manifest,
+            "root": root, "manifest": manifest,
             "instructions": crate::project_manifest::instructions_path(&manifest),
             "library": manifest.with_file_name("library.json"),
             "skills": manifest.with_file_name("skills"),
@@ -1338,7 +1333,6 @@ mod tests {
         crate::project_manifest::create(
             root.path(),
             data.path(),
-            crate::project_manifest::ManifestStorage::Personal,
             &crate::project_manifest::named("Library test"),
         )
         .unwrap();
@@ -1454,7 +1448,7 @@ mod tests {
     fn projects_do_not_share_overrides_styles_or_private_skills() {
         let data = tempfile::tempdir().unwrap();
         let roots = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
-        for root in &roots { crate::project_manifest::create(root.path(), data.path(), crate::project_manifest::ManifestStorage::Personal, &crate::project_manifest::named("Isolation")).unwrap(); }
+        for root in &roots { crate::project_manifest::create(root.path(), data.path(), &crate::project_manifest::named("Isolation")).unwrap(); }
         let global = Library { items: vec![item("common", Kind::Skill, "global"), item("style", Kind::OutputStyle, "GLOBAL STYLE")], output_style: Some("style".into()), ..Default::default() };
         save(data.path(), None, &global);
         let mut alpha = Library { items: vec![item("alpha-only", Kind::Skill, "ALPHA SECRET")], output_style: Some(String::new()), ..Default::default() };
@@ -1751,33 +1745,5 @@ mod tests {
         );
         assert!(snap.read_skill("review", None).is_err());
         assert_eq!(snap.read_skill("other", None).unwrap(), "unrelated");
-    }
-
-    #[test]
-    fn moving_project_settings_carries_the_shared_library() {
-        let (data, root) = fixture();
-        let mut local = Library::default();
-        local.items.push(item("review", Kind::Skill, "project"));
-        save(data.path(), Some(root.path()), &local);
-        crate::project_manifest::move_to(
-            root.path(),
-            data.path(),
-            crate::project_manifest::ManifestStorage::Repository,
-        )
-        .unwrap();
-        assert_eq!(
-            read(data.path(), Some(root.path())).unwrap().items[0].content,
-            "project"
-        );
-        crate::project_manifest::move_to(
-            root.path(),
-            data.path(),
-            crate::project_manifest::ManifestStorage::Personal,
-        )
-        .unwrap();
-        assert_eq!(
-            read(data.path(), Some(root.path())).unwrap().items[0].content,
-            "project"
-        );
     }
 }

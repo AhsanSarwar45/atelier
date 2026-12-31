@@ -284,10 +284,7 @@ pub fn project_root(data: &Path, folder: &Path) -> Option<PathBuf> {
         .map(|out| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim())) {
         return Some(root);
     }
-    folder.ancestors().find(|dir| {
-        crate::project_manifest::repository_path(dir).is_file()
-            || crate::project_manifest::personal_path(dir, data).is_file()
-    }).map(Path::to_path_buf)
+    folder.ancestors().find(|dir| crate::project_manifest::is_configured(dir, data)).map(Path::to_path_buf)
 }
 
 const USAGE: &str = "Usage: atelier tool memory <command>
