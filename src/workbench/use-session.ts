@@ -13,6 +13,7 @@ import { request } from '@/lib/api';
 import { keepFile } from '@/workbench/attachment-store';
 import { onBackgroundEvent } from '@/workbench/background-events';
 import { looksLikeAnImage } from '@/workbench/composer-attachments';
+import { prepareSettings } from '@/workbench/controls/load-settings';
 import { asView, EMPTY, reduce, type SessionView, type TranscriptItem } from '@/workbench/fold';
 import { imageShape } from '@/workbench/image-shape';
 import { onChat } from '@/workbench/live-wire';
@@ -338,6 +339,7 @@ export async function preloadChat(id: string): Promise<void> {
     // The chat was opened meanwhile and its stream has answered, or the
     // sidebar feed is already ahead of this read.
     if (entry.snapshotSeq !== null || (entry.preview && entry.preview.lastSeq >= preview.lastSeq)) return;
+    void prepareSettings(preview.items);
     entry.preloadedAt = Date.now();
     publishCached(entry, entry.view, true, preview);
   } catch {
@@ -478,6 +480,8 @@ async function loadHistory(id: string): Promise<HistoryLoad> {
     const res = await request(`/api/workbench/history?session=${encodeURIComponent(id)}&before=${before}`);
     if (!res.ok) return { added: 0, hasOlder: entry.view.hasOlder };
     const page = (await res.json()) as { items: SessionView['items']; cursor: number | null; hasOlder: boolean };
+    const settings = prepareSettings(page.items);
+    if (settings) await settings;
     // A replacement snapshot owns a new cursor, even if its value is unchanged.
     if (entry.historyRequest !== requestId) return { added: 0, hasOlder: entry.view.hasOlder };
     const existing = new Set(entry.view.items.map((item) => `${item.kind}:${item.id}`));
@@ -550,6 +554,7 @@ export function useSession(sessionId: string | null, { shape = false }: { shape?
           // process that outlives this page, so it can be older than the screen
           // and simply not send a list the screen draws (bw-7ks.22.16).
           const opening = asView(JSON.parse(data) as Partial<SessionView>);
+          void prepareSettings(opening.items);
           const complete = entry.pending
             .filter((event) => event.seq > opening.lastSeq)
             .sort((a, b) => a.seq - b.seq)

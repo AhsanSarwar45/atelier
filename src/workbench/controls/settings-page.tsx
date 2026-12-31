@@ -6,7 +6,7 @@
  */
 'use client';
 
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from 'react';
+import { useContext, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from 'react';
 
 
 import { useAppPage } from '@/components/settings/app-page';
@@ -58,17 +58,20 @@ function useOnlySetting(body: RefObject<HTMLElement>, find: string | null | unde
 const CUT_AT = 32 * 16 + 96;
 
 /** A page cut short while it is much taller than its place in the chat. */
-function Cut({ children }: { children: ReactNode }) {
+function Cut({ children, body, find }: { children: ReactNode; body: RefObject<HTMLElement>; find?: string | null }) {
   const inner = useRef<HTMLDivElement>(null);
   const [tall, setTall] = useState(false);
   const [all, setAll] = useState(false);
-  useEffect(() => {
+  useOnlySetting(body, find);
+  useLayoutEffect(() => {
     const page = inner.current;
     if (!page) return;
-    const measured = new ResizeObserver(() => setTall(page.scrollHeight > CUT_AT));
+    const measure = () => setTall(page.scrollHeight > CUT_AT);
+    measure();
+    const measured = new ResizeObserver(measure);
     measured.observe(page);
     return () => measured.disconnect();
-  }, []);
+  }, [find]);
   const cut = tall && !all;
   // Tab can reach a field below the cut.
   const reached = (event: FocusEvent<HTMLDivElement>) => {
@@ -91,13 +94,12 @@ function Cut({ children }: { children: ReactNode }) {
 /** `project` is the name of the project whose settings they are. */
 function Page({ project, sections, section, find, waiting, save, children }: SettingsContents & { project?: string }) {
   const body = useRef<HTMLDivElement>(null);
-  useOnlySetting(body, find);
   if (waiting) return loading;
   const page = section ? sections.find((one) => one.id === section) : sections[0];
   if (!page) return <p className="text-sm text-t-tertiary">Page not found</p>;
   return (
     <>
-      <Cut>
+      <Cut body={body} find={find}>
         {/* One setting has its own group's heading. */}
         {!find && <WidgetHeading title={project ? `${project} · ${page.label}` : page.label} />}
         {/* The last group's bottom margin is for a page; here the link follows. */}

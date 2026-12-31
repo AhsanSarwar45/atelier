@@ -1,19 +1,29 @@
 'use client';
 
+import { useState } from 'react';
+
 import dynamic from 'next/dynamic';
 
 import { ErrorBoundary } from '@/components/error-boundary';
 import type { ControlWidget } from '@/workbench/chat-widgets';
 import { ConnectorControl } from '@/workbench/controls/connector-control';
+import { loadedSettingsPage, loadSettingsPage } from '@/workbench/controls/load-settings';
 import { McpServerControl, ProjectServerControl } from '@/workbench/controls/mcp-server-control';
 import { PluginControl } from '@/workbench/controls/plugin-control';
 import type { AppControl } from '@/workbench/controls/types';
 import type { Provider } from '@/workbench/protocol';
 
 // Every settings page there is, so it is loaded when a chat first shows one.
-const SettingsPageControl = dynamic(() => import('@/workbench/controls/settings-page').then((m) => m.SettingsPageControl), {
+const LazySettingsPage = dynamic(loadSettingsPage, {
   loading: () => <p className="text-sm text-t-tertiary">Loading…</p>,
 });
+
+function SettingsPageControl({ href }: { href: string }) {
+  // A freshly mounted lazy component can suspend even for a cached module.
+  // Choose once so finishing a load never remounts a form being edited.
+  const [Page] = useState(() => loadedSettingsPage() ?? LazySettingsPage);
+  return <Page href={href} />;
+}
 
 /**
  * The page a control lives on, its `{param}`s filled in. A query value a
