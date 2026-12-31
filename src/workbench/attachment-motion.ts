@@ -29,7 +29,7 @@ export function useAttachmentMotion(src: string) {
   const [first] = useState(() => chat?.thumbnail.current ?? null);
   const current = useRef<Media | null>(null);
   const entered = useRef(false);
-  const previous = useRef<{ canvas: HTMLCanvasElement; box: DOMRect }>();
+  const previous = useRef<{ canvas: HTMLCanvasElement; box: DOMRect; opacity: number }>();
   const effect = useRef<Animation>();
 
   const cancel = useCallback(() => {
@@ -44,13 +44,22 @@ export function useAttachmentMotion(src: string) {
   }, [chat, cancel]);
 
   function step(pointer: boolean) {
-    cancel();
     entered.current = true;
     const media = current.current;
-    if (!pointer || !media) return;
+    if (!pointer || !media) return cancel();
+    // Sample the opening animation and the panned viewport before cancelling
+    // or switching files. A fixed snapshot no longer has the viewport's clip.
     const box = visibleBox(media);
     const canvas = box && captureMedia(media, box);
-    if (box && canvas) previous.current = { canvas, box };
+    if (!box || !canvas) return cancel();
+    const opacity = Number(getComputedStyle(media).opacity || 1);
+    const clip = media.closest('[data-zoom-viewport]')?.getBoundingClientRect();
+    if (clip) {
+      const edges = [clip.top - box.top, box.right - clip.right, box.bottom - clip.bottom, clip.left - box.left];
+      canvas.style.clipPath = `inset(${edges.map(edge => Math.max(0, edge) + 'px').join(' ')})`;
+    }
+    cancel();
+    previous.current = { canvas, box, opacity };
   }
 
   // A Radix portal can mount after the viewer. Start only when the media
@@ -59,7 +68,7 @@ export function useAttachmentMotion(src: string) {
     current.current = node;
     if (!node) return;
     if (previous.current) {
-      const { canvas, box } = previous.current;
+      const { canvas, box, opacity } = previous.current;
       const dialog = node.closest('[role="dialog"]');
       if (!dialog || !motionAllowed()) {
         cancel();
@@ -68,7 +77,8 @@ export function useAttachmentMotion(src: string) {
       // A dialog can attach its ref again as focus moves into the portal.
       if (canvas.parentElement === dialog) return;
       positionFrame(canvas, box, dialog);
-      const fade = animateAction(canvas, 'attachment-step', [{ opacity: 1 }, { opacity: 0 }], 120);
+      canvas.style.opacity = '0';
+      const fade = animateAction(canvas, 'attachment-step', [{ opacity }, { opacity: 0 }], 120);
       if (!fade) {
         cancel();
         return;

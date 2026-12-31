@@ -102,3 +102,35 @@ it('opens a video immediately with reduced motion', () => {
   fireEvent.click(screen.getByTestId('attachment-viewer-close'));
   expect(document.querySelector('canvas')).toBeNull();
 });
+
+it.each([
+  ['message-image-open', 'image-viewer-image', 'Next'],
+  ['message-attachment', 'file-preview-video', 'Previous'],
+])('steps from the displayed size and opacity of an opening %s', (tile, id, direction) => {
+  render(<Attachments />);
+  fireEvent.click(screen.getAllByTestId(tile)[0]!, { detail: 1 });
+  const media = screen.getByTestId(id);
+  const opening = frames.effects(220)[0]!;
+  media.style.opacity = '0.72';
+  media.getBoundingClientRect = () => new DOMRect(100, 110, 400, 225);
+  opening.addEventListener('cancel', () => {
+    media.style.opacity = '1';
+    media.getBoundingClientRect = () => new DOMRect(20, 10, 800, 450);
+  });
+  fireEvent.click(screen.getByRole('button', { name: direction }), { detail: 1 });
+  expect(document.querySelector('canvas')?.style.width).toBe('400px');
+  const effect = frames.effects(120)[0]!.effect as KeyframeEffect;
+  expect(Number(effect.getKeyframes()[0].opacity)).toBeCloseTo(.72);
+});
+
+it('keeps the outgoing zoomed image clipped to the viewport', () => {
+  render(<Attachments />);
+  fireEvent.click(screen.getAllByTestId('message-image-open')[0]!, { detail: 1 });
+  frames.finish();
+  fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+  frames.finish();
+  const image = screen.getByTestId('image-viewer-image');
+  image.getBoundingClientRect = () => new DOMRect(-180, -90, 1200, 675);
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }), { detail: 1 });
+  expect(document.querySelector('canvas')?.style.clipPath).toBe('inset(100px 200px 125px 200px)');
+});

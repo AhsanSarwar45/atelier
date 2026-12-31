@@ -21,11 +21,21 @@ async function observe(page: Page) {
   const sample = await page.evaluateHandle(() => {
     const effects = new Set<string>();
     const widths = new Set<number>();
+    const closing = new Set<Animation>();
+    const exitOpacity: number[] = [];
     let frame: number;
     function read() {
       for (const animation of document.getAnimations()) {
         const target = (animation.effect as KeyframeEffect)?.target;
         if (target instanceof HTMLCanvasElement) effects.add(animation.id);
+        if (animation.id === 'atelier-video-panel' && target instanceof HTMLElement && target.inert && !closing.has(animation)) {
+          closing.add(animation);
+          // Between the last keyframe and React unmounting the panel, its
+          // underlying style must not paint an opaque frame again.
+          void animation.finished.then(() => {
+            exitOpacity.push(target.isConnected ? Number(getComputedStyle(target).opacity) : 0);
+          }, () => {});
+        }
       }
       const video = document.querySelector('video');
       if (video) widths.add(Math.round(video.getBoundingClientRect().width));
@@ -34,7 +44,7 @@ async function observe(page: Page) {
     read();
     return () => {
       cancelAnimationFrame(frame);
-      return { effects: [...effects], widths: [...widths] };
+      return { effects: [...effects], widths: [...widths], exitOpacity };
     };
   });
   return async () => {
@@ -102,7 +112,8 @@ test('opening panels and switching Theater resizes the same playing video', asyn
     });
     await playing(page);
     expect(await original.evaluate((node) => node.isConnected && node === document.querySelector('video'))).toBe(true);
-    const { widths } = await read();
+    const { widths, exitOpacity } = await read();
+    if (name.startsWith('closing')) expect.soft(exitOpacity, name).toEqual([0]);
     expect.soft(widths.length, `intermediate video widths during ${name}`).toBeGreaterThan(2);
   };
   for (const name of ['Transcript', 'Chat']) {
@@ -202,4 +213,28 @@ test('Back before the player mounts discards the pending frame and restores the 
   } finally {
     release();
   }
+});
+
+test('the return animation targets a card after the long list restores its scroll', async ({ page, request }) => {
+  await sift(request, Object.fromEntries(Array.from({ length: 60 }, (_, i) => [
+    `grid${String(i).padStart(7, '0')}`, { title: `Film ${i}`, level: 80 },
+  ])));
+  await page.goto('/sift?view=all');
+  const cards = page.getByTestId('video-card');
+  await expect(cards.first()).toBeVisible();
+  await page.mouse.move(640, 440);
+  await page.mouse.wheel(0, 1750);
+  await expect(cards.first()).not.toBeInViewport();
+  const target = cards.nth(Math.floor((await cards.count()) / 2));
+  await target.scrollIntoViewIfNeeded();
+  const id = await target.getAttribute('data-video-id');
+  const link = page.locator(`[data-video-id="${id}"]`).getByRole('link').first();
+  await link.click();
+  await playing(page);
+  const read = await observe(page);
+  await page.goBack();
+  await expect(link).toBeFocused();
+  await expect(link).toBeInViewport();
+  await expect(page.locator('canvas')).toHaveCount(0);
+  expect((await read()).effects).toContain('atelier-return-video');
 });

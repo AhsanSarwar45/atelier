@@ -106,7 +106,7 @@ export function SidePanel({ open, show, close, animate, hidden, children }: Retu
       onKeyDown={onKeyDown}
       className={cn(
         'absolute inset-x-0 bottom-0 top-[--player-height] z-10 flex min-h-0 flex-col border-t border-t-default bg-surface-base lg:static lg:w-[26rem] lg:shrink-0 lg:border-l lg:border-t-0 lg:border-l-default xl:w-[28rem]',
-        !open && 'pointer-events-none lg:absolute lg:inset-y-0 lg:left-auto',
+        !open && 'pointer-events-none opacity-0 lg:absolute lg:inset-y-0 lg:left-auto',
         hidden && 'invisible',
       )}
     >
