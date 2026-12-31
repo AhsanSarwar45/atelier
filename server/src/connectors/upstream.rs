@@ -134,11 +134,11 @@ impl Upstream {
                 Ok(answer) => return Ok(answer),
                 Err(Trouble::Call(error)) => return Err(error),
                 // The call was not run: the server does not know the session.
-                Err(Trouble::Forgotten) if again => {
+                Err(Trouble::Forgotten(_)) if again => {
                     again = false;
                     self.close(&session).await;
                 }
-                Err(Trouble::Forgotten) => return Err(CallError::Failed(format!("{} ended the connection.", connector.name))),
+                Err(Trouble::Forgotten(why)) => return Err(CallError::Failed(why)),
             }
         }
     }
@@ -172,6 +172,15 @@ impl Upstream {
 
     /// Read the server's tools, and save them for a saved connector.
     pub async fn read_tools(&self) -> Result<Tools, CallError> {
+        let read = self.list_tools().await?;
+        if self.draft.is_none() {
+            store::save_tools(&self.connector, &read).map_err(CallError::Failed)?;
+        }
+        Ok(read)
+    }
+
+    /// Ask the server for its tools.
+    pub async fn list_tools(&self) -> Result<Tools, CallError> {
         let mut tools: Vec<Value> = Vec::new();
         let mut params = json!({});
         for _ in 0..PAGES {
@@ -187,11 +196,7 @@ impl Upstream {
             Some(Session::Local(local)) => local.hello.clone(),
             None => Hello::default(),
         };
-        let read = Tools { tools, capabilities: hello.capabilities, instructions: hello.instructions, at: now_ms() };
-        if self.draft.is_none() {
-            store::save_tools(&self.connector, &read).map_err(CallError::Failed)?;
-        }
-        Ok(read)
+        Ok(Tools { tools, capabilities: hello.capabilities, instructions: hello.instructions, at: now_ms() })
     }
 }
 
@@ -207,7 +212,8 @@ pub async fn check(id: &str) -> Result<Tools, CallError> {
 
 enum Trouble {
     Call(CallError),
-    Forgotten,
+    /// The server does not know the session, and what it or Atelier says of it.
+    Forgotten(String),
 }
 
 impl From<CallError> for Trouble {
@@ -234,6 +240,10 @@ fn settled(mut message: Value) -> Result<Value, Trouble> {
         Some(error) if !error.is_null() => Err(Trouble::Call(CallError::Rpc(error))),
         _ => Ok(message["result"].take()),
     }
+}
+
+fn post(url: &str, session: &HeaderMap, signed: &HeaderMap, message: &Value) -> reqwest::RequestBuilder {
+    net::client().post(url).header(header::ACCEPT, ACCEPT).headers(session.clone()).headers(signed.clone()).json(message)
 }
 
 /// A server at an address (the Streamable HTTP transport).
@@ -270,7 +280,7 @@ impl Remote {
         let (signed, session, said) = match tokio::time::timeout(LIST_WITHIN, opened).await {
             Err(_) => return Err(CallError::Failed(format!("{} did not answer in time.", connector.name))),
             Ok(Err(Trouble::Call(error))) => return Err(error),
-            Ok(Err(Trouble::Forgotten)) => return Err(CallError::Failed(format!("{} ended the connection.", connector.name))),
+            Ok(Err(Trouble::Forgotten(why))) => return Err(CallError::Failed(why)),
             Ok(Ok(opened)) => opened,
         };
         remote.sign_in = signed.sign_in;
@@ -290,19 +300,23 @@ impl Remote {
     }
 
     fn post(&self, signed: &HeaderMap, message: &Value) -> reqwest::RequestBuilder {
-        net::client()
-            .post(&self.url)
-            .header(header::ACCEPT, ACCEPT)
-            .headers(self.session.clone())
-            .headers(signed.clone())
-            .json(message)
+        post(&self.url, &self.session, signed, message)
+    }
+
+    fn has_session(&self) -> bool {
+        self.session.contains_key("mcp-session-id")
     }
 
     async fn ask(&self, connector: &Connector, method: &str, params: &Value, within: Duration) -> Result<Value, Trouble> {
         let asked = async {
             let id = self.next.fetch_add(1, Ordering::Relaxed);
-            let (_, answer) = self.send(connector, id, method, params, within).await?;
-            settled(self.message(answer, id).await?)
+            let mut given_up = GivenUp { remote: self, id, answered: false };
+            let answer = match self.send(connector, id, method, params, within).await {
+                Ok((_, answer)) => self.message(answer, id).await,
+                Err(trouble) => Err(trouble),
+            };
+            given_up.answered = true;
+            settled(answer?)
         };
         tokio::time::timeout(within, asked).await.unwrap_or_else(|_| Err(failed(format!("{} did not answer in time.", self.name))))
     }
@@ -335,7 +349,7 @@ impl Remote {
                     signed = credentials::headers(connector, Some(&signed)).await.map_err(CallError::from)?;
                 }
                 StatusCode::UNAUTHORIZED => return Err(CallError::SignedOut.into()),
-                StatusCode::NOT_FOUND if self.session.contains_key("mcp-session-id") => return Err(Trouble::Forgotten),
+                StatusCode::NOT_FOUND if self.has_session() => return Err(Trouble::Forgotten(format!("{} ended the connection.", self.name))),
                 StatusCode::TOO_MANY_REQUESTS if !waited => {
                     waited = true;
                     let wait = answer.headers().get(header::RETRY_AFTER).and_then(|value| value.to_str().ok()?.parse().ok());
@@ -357,6 +371,11 @@ impl Remote {
             return failed(format!("{} has moved to {to}.", self.name));
         }
         let body = net::body(answer, 1024 * 1024).await.unwrap_or_default();
+        // The answer for this is 404, and several servers give 400.
+        let names_session = || String::from_utf8_lossy(&body).to_ascii_lowercase().contains("session");
+        if status == StatusCode::BAD_REQUEST && self.has_session() && names_session() {
+            return Trouble::Forgotten(format!("{} does not accept the session it gave.", self.name));
+        }
         let said = serde_json::from_slice::<Value>(&body).unwrap_or_default();
         if said["error"]["message"].is_string() && said["jsonrpc"].is_string() {
             return Trouble::Call(CallError::Rpc(said["error"].clone()));
@@ -395,10 +414,30 @@ impl Remote {
     }
 }
 
+/// A call that was given up is cancelled at the server.
+struct GivenUp<'a> {
+    remote: &'a Remote,
+    id: u64,
+    answered: bool,
+}
+
+impl Drop for GivenUp<'_> {
+    fn drop(&mut self) {
+        let (false, Ok(runtime)) = (self.answered, tokio::runtime::Handle::try_current()) else { return };
+        let (connector, url, session) = (self.remote.connector.clone(), self.remote.url.clone(), self.remote.session.clone());
+        let cancelled = json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":self.id}});
+        runtime.spawn(async move {
+            if let Ok(signed) = credentials::headers(&connector, None).await {
+                let _ = post(&url, &session, &signed.headers, &cancelled).timeout(net::SHORT).send().await;
+            }
+        });
+    }
+}
+
 impl Drop for Remote {
     /// Tell the server that the session is over, so that it need not keep it.
     fn drop(&mut self) {
-        let (true, Ok(runtime)) = (self.session.contains_key("mcp-session-id"), tokio::runtime::Handle::try_current()) else { return };
+        let (true, Ok(runtime)) = (self.has_session(), tokio::runtime::Handle::try_current()) else { return };
         let (connector, url, session) = (self.connector.clone(), self.url.clone(), self.session.clone());
         runtime.spawn(async move {
             if let Ok(signed) = credentials::headers(&connector, None).await {
@@ -577,7 +616,7 @@ impl Local {
         };
         let answer = local.ask("initialize", &hello_params(), START_WITHIN).await.map_err(|trouble| match trouble {
             Trouble::Call(error) => error,
-            Trouble::Forgotten => CallError::Failed(local.why_ended()),
+            Trouble::Forgotten(why) => CallError::Failed(why),
         })?;
         local.hello = hello_of(&answer);
         write(&local.stdin, &json!({"jsonrpc":"2.0","method":"notifications/initialized"}))
@@ -605,7 +644,7 @@ impl Local {
         // Closed before the request reached it: a new one can take it.
         if sent.is_err() || self.ended.load(Ordering::Relaxed) {
             tokio::time::sleep(Duration::from_millis(50)).await;
-            return Err(Trouble::Forgotten);
+            return Err(Trouble::Forgotten(self.why_ended()));
         }
         match tokio::time::timeout(within, answer).await {
             Err(_) => Err(failed(format!("{} did not answer in time.", self.name))),

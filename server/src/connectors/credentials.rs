@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION};
 
 use super::definitions::{Kind, SignIn};
-use super::store::{self, Connector, Secrets};
+use super::store::{self, Connector, Secrets, State};
 use super::oauth;
 use crate::launch;
 
@@ -45,10 +45,13 @@ impl Signed {
 }
 
 /// One lock for each sign-in that is being renewed.
-fn turn(id: &str) -> Arc<tokio::sync::Mutex<()>> {
+async fn turn(id: &str) -> tokio::sync::OwnedMutexGuard<()> {
     static TURNS: OnceLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
-    let mut turns = TURNS.get_or_init(Mutex::default).lock().unwrap_or_else(PoisonError::into_inner);
-    turns.entry(id.to_string()).or_default().clone()
+    let turn = {
+        let mut turns = TURNS.get_or_init(Mutex::default).lock().unwrap_or_else(PoisonError::into_inner);
+        turns.entry(id.to_string()).or_default().clone()
+    };
+    turn.lock_owned().await
 }
 
 /// The headers for a request to `connector`. `refused` are those the service
@@ -79,40 +82,52 @@ pub async fn headers(connector: &Connector, refused: Option<&Signed>) -> Result<
 
 async fn oauth_headers(connector: &Connector, secrets: Secrets, refused: Option<&Signed>) -> Result<Signed, Refused> {
     let bearer = |signed_in: &oauth::SignedIn| Signed::new(AUTHORIZATION, "Bearer ", &signed_in.access, signed_in.since.to_string());
-    let stale = |signed_in: &oauth::SignedIn| signed_in.is_over() || refused.is_some_and(|refused| refused.token == signed_in.access);
+    let refused = refused.map(|refused| refused.token.clone());
     let signed_in = secrets.oauth.ok_or(Refused::SignedOut)?;
-    if !stale(&signed_in) {
+    if !is_stale(&signed_in, refused.as_deref()) {
         return bearer(&signed_in);
     }
     if connector.trial.is_some() {
         return if refused.is_some() { Err(Refused::SignedOut) } else { bearer(&signed_in) };
     }
-    let turn = turn(&connector.id);
-    let _turn = turn.lock().await;
+    // The service ends the old refresh token when it gives the new one, so the
+    // new one is saved also when the agent has given up its request by then.
+    let renewed = super::to_end(renewed(connector.id.clone(), refused)).await.map_err(Refused::Failed)??;
+    bearer(&renewed)
+}
+
+/// Whether it has ended, or is the one that was `refused`.
+fn is_stale(signed_in: &oauth::SignedIn, refused: Option<&str>) -> bool {
+    signed_in.is_over() || refused == Some(signed_in.access.as_str())
+}
+
+/// The sign-in of a saved connector, renewed when it still has to be.
+async fn renewed(id: String, refused: Option<String>) -> Result<oauth::SignedIn, Refused> {
+    let _turn = turn(&id).await;
     // Another request may have renewed it while this one waited.
-    let mut secrets = store::secrets(&connector.id).map_err(Refused::Failed)?;
+    let mut secrets = store::secrets(&id).map_err(Refused::Failed)?;
     let signed_in = secrets.oauth.clone().ok_or(Refused::SignedOut)?;
-    if !stale(&signed_in) {
-        return bearer(&signed_in);
+    if !is_stale(&signed_in, refused.as_deref()) {
+        return Ok(signed_in);
     }
     let renewed = match oauth::renew(&signed_in).await {
         Some(Ok(renewed)) => renewed,
         // Its end is a guess of this computer's clock: the service decides.
-        None if refused.is_none() => return bearer(&signed_in),
+        None if refused.is_none() => return Ok(signed_in),
         None => return Err(Refused::SignedOut),
         Some(Err(refusal)) if refusal.is_final() => {
-            tracing::info!(connector = %connector.id, code = ?refusal.code, "A connector has to be signed in to again");
+            tracing::info!(connector = %id, code = ?refusal.code, "A connector has to be signed in to again");
             return Err(Refused::SignedOut);
         }
         Some(Err(refusal)) => return Err(Refused::Failed(refusal.said("did not renew the sign-in"))),
     };
     secrets.oauth = Some(renewed.clone());
-    // The service has ended the old refresh token already: a sign-in that
-    // cannot be saved is lost at the next start, and the user is told so then.
-    if let Err(error) = store::save_secrets(&connector.id, &secrets) {
-        tracing::error!(connector = %connector.id, %error, "Could not save a renewed sign-in");
+    // One that cannot be saved is lost at the next start, and the user is told
+    // so then.
+    if let Err(error) = store::save_secrets(&id, &secrets) {
+        tracing::error!(connector = %id, %error, "Could not save a renewed sign-in");
     }
-    bearer(&renewed)
+    Ok(renewed)
 }
 
 fn way(connector: &Connector, kind: Kind) -> Option<&'static SignIn> {
@@ -172,24 +187,46 @@ pub async fn printed(name: &str, command: &[String], again: bool) -> Result<Stri
     Ok(token)
 }
 
-/// Save a sign-in that worked, and answer with the one it took the place of.
-pub async fn replace(id: &str, secrets: &Secrets) -> Result<Secrets, String> {
-    let turn = turn(id);
-    let _turn = turn.lock().await;
+/// Save a sign-in that worked, with what `save` saves of its connector. The one
+/// it takes the place of is ended, or this one when it could not be saved.
+pub async fn replace(id: &str, secrets: &Secrets, save: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    let turn = turn(id).await;
     let before = store::secrets(id)?;
-    store::save_secrets(id, secrets)?;
-    Ok(before)
+    let saved = store::save_secrets(id, secrets).and_then(|()| save());
+    if saved.is_err() {
+        // A connector that is not there, or not any more, leaves no sign-in.
+        let is_there = store::read()?.find(id).is_some();
+        if is_there { store::save_secrets(id, &before)? } else { store::remove_files(id)? }
+    }
+    drop(turn);
+    if let Some(ended) = if saved.is_ok() { &before.oauth } else { &secrets.oauth } {
+        end(ended).await;
+    }
+    saved
 }
 
 /// End the sign-in at the service and delete it here.
-pub async fn sign_out(connector: &Connector) -> Result<(), String> {
-    let turn = turn(&connector.id);
-    let _turn = turn.lock().await;
-    let mut secrets = store::secrets(&connector.id)?;
+pub async fn sign_out(id: &str) -> Result<(), String> {
+    let turn = turn(id).await;
+    let mut secrets = store::secrets(id)?;
     let ended = secrets.oauth.take();
     secrets.key = None;
     secrets.signed_out = true;
-    store::save_secrets(&connector.id, &secrets)?;
+    store::save_secrets(id, &secrets)?;
+    store::note_state(id, State::SignedOut, Some("Signed out".into()));
+    drop(turn);
+    if let Some(ended) = ended {
+        end(&ended).await;
+    }
+    Ok(())
+}
+
+/// Remove a connector, and end its sign-in at the service.
+pub async fn disconnect(id: &str) -> Result<(), String> {
+    let turn = turn(id).await;
+    let ended = store::secrets(id)?.oauth;
+    store::remove(id)?;
+    drop(turn);
     if let Some(ended) = ended {
         end(&ended).await;
     }

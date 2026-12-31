@@ -35,6 +35,8 @@ pub struct Given {
     pub key: Option<String>,
     /// The address the browser has the app at.
     pub origin: String,
+    /// What the browser calls this attempt, to cancel it by.
+    pub attempt: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -68,7 +70,9 @@ struct Pending {
 
 struct Entry {
     at: Instant,
-    /// Taken by the first answer: a code works once.
+    attempt: String,
+    /// The sign-in whose page is open. Taken by the first answer: a code works
+    /// once.
     pending: Option<Box<Pending>>,
     status: Status,
 }
@@ -78,12 +82,45 @@ fn entries() -> MutexGuard<'static, HashMap<String, Entry>> {
     static ENTRIES: OnceLock<Mutex<HashMap<String, Entry>>> = OnceLock::new();
     let mut entries = ENTRIES.get_or_init(Mutex::default).lock().unwrap_or_else(PoisonError::into_inner);
     for entry in entries.values_mut().filter(|entry| entry.at.elapsed() > WITHIN) {
-        if entry.pending.take().is_some() {
+        entry.pending = None;
+        if matches!(entry.status, Status::Waiting) {
             entry.status = Status::Failed { error: "The sign-in was not finished in time.".into() };
         }
     }
     entries.retain(|_, entry| entry.at.elapsed() < WITHIN * 2);
     entries
+}
+
+/// One try to sign in to a connector. It is over when it is cancelled, or when
+/// another one is started for the same connector: nothing of it is saved then.
+#[derive(Clone)]
+struct Attempt {
+    connector: String,
+    name: String,
+}
+
+impl Attempt {
+    fn start(connector: &str, name: Option<String>) -> Self {
+        let attempt = Self { connector: connector.into(), name: filled(name).unwrap_or_else(oauth::random) };
+        let entry = Entry { at: Instant::now(), attempt: attempt.name.clone(), pending: None, status: Status::Waiting };
+        entries().insert(connector.into(), entry);
+        attempt
+    }
+
+    /// Do something with its entry, while it is not over.
+    fn with<T>(&self, use_it: impl FnOnce(&mut Entry) -> T) -> Result<T, String> {
+        let mut entries = entries();
+        let entry = entries.get_mut(&self.connector).filter(|entry| entry.attempt == self.name);
+        entry.map(use_it).ok_or_else(|| "The sign-in was cancelled.".into())
+    }
+
+    /// It ended in the answer to what started it, so nobody asks after it.
+    fn forget(&self) {
+        let mut entries = entries();
+        if entries.get(&self.connector).is_some_and(|entry| entry.attempt == self.name) {
+            entries.remove(&self.connector);
+        }
+    }
 }
 
 fn filled(text: Option<String>) -> Option<String> {
@@ -114,6 +151,19 @@ impl From<Refusal> for String {
 
 /// Connect `connector`, which is not saved yet.
 pub async fn connect(connector: Connector, secrets: Secrets, given: Given) -> Result<Started, String> {
+    let attempt = Attempt::start(&connector.id, given.attempt.clone());
+    super::to_end(async move { started(connect_now(connector, secrets, given, &attempt).await, &attempt) }).await?
+}
+
+/// Only an open page is waited for.
+fn started(done: Result<Started, String>, attempt: &Attempt) -> Result<Started, String> {
+    if !done.as_ref().is_ok_and(|started| started.url.is_some()) {
+        attempt.forget();
+    }
+    done
+}
+
+async fn connect_now(connector: Connector, secrets: Secrets, given: Given, attempt: &Attempt) -> Result<Started, String> {
     let has_key = filled(given.key.clone()).is_some();
     let kind = match (given.sign_in, connector.definition()) {
         (Some(kind), _) => kind,
@@ -122,9 +172,9 @@ pub async fn connect(connector: Connector, secrets: Secrets, given: Given) -> Re
         (None, None) => Kind::None,
     };
     let asked = given.sign_in.is_some() || connector.service.is_some() || connector.url().is_none() || !secrets.headers.is_empty();
-    match begin(connector.clone(), secrets.clone(), true, kind, &given).await {
+    match begin(connector.clone(), secrets.clone(), true, kind, &given, attempt).await {
         // Whether a custom server wants a sign-in is only known by asking it.
-        Err(Refusal::SignedOut(_)) if !asked && !has_key => Ok(begin(connector, secrets, true, Kind::Oauth, &given).await?),
+        Err(Refusal::SignedOut(_)) if !asked && !has_key => Ok(begin(connector, secrets, true, Kind::Oauth, &given, attempt).await?),
         done => Ok(done?),
     }
 }
@@ -140,18 +190,34 @@ pub async fn again(id: &str, given: Given) -> Result<Started, String> {
         (None, Kind::None) if connector.url().is_some() => Kind::Oauth,
         (None, now) => now,
     };
-    Ok(begin(connector, secrets, false, kind, &given).await?)
+    let attempt = Attempt::start(id, given.attempt.clone());
+    super::to_end(async move {
+        let done = begin(connector, secrets, false, kind, &given, &attempt).await;
+        started(done.map_err(String::from), &attempt)
+    })
+    .await?
 }
 
-async fn begin(mut connector: Connector, mut secrets: Secrets, new: bool, kind: Kind, given: &Given) -> Result<Started, Refusal> {
+async fn begin(
+    mut connector: Connector,
+    mut secrets: Secrets,
+    new: bool,
+    kind: Kind,
+    given: &Given,
+    attempt: &Attempt,
+) -> Result<Started, Refusal> {
     let definition = connector.definition();
     if definition.is_some_and(|definition| definition.way(kind).is_none()) {
         return Err(format!("{} has no such sign-in.", connector.name).into());
     }
     connector.sign_in = kind;
     secrets.signed_out = false;
+    if kind == Kind::Oauth {
+        return Ok(open_page(connector, secrets, new, given, attempt).await?);
+    }
+    // What it was signed in with another way is ended once this one works.
+    (secrets.oauth, secrets.key) = (None, None);
     match kind {
-        Kind::Oauth => return Ok(open_page(connector, secrets, new, given).await?),
         Kind::Key => {
             let key = filled(given.key.clone()).ok_or_else(|| "Enter the key.".to_string())?;
             secrets.key = Some(key);
@@ -161,14 +227,18 @@ async fn begin(mut connector: Connector, mut secrets: Secrets, new: bool, kind: 
                 credentials::printed(name, command, true).await?;
             }
         }
-        Kind::None => {}
+        Kind::Oauth | Kind::None => {}
     }
-    settle(connector, secrets, new, &Value::Null).await.map(|id| Started { id, url: None })
+    settle(connector, secrets, new, &Value::Null, attempt).await.map(|id| Started { id, url: None })
 }
 
-fn redirect(origin: &str) -> (String, String) {
+/// Where a sign-in page sends the browser back to: the address the browser has
+/// the app at, and this computer's own one. The first carries the sign-in, so
+/// it is only used when it is a name of this computer.
+pub(super) fn redirect(origin: &str) -> (String, String) {
     let loopback = format!("http://127.0.0.1:{}{CALLBACK}", super::port());
-    let own = Url::parse(origin).ok().filter(|url| url.scheme() == "https" || net::is_loopback(url));
+    let is_ours = |url: &Url| net::is_loopback(url) || (url.scheme() == "https" && crate::local_host::host_is_local(url.host_str().unwrap_or_default()));
+    let own = Url::parse(origin).ok().filter(is_ours);
     (own.map_or_else(|| loopback.clone(), |url| format!("{}{CALLBACK}", url.origin().ascii_serialization())), loopback)
 }
 
@@ -178,7 +248,7 @@ pub fn app_redirect() -> String {
 }
 
 /// Prepare the service's own sign-in, and answer with its page.
-async fn open_page(connector: Connector, secrets: Secrets, new: bool, given: &Given) -> Result<Started, String> {
+async fn open_page(connector: Connector, secrets: Secrets, new: bool, given: &Given, attempt: &Attempt) -> Result<Started, String> {
     let address = connector.url().ok_or("A server on this computer has no page to sign in at.")?;
     let found = oauth::discover(address).await?;
     let definition = connector.definition();
@@ -200,7 +270,10 @@ async fn open_page(connector: Connector, secrets: Secrets, new: bool, given: &Gi
         None if needs_app => return Err(format!("{} needs the client ID of an app you make there.", connector.name)),
         None => {
             let known = secrets.oauth.as_ref().filter(|now| now.server.issuer == found.server.issuer).map(|now| &now.client);
-            match known.filter(|client| client.redirect == own) {
+            // A service forgets the apps that registered themselves, and then
+            // refuses them: one that signed Atelier out is registered with again.
+            let works = |client: &&Client| connector.state != State::SignedOut && client.redirect == own && !client.is_over();
+            match known.filter(works) {
                 Some(client) => client.clone(),
                 // Some services take only this computer's address.
                 None => match oauth::register(&found.server, &own, &scopes).await {
@@ -217,7 +290,10 @@ async fn open_page(connector: Connector, secrets: Secrets, new: bool, given: &Gi
     let id = connector.id.clone();
     let pending =
         Pending { connector, secrets, new, server: found.server, client, resource, state, verifier, app: given_app.map(|app| (key, app)) };
-    entries().insert(id.clone(), Entry { at: Instant::now(), pending: Some(Box::new(pending)), status: Status::Waiting });
+    attempt.with(|entry| {
+        entry.at = Instant::now();
+        entry.pending = Some(Box::new(pending));
+    })?;
     Ok(Started { id, url: Some(url) })
 }
 
@@ -226,8 +302,15 @@ pub fn status(id: &str) -> Status {
     entries().get(id).map_or_else(gone, |entry| entry.status.clone())
 }
 
+/// Give up the sign-in to a connector.
 pub fn cancel(id: &str) {
     entries().remove(id);
+}
+
+/// Give up one attempt, by the name the browser gave it. The connector of one
+/// that has not answered yet is not known there.
+pub fn cancel_attempt(name: &str) {
+    entries().retain(|_, entry| entry.attempt != name);
 }
 
 /// The address a sign-in ended on, copied from a browser on another device.
@@ -277,21 +360,25 @@ async fn finish(answer: Answer) -> Result<String, String> {
         let mut entries = entries();
         let state = answer.state.as_deref().unwrap_or_default();
         let entry = entries.iter_mut().find(|(_, entry)| entry.pending.as_ref().is_some_and(|pending| pending.state == state));
-        entry.and_then(|(id, entry)| Some((id.clone(), entry.pending.take()?)))
+        entry.and_then(|(id, entry)| Some((Attempt { connector: id.clone(), name: entry.attempt.clone() }, entry.pending.take()?)))
     };
-    let Some((id, pending)) = taken else { return Err("This sign-in is over. Start it again in Atelier.".into()) };
-    let name = pending.connector.name.clone();
-    let done = exchange(*pending, answer).await;
-    if let Some(entry) = entries().get_mut(&id) {
-        entry.status = match &done {
+    let Some((attempt, pending)) = taken else { return Err("This sign-in is over. Start it again in Atelier.".into()) };
+    // The code is spent now, so closing the tab must not stop it half way.
+    super::to_end(async move {
+        let name = pending.connector.name.clone();
+        let done = exchange(*pending, answer, &attempt).await;
+        let status = match &done {
             Ok(id) => Status::Done { id: id.clone() },
             Err(error) => Status::Failed { error: error.clone() },
         };
-    }
-    done.map(|_| name)
+        // Nobody waits for one that was cancelled.
+        let _ = attempt.with(|entry| entry.status = status);
+        done.map(|_| name)
+    })
+    .await?
 }
 
-async fn exchange(pending: Pending, answer: Answer) -> Result<String, String> {
+async fn exchange(pending: Pending, answer: Answer, attempt: &Attempt) -> Result<String, String> {
     let Pending { connector, mut secrets, new, server, client, resource, verifier, app, .. } = pending;
     // The answer of another server than the one asked (RFC 9207).
     let same = |issuer: &String| issuer.trim_end_matches('/') == server.issuer.trim_end_matches('/');
@@ -310,14 +397,14 @@ async fn exchange(pending: Pending, answer: Answer) -> Result<String, String> {
     if let Some((key, app)) = app {
         store::save_app(&key, &app)?;
     }
-    secrets.oauth = Some(signed_in);
-    Ok(settle(connector, secrets, new, &said).await?)
+    (secrets.oauth, secrets.key) = (Some(signed_in), None);
+    Ok(settle(connector, secrets, new, &said, attempt).await?)
 }
 
 /// Save a connector that was signed in to, once its server has answered. One
 /// that was signed in to before keeps that sign-in when this one fails. `said`
 /// is what the token came with.
-async fn settle(mut connector: Connector, secrets: Secrets, new: bool, said: &Value) -> Result<String, Refusal> {
+async fn settle(mut connector: Connector, secrets: Secrets, new: bool, said: &Value, attempt: &Attempt) -> Result<String, Refusal> {
     connector.trial = Some(Trial(secrets.clone()));
     let checked = Upstream::draft(connector.clone()).read_tools().await;
     let tools = match checked {
@@ -340,39 +427,37 @@ async fn settle(mut connector: Connector, secrets: Secrets, new: bool, said: &Va
     };
     let (name, address) = who(&connector, &secrets, said).await;
     connector.address = address.or(connector.address);
-    connector.label = connector.label.or(name);
+    // Signed in to as someone else, it is named after them.
+    connector.label = if connector.labelled { connector.label } else { name.or(connector.label) };
     connector.state = State::Connected;
     connector.problem = None;
     connector.trial = None;
     let id = connector.id.clone();
-    let before = credentials::replace(&id, &secrets).await?;
-    store::save_tools(&id, &tools)?;
     let service = connector.definition().and_then(|definition| definition.agent_name.clone().or(Some(definition.id.clone())));
-    let saved = store::change(|saved| {
-        if new {
-            let wanted = service.unwrap_or_else(|| connector.agent_name.clone());
-            connector.label = saved.free_label(&connector);
-            connector.agent_name = saved.free_agent_name(&wanted, connector.label.as_deref());
-            saved.connectors.push(connector);
-            return Ok(());
-        }
-        let now = saved.find_mut(&connector.id)?;
-        now.sign_in = connector.sign_in;
-        now.state = connector.state;
-        now.problem = None;
-        now.address = connector.address;
-        now.label = now.label.take().or(connector.label);
-        Ok(())
-    });
-    if let Err(error) = saved {
-        // It was disconnected in the meantime, or is not saved: no sign-in stays.
-        store::remove_files(&id)?;
-        return Err(error.into());
-    }
-    // The one it took the place of.
-    if let Some(old) = before.oauth {
-        credentials::end(&old).await;
-    }
+    let save = || {
+        attempt.with(|_| ())?;
+        store::save_tools(&id, &tools)?;
+        store::change(|saved| {
+            if new {
+                let wanted = service.unwrap_or_else(|| connector.agent_name.clone());
+                connector.label = saved.free_label(&connector);
+                connector.agent_name = saved.free_agent_name(&wanted, connector.label.as_deref());
+                saved.connectors.push(connector);
+                return Ok(());
+            }
+            let now = saved.find_mut(&connector.id)?;
+            now.sign_in = connector.sign_in;
+            now.state = connector.state;
+            now.problem = None;
+            now.address = connector.address;
+            let renamed = !now.labelled && now.label != connector.label;
+            if renamed {
+                saved.relabel(&connector.id, connector.label);
+            }
+            Ok(())
+        })
+    };
+    credentials::replace(&id, &secrets, save).await?;
     Ok(id)
 }
 

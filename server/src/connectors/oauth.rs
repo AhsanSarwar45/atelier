@@ -48,6 +48,15 @@ pub struct Client {
     /// `none`, `client_secret_post` or `client_secret_basic`.
     pub auth_method: String,
     pub redirect: String,
+    /// When its secret ends, in ms since the epoch.
+    pub secret_ends_at: Option<u64>,
+}
+
+impl Client {
+    /// Whether the server does not know it by its secret any more.
+    pub fn is_over(&self) -> bool {
+        self.secret_ends_at.is_some_and(|at| at <= now_ms())
+    }
 }
 
 /// A sign-in that worked.
@@ -134,6 +143,14 @@ fn well_known(url: &Url, name: &str) -> Vec<String> {
     places
 }
 
+/// The name of the server at `url` when it gives none: its address (RFC 8707).
+fn own_name(url: &Url) -> String {
+    let mut name = url.clone();
+    name.set_fragment(None);
+    name.set_query(None);
+    name.into()
+}
+
 /// Whether a server that calls itself `named` is the one at `url`: the same
 /// origin, and all or the start of its path (RFC 9728). Another server's name
 /// would get that server's tokens sent to this one.
@@ -142,9 +159,27 @@ fn is_named(named: &str, url: &Url) -> bool {
     Url::parse(named).is_ok_and(|named| named.origin() == url.origin() && path(url).starts_with(&path(&named)))
 }
 
+/// An address of `server` that another authorization server says is its own.
+/// Signing in there would send the other one's answer to this one: what it says
+/// of itself is not enough, so the other one is asked too.
+async fn lent(from: &Url, server: &AuthServer) -> Option<String> {
+    let issuer = Url::parse(&server.issuer).ok()?;
+    for end in [Some(&server.authorization_endpoint), server.registration_endpoint.as_ref()].into_iter().flatten() {
+        let Some(at) = Url::parse(end).ok().filter(|at| at.origin() != issuer.origin()) else { continue };
+        for name in ["oauth-authorization-server", "openid-configuration"] {
+            let Some(owner) = document::<AuthServer>(from, &format!("{}/.well-known/{name}", origin(&at))).await else { continue };
+            let is_same = owner.issuer.trim_end_matches('/') == server.issuer.trim_end_matches('/');
+            if !is_same && (owner.authorization_endpoint == *end || owner.registration_endpoint.as_ref() == Some(end)) {
+                return Some(owner.issuer);
+            }
+        }
+    }
+    None
+}
+
 /// The authorization server that the MCP server at `from` named.
-async fn auth_server(from: &Url, issuer: &str) -> Option<AuthServer> {
-    let url = net::check_from(from, issuer).ok()?;
+async fn auth_server(from: &Url, issuer: &str) -> Result<Option<AuthServer>, String> {
+    let Ok(url) = net::check_from(from, issuer) else { return Ok(None) };
     let path = url.path().trim_end_matches('/');
     let mut places = well_known(&url, "oauth-authorization-server");
     places.truncate(1);
@@ -163,12 +198,16 @@ async fn auth_server(from: &Url, issuer: &str) -> Option<AuthServer> {
         let ends = [Some(&found.authorization_endpoint), Some(&found.token_endpoint), found.registration_endpoint.as_ref()];
         let allowed = |end: &String| net::check_from(from, end).is_ok();
         if ends.into_iter().flatten().all(allowed) {
+            if let Some(owner) = lent(from, &found).await {
+                let host = from.host_str().unwrap_or(issuer);
+                return Err(format!("{host} asks for a sign-in at another server, {owner}, so Atelier did not start it."));
+            }
             found.revocation_endpoint = found.revocation_endpoint.filter(allowed);
             found.userinfo_endpoint = found.userinfo_endpoint.filter(allowed);
-            return Some(found);
+            return Ok(Some(found));
         }
     }
-    None
+    Ok(None)
 }
 
 /// Ask an MCP server how to sign in to it.
@@ -194,7 +233,9 @@ pub async fn discover(address: &str) -> Result<Found, String> {
         if found.resource.as_ref().is_some_and(|named| !is_named(named, &url)) {
             other = found.resource;
         } else if found.resource.is_some() || !found.authorization_servers.is_empty() {
-            resource = Some(found);
+            // The token is asked for this server, also when it left out its
+            // name: one without it could be used at another server.
+            resource = Some(Resource { resource: found.resource.or_else(|| Some(own_name(&url))), ..found });
             break;
         }
     }
@@ -206,7 +247,7 @@ pub async fn discover(address: &str) -> Result<Found, String> {
     let issuers = if resource.authorization_servers.is_empty() { vec![own.clone()] } else { resource.authorization_servers };
     let mut server = None;
     for issuer in &issuers {
-        server = auth_server(&url, issuer).await;
+        server = auth_server(&url, issuer).await?;
         if server.is_some() {
             break;
         }
@@ -259,6 +300,7 @@ pub fn own_client(server: &AuthServer, id: &str, secret: Option<&str>, redirect:
         secret: secret.map(str::to_string),
         auth_method: auth_method(server, secret.is_some()),
         redirect: redirect.into(),
+        secret_ends_at: None,
     }
 }
 
@@ -291,7 +333,9 @@ pub async fn register(server: &AuthServer, redirect: &str, scopes: &[String]) ->
     let id = text("client_id").ok_or("The server registered Atelier and gave no client ID.")?;
     let secret = text("client_secret");
     let auth_method = text("token_endpoint_auth_method").unwrap_or_else(|| auth_method(server, secret.is_some()));
-    Ok(Client { id, secret, auth_method, redirect: redirect.into() })
+    // 0 is a secret that does not end.
+    let ends = answer["client_secret_expires_at"].as_u64().filter(|at| *at > 0 && secret.is_some());
+    Ok(Client { id, secret, auth_method, redirect: redirect.into(), secret_ends_at: ends.map(|at| at * 1000) })
 }
 
 /// 256 random bits, in the letters a code verifier may have.

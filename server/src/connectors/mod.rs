@@ -13,6 +13,8 @@ pub mod own;
 pub mod reach;
 pub mod sign_in;
 pub mod store;
+#[cfg(test)]
+mod tests;
 pub mod upstream;
 pub mod waiting;
 
@@ -22,6 +24,12 @@ pub const CHROME: &str = "chrome";
 
 pub(crate) fn now_ms() -> u64 {
     crate::provider_cli::mcp::now_ms()
+}
+
+/// Run `work` to its end, also when whoever waits for it goes away: the request
+/// it is a part of, whose browser tab was closed.
+pub(crate) async fn to_end<T: Send + 'static>(work: impl std::future::Future<Output = T> + Send + 'static) -> Result<T, String> {
+    tokio::spawn(work).await.map_err(|error| error.to_string())
 }
 
 /// The port this server answers on.

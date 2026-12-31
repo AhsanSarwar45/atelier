@@ -630,6 +630,7 @@ pub fn import(world: &World, keys: &[String]) -> Result<Vec<String>, String> {
             service: found.service.map(|service| service.id.clone()),
             name: found.service.map_or(name, |service| service.name.clone()),
             label: None,
+            labelled: false,
             address: None,
             agent_name: found.server.id.clone(),
             server: match (found.service, &found.server.url) {

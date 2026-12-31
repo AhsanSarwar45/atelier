@@ -6,7 +6,7 @@
 //! - `tools/<id>.json`: the tools as they were read last.
 //! - `waiting.json`: the chats that wait for the user to connect something.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -46,6 +46,10 @@ pub struct Connector {
     pub name: String,
     #[serde(default)]
     pub label: Option<String>,
+    /// Whether the user wrote the label. It is the service's name for who
+    /// signed in otherwise, and follows that.
+    #[serde(default)]
+    pub labelled: bool,
     #[serde(default)]
     pub address: Option<String>,
     pub agent_name: String,
@@ -179,6 +183,22 @@ impl Saved {
         (2..).map(|number| wanted.map_or(number.to_string(), |label| format!("{label} {number}"))).find(|label| !taken(Some(label)))
     }
 
+    /// Name a connector after who is signed in to it now. A name for agents
+    /// that was made from the old label would send them to the wrong one, so it
+    /// is made again.
+    pub fn relabel(&mut self, id: &str, label: Option<String>) {
+        let Some(at) = self.connectors.iter().position(|connector| connector.id == id) else { return };
+        let mut connector = self.connectors.remove(at);
+        let old = connector.label.as_deref().map(slug).filter(|old| !old.is_empty());
+        let wanted = old.and_then(|old| connector.agent_name.strip_suffix(&format!("-{old}")).map(str::to_string));
+        connector.label = label;
+        connector.label = self.free_label(&connector);
+        if let Some(wanted) = wanted {
+            connector.agent_name = self.free_agent_name(&wanted, connector.label.as_deref());
+        }
+        self.connectors.insert(at, connector);
+    }
+
     /// A name for agents that no other connector has: "slack", then
     /// "slack-studio" by its label, then "slack-2".
     pub fn free_agent_name(&self, wanted: &str, label: Option<&str>) -> String {
@@ -242,6 +262,13 @@ pub struct Tools {
     pub instructions: Option<String>,
     /// In ms since the epoch.
     pub at: u64,
+}
+
+impl Tools {
+    /// Their names. A server can list the same tools in another order.
+    pub fn names(&self) -> BTreeSet<&str> {
+        self.tools.iter().filter_map(|tool| tool["name"].as_str()).collect()
+    }
 }
 
 fn folder() -> Result<PathBuf, String> {
@@ -344,6 +371,10 @@ pub fn note_state(id: &str, state: State, problem: Option<String>) {
         return;
     }
     let noted = change(|saved| {
+        // The last call before the user signed out can end after it.
+        if state == State::Connected && secrets(id)?.signed_out {
+            return Ok(());
+        }
         let connector = saved.find_mut(id)?;
         connector.state = state;
         connector.problem = problem;
@@ -376,8 +407,7 @@ pub fn tools(id: &str) -> Option<Tools> {
 
 /// Save the tools. The open chats follow when there are others than before.
 pub fn save_tools(id: &str, read: &Tools) -> Result<(), String> {
-    let names = |tools: &Tools| tools.tools.iter().map(|tool| tool["name"].clone()).collect::<Vec<_>>();
-    let news = tools(id).is_none_or(|before| names(&before) != names(read));
+    let news = tools(id).is_none_or(|before| before.names() != read.names());
     write_file(&folder()?.join("tools").join(format!("{id}.json")), read)?;
     if news {
         touch();

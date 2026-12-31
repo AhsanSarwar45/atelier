@@ -84,7 +84,7 @@ enum Ask {
     #[serde(rename = "connectors.sign-in.paste")]
     SignInPaste { id: String, address: String },
     #[serde(rename = "connectors.sign-in.cancel")]
-    SignInCancel { id: String },
+    SignInCancel { id: Option<String>, attempt: Option<String> },
     #[serde(rename = "connectors.sign-out")]
     SignOut { id: String },
     #[serde(rename = "connectors.disconnect")]
@@ -190,14 +190,23 @@ pub async fn run(command: &Command, world: World, database: &ChatDb) -> Result<V
         Ask::SignIn { id, given } => return to_json(sign_in::again(&id, given).await?),
         Ask::SignInStatus { id } => return to_json(sign_in::status(&id)),
         Ask::SignInPaste { id, address } => return sign_in::paste(&id, &address).await.map(|()| json!({"ok": true})),
-        Ask::SignInCancel { id } => {
-            sign_in::cancel(&id);
+        Ask::SignInCancel { id, attempt } => {
+            if let Some(id) = id {
+                sign_in::cancel(&id);
+            }
+            if let Some(attempt) = attempt {
+                sign_in::cancel_attempt(&attempt);
+            }
             return Ok(json!({"ok": true}));
         }
-        Ask::SignOut { id } => sign_out(&id).await?,
+        Ask::SignOut { id } => {
+            store::read()?.find(&id).ok_or_else(store::gone)?;
+            sign_in::cancel(&id);
+            super::to_end(async move { credentials::sign_out(&id).await }).await??;
+        }
         Ask::Disconnect { id } => {
-            sign_out(&id).await?;
-            store::remove(&id)?;
+            sign_in::cancel(&id);
+            super::to_end(async move { credentials::disconnect(&id).await }).await??;
         }
         Ask::Refresh { id } => {
             // How it went is on the connector, in the list this answers with.
@@ -206,7 +215,9 @@ pub async fn run(command: &Command, world: World, database: &ChatDb) -> Result<V
             }
         }
         Ask::Rename { id, label } => store::change(|saved| {
-            saved.find_mut(&id)?.label = Some(label.trim().to_string()).filter(|label| !label.is_empty());
+            let connector = saved.find_mut(&id)?;
+            connector.label = Some(label.trim().to_string()).filter(|label| !label.is_empty());
+            connector.labelled = connector.label.is_some();
             Ok(())
         })?,
         Ask::SetAccess { id, access } => store::change(|saved| {
@@ -485,11 +496,13 @@ async fn connect(new: New, world: &World) -> Result<sign_in::Started, String> {
         _ => return Err("Name a service, or describe a server.".into()),
     };
     let given = new.accounts.into_iter().map(|one| (one.account, of_ids(one.projects, None, world))).collect();
+    let label = new.label.map(|label| label.trim().to_string()).filter(|label| !label.is_empty());
     let connector = Connector {
         id: uuid::Uuid::new_v4().simple().to_string(),
         service,
         name,
-        label: new.label.map(|label| label.trim().to_string()).filter(|label| !label.is_empty()),
+        labelled: label.is_some(),
+        label,
         address: None,
         agent_name,
         server,
@@ -502,13 +515,6 @@ async fn connect(new: New, world: &World) -> Result<sign_in::Started, String> {
         trial: None,
     };
     sign_in::connect(connector, secrets, new.sign_in).await
-}
-
-async fn sign_out(id: &str) -> Result<(), String> {
-    let connector = store::read()?.find(id).cloned().ok_or_else(store::gone)?;
-    credentials::sign_out(&connector).await?;
-    store::note_state(id, State::SignedOut, Some("Signed out".into()));
-    Ok(())
 }
 
 async fn import(world: World, keys: Vec<String>) -> Result<(), String> {

@@ -18,6 +18,7 @@ use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use futures::future::BoxFuture;
+use futures::stream::{AbortHandle, Abortable};
 use futures::{FutureExt, StreamExt};
 use serde_json::{json, Value};
 
@@ -33,6 +34,8 @@ use crate::search::agent::{tool_error, VERSIONS};
 pub const LARGEST: usize = 64 * 1024 * 1024;
 /// How old a list of tools may be before it is read again.
 const FRESH: Duration = Duration::from_secs(600);
+/// The same for a server that is a program: it is started to be asked.
+const FRESH_OF_PROGRAM: Duration = Duration::from_secs(24 * 60 * 60);
 /// An answer that takes longer is streamed: some agents give up on a request
 /// that has not begun to answer after a minute.
 const SOON: Duration = Duration::from_secs(5);
@@ -46,9 +49,30 @@ struct Open {
     place: Place,
     plan: Plan,
     upstreams: Mutex<HashMap<String, Arc<Upstream>>>,
+    /// The requests being answered, to stop one the agent gives up.
+    running: Mutex<HashMap<Request, AbortHandle>>,
+}
+
+/// A request of the agent: the connector, and the id the agent gave it.
+type Request = (String, String);
+
+/// A request while it is being answered.
+struct Running {
+    chat: Arc<Open>,
+    request: Request,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.chat.running().remove(&self.request);
+    }
 }
 
 impl Open {
+    fn running(&self) -> MutexGuard<'_, HashMap<Request, AbortHandle>> {
+        self.running.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The chat's own connection to a connector: a program starts in the
     /// chat's folder, and a service may keep something for each session.
     fn upstream(&self, id: &str) -> Arc<Upstream> {
@@ -102,7 +126,8 @@ pub fn start(place: Place, plan: Plan) -> Result<Opened, String> {
         token_file: file.clone(),
     };
     let servers = plan.servers.iter().map(served).collect();
-    let chat = Open { order: ORDER.fetch_add(1, Ordering::Relaxed), place, plan, upstreams: Mutex::default() };
+    let order = ORDER.fetch_add(1, Ordering::Relaxed);
+    let chat = Open { order, place, plan, upstreams: Mutex::default(), running: Mutex::default() };
     open().insert(token.clone(), Arc::new(chat));
     Ok(Opened { token, file, servers })
 }
@@ -176,17 +201,23 @@ async fn tools(upstream: &Arc<Upstream>, connector: &Connector) -> Result<Tools,
     }
 }
 
-/// Read the tools again when the list is old, without waiting for it.
-fn refresh(upstream: &Arc<Upstream>, id: &str, at: u64) {
+/// Read the tools again when the list is old, without waiting for it. A program
+/// can have other tools in another folder, and all chats share the list, so it
+/// is asked outside the chat.
+fn refresh(upstream: &Arc<Upstream>, connector: &Connector, at: u64) {
     static READING: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     fn reading() -> MutexGuard<'static, HashSet<String>> {
         READING.get_or_init(Mutex::default).lock().unwrap_or_else(PoisonError::into_inner)
     }
-    let is_old = now_ms().saturating_sub(at) > FRESH.as_millis() as u64;
-    if !is_old || !reading().insert(id.to_string()) {
+    let (upstream, fresh) = match connector.server {
+        Server::Remote { .. } => (upstream.clone(), FRESH),
+        Server::Local { .. } => (Arc::new(Upstream::new(&connector.id, upstream::Place::default())), FRESH_OF_PROGRAM),
+    };
+    let is_old = now_ms().saturating_sub(at) > fresh.as_millis() as u64;
+    let id = connector.id.clone();
+    if !is_old || !reading().insert(id.clone()) {
         return;
     }
-    let (upstream, id) = (upstream.clone(), id.to_string());
     tokio::spawn(async move {
         let _ = upstream.read_tools().await;
         reading().remove(&id);
@@ -222,7 +253,11 @@ async fn call(upstream: Arc<Upstream>, connector: Connector, mut params: Value) 
     if connector.access == Access::Read {
         // One that was added since the list was read.
         if tool.is_none() {
-            listed = upstream.read_tools().await.map_err(|error| Refusal::of(error, &connector))?;
+            let read = match connector.server {
+                Server::Remote { .. } => upstream.read_tools().await,
+                Server::Local { .. } => upstream.list_tools().await,
+            };
+            listed = read.map_err(|error| Refusal::of(error, &connector))?;
             tool = known(&listed);
         }
         let tool = tool.ok_or_else(|| error(-32602, format!("Unknown tool: {name}")))?;
@@ -239,7 +274,7 @@ async fn call(upstream: Arc<Upstream>, connector: Connector, mut params: Value) 
         params.remove("_meta");
     }
     let answer = upstream.request("tools/call", params).await.map_err(|error| Refusal::of(error, &connector));
-    refresh(&upstream, &connector.id, listed.at);
+    refresh(&upstream, &connector, listed.at);
     answer
 }
 
@@ -251,7 +286,7 @@ async fn answer(upstream: Arc<Upstream>, connector: Connector, method: String, m
             let listed = tools(&upstream, &connector).await?;
             // A program is not started only to list its tools again.
             if matches!(connector.server, Server::Remote { .. }) {
-                refresh(&upstream, &connector.id, listed.at);
+                refresh(&upstream, &connector, listed.at);
             }
             let tools: Vec<Value> = listed.tools.into_iter().filter(|tool| allowed(&connector, tool)).collect();
             Ok(json!({"tools": tools}))
@@ -309,6 +344,11 @@ pub async fn mcp(Path(id): Path<String>, headers: HeaderMap, Json(asked): Json<V
     }
     // A notification, or an answer to something never asked: nothing to say.
     let (Some(call), Some(method)) = (asked.get("id").cloned(), asked["method"].as_str().map(str::to_string)) else {
+        if asked["method"] == "notifications/cancelled" {
+            if let Some(running) = chat.running().get(&(id, asked["params"]["requestId"].to_string())) {
+                running.abort();
+            }
+        }
         return StatusCode::ACCEPTED.into_response();
     };
     let saved = match store::read() {
@@ -329,9 +369,13 @@ pub async fn mcp(Path(id): Path<String>, headers: HeaderMap, Json(asked): Json<V
     let params = asked["params"].clone();
     let upstream = chat.upstream(&id);
     let params = if params.is_object() { params } else { json!({}) };
+    let (stop, stopped) = AbortHandle::new_pair();
+    let running = Running { chat: chat.clone(), request: (id, call.to_string()) };
+    chat.running().insert(running.request.clone(), stop);
     let work = async move {
-        let answered = answer(upstream, connector, method.clone(), params).await;
-        message(&call, &method, answered)
+        let _running = running;
+        let answered = Abortable::new(answer(upstream, connector, method.clone(), params), stopped).await;
+        message(&call, &method, answered.unwrap_or_else(|_| Err(error(-32800, "The request was cancelled."))))
     };
     sent(work.boxed(), streams).await
 }

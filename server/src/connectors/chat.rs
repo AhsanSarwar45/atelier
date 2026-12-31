@@ -68,13 +68,12 @@ pub fn plan(saved: &Saved, world: &World, place: &Place) -> Plan {
     let given = saved.connectors.iter().filter(|connector| connector.reach.has(&place.account, &place.project));
     let servers = given.filter_map(|connector| {
         let tools = store::tools(&connector.id)?;
-        let names: Vec<&Value> = tools.tools.iter().map(|tool| &tool["name"]).collect();
         // A provider can keep to its own entry of the same name.
         let taken = own.names.contains(&connector.agent_name);
         Some(Given {
             id: connector.id.clone(),
             name: if taken { format!("{}-atelier", connector.agent_name) } else { connector.agent_name.clone() },
-            read: json!([connector.access, names]),
+            read: json!([connector.access, tools.names()]),
         })
     });
     Plan { servers: servers.collect(), chrome: saved.built_in(CHROME).has(&place.account, &place.project), leave_out: own.meta }
