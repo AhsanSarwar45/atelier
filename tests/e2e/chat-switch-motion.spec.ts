@@ -136,6 +136,25 @@ for (const width of [1376, 390]) {
   test.describe('chat at ' + width + 'px', () => {
     test.use({ viewport: { width, height: 900 } });
 
+    test('opening past history never paints an empty transcript before the messages arrive', async ({ page, project }) => {
+      await page.goto(project);
+      await choose(page, 'Review Index');
+      const pane = page.getByTestId('transcript');
+      await expect(pane).toContainText('Review index 103');
+      const previous = await page.getByTestId('chat-tab').getAttribute('data-session-id');
+      const frames = await observe(page, () => choose(page, 'Plan Launch'));
+      await expect(pane).toContainText('Plan launch 379');
+      const selected = frames.filter(frame => frame.id && frame.id !== previous);
+      expect(selected.length).toBeGreaterThan(2);
+      expect(selected.filter(f => !f.loading && !f.text), 'empty transcript during restoration').toEqual([]);
+      expect(selected.some(f => f.text.includes('Review index'))).toBe(false);
+      const first = selected.findIndex(f => f.text.includes('Plan launch 379'));
+      expect(first).toBeGreaterThanOrEqual(0);
+      const loaded = selected.slice(first);
+      expect(loaded.every(f => f.text.includes('Plan launch 379') && !f.loading)).toBe(true);
+      expect(new Set(loaded.map(f => f.last)).size, 'tail moved after the first paint').toBe(1);
+    });
+
     test('returning to a cached conversation keeps its messages in place', async ({ page, project }) => {
       await page.goto(project);
       const transcript = page.getByTestId('transcript');

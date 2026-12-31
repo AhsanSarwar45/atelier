@@ -15,11 +15,22 @@ const playing = new WeakMap<Element, Animation>();
 export function animateAction(
   node: Element | null | undefined, action: string, frames: Keyframe[], duration: number = motionDuration.move, delay = 0,
 ) {
+  return play(node, action, frames, 'replace', duration, delay);
+}
+
+function play(
+  node: Element | null | undefined, action: string, frames: Keyframe[], composite: 'add' | 'replace',
+  duration: number = motionDuration.move, delay = 0,
+) {
   if (!node?.animate || !motionAllowed()) return;
-  playing.get(node)?.cancel();
+  if (composite === 'replace') playing.get(node)?.cancel();
   const animation = node.animate(frames, {
-    id: `atelier-${action}`, duration, delay, fill: delay ? 'backwards' : 'none', easing: 'cubic-bezier(.2,.75,.2,1)',
+    composite,
+    // The compositor can assign a start time just after the current frame,
+    // even with zero delay. Keep the first keyframe visible until then.
+    id: `atelier-${action}`, duration, delay, fill: 'backwards', easing: 'cubic-bezier(.2,.75,.2,1)',
   });
+  if (composite === 'add') return animation;
   playing.set(node, animation);
   animation.onfinish = animation.oncancel = () => {
     if (playing.get(node) === animation) playing.delete(node);
@@ -129,8 +140,9 @@ export function measureList(parent: HTMLElement | null, attribute: string, arriv
   const original = positions();
   const before = new Map(original.map(({ key, box }) => [key, box]));
   return (action: string) => {
-    // Measure the destination without a previous reorder's remaining offset.
-    for (const { node } of original) playing.get(node)?.cancel();
+    // Reorders replace one another. Each append adds only its own distance
+    // so a reply never restarts the send or interrupts its entrance.
+    if (!arriving) for (const { node } of original) playing.get(node)?.cancel();
     const bounds = parent.getBoundingClientRect();
     const visible = (rect: DOMRect) => rect.bottom >= bounds.top && rect.top <= bounds.bottom &&
       rect.right >= bounds.left && rect.left <= bounds.right;
@@ -147,7 +159,7 @@ export function measureList(parent: HTMLElement | null, attribute: string, arriv
       if (!x && !y) continue;
       if (Math.abs(y) > bounds.height || Math.abs(x) > bounds.width) reveal(node, action);
       else {
-        animateAction(node, action, [{ translate: `${x}px ${y}px` }, { translate: '0 0' }]);
+        play(node, action, [{ translate: `${x}px ${y}px` }, { translate: '0 0' }], arriving ? 'add' : 'replace');
         shift = Math.max(0, y);
       }
     }

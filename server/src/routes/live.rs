@@ -296,15 +296,22 @@ pub(super) async fn relay_changes(state: workbench::WorkbenchState, from: Option
     }
 }
 
+#[derive(Clone, Copy)]
+struct SentSnapshot {
+    watermark: i64,
+    awaiting_history: bool,
+}
+
 async fn send_chat_snapshot(
     state: &workbench::WorkbenchState,
     session_id: &str,
     tx: &mpsc::Sender<Tagged>,
-) -> Result<i64, String> {
+    opening: bool,
+) -> Result<SentSnapshot, String> {
     let started = std::time::Instant::now();
     state.reconcile_status(session_id).await?;
     let reconciled = started.elapsed();
-    let snapshot = workbench::snapshot(state, session_id)
+    let mut snapshot = workbench::snapshot(state, session_id)
         .await
         .map_err(|error| format!("Could not load this conversation: {error}"))?;
     tracing::info!(
@@ -314,6 +321,11 @@ async fn send_chat_snapshot(
         "chat snapshot built"
     );
     let watermark = snapshot["lastSeq"].as_i64().unwrap_or_default();
+    let awaiting_history = snapshot["state"] == "dormant"
+        && snapshot["items"].as_array().is_some_and(Vec::is_empty);
+    if awaiting_history {
+        snapshot["historyPending"] = serde_json::json!(opening);
+    }
     tx.send(Tagged::scoped(
         "chat.snapshot",
         session_id,
@@ -321,7 +333,7 @@ async fn send_chat_snapshot(
     ))
     .await
     .map_err(|_| "conversation reader closed".to_string())?;
-    Ok(watermark)
+    Ok(SentSnapshot { watermark, awaiting_history })
 }
 
 /// A transient database or projection failure must neither disappear nor
@@ -331,9 +343,10 @@ async fn recover_chat_snapshot(
     state: &workbench::WorkbenchState,
     session_id: &str,
     tx: &mpsc::Sender<Tagged>,
-) -> Option<i64> {
+    opening: bool,
+) -> Option<SentSnapshot> {
     loop {
-        match send_chat_snapshot(state, session_id, tx).await {
+        match send_chat_snapshot(state, session_id, tx, opening).await {
             Ok(watermark) => return Some(watermark),
             Err(error) => {
                 tracing::warn!(session_id, error, "bounded chat snapshot failed; retrying");
@@ -509,7 +522,7 @@ async fn relay_native_chat(
     session_id: String,
     since: i64,
     mut updates: tokio::sync::broadcast::Receiver<crate::workbench::actor::SessionUpdate>,
-    prepared_watermark: Option<i64>,
+    prepared_watermark: Option<SentSnapshot>,
     tx: mpsc::Sender<Tagged>,
 ) {
     // The stored bounded page is the click's critical path. Send it before
@@ -518,7 +531,7 @@ async fn relay_native_chat(
     let opening_watermark = if prepared_watermark.is_some() {
         prepared_watermark
     } else if since == 0 {
-        let Some(sent) = recover_chat_snapshot(&state, &session_id, &tx).await else {
+        let Some(sent) = recover_chat_snapshot(&state, &session_id, &tx, true).await else {
             return;
         };
         Some(sent)
@@ -548,7 +561,7 @@ async fn relay_native_chat(
     // again: what it missed is in the stored items, not in a list of events.
     let mut watermark;
     if let Some(sent) = opening_watermark {
-        watermark = sent;
+        watermark = sent.watermark;
     } else {
         match state.database().newest_seq(session_id.clone()).await {
             Ok(newest) if newest == since => {
@@ -558,20 +571,37 @@ async fn relay_native_chat(
                 }
             }
             _ => {
-                let Some(sent) = recover_chat_snapshot(&state, &session_id, &tx).await else {
+                let Some(sent) = recover_chat_snapshot(&state, &session_id, &tx, false).await else {
                     return;
                 };
-                watermark = sent;
+                watermark = sent.watermark;
             }
         }
     }
+    // A newly discovered chat can have no stored events yet. The initial
+    // snapshot is provisional until its import commits or finishes empty.
+    // Keep delivering live events while the history reader runs.
+    let mut opening_empty = opening_watermark.is_some_and(|page| page.awaiting_history);
+    let ready = state.registry().history_ready(&session_id);
+    tokio::pin!(ready);
     loop {
         tokio::select! {
+        _ = &mut ready, if opening_empty => {
+            opening_empty = false;
+            // The import can commit before its broadcast is read here.
+            if state.database().newest_seq(session_id.clone()).await.ok() != Some(watermark) {
+                let Some(sent) = recover_chat_snapshot(&state, &session_id, &tx, false).await else { return; };
+                watermark = sent.watermark;
+            }
+            if tx.send(Tagged::scoped("chat.current", &session_id, watermark.to_string())).await.is_err() {
+                return;
+            }
+        }
         received = updates.recv() => match received {
             Ok(crate::workbench::actor::SessionUpdate::ReplayCommitted { through, .. }) => {
                 if through <= watermark { continue; }
-                let Some(sent) = recover_chat_snapshot(&state,&session_id,&tx).await else { return; };
-                watermark=sent;
+                let Some(sent) = recover_chat_snapshot(&state, &session_id, &tx, false).await else { return; };
+                watermark=sent.watermark;
             }
             Ok(crate::workbench::actor::SessionUpdate::Event(event)) => {
                 let seq = event.fields.get("seq").and_then(serde_json::Value::as_i64).unwrap_or_default();
@@ -581,8 +611,8 @@ async fn relay_native_chat(
                 // newest page instead of streaming thousands of stale rows or
                 // silently accepting a hole in the durable sequence.
                 if seq > watermark.saturating_add(1) {
-                    let Some(sent) = recover_chat_snapshot(&state,&session_id,&tx).await else { return; };
-                    watermark=sent;
+                    let Some(sent) = recover_chat_snapshot(&state, &session_id, &tx, false).await else { return; };
+                    watermark=sent.watermark;
                     continue;
                 }
                 let Ok(data) = serde_json::to_string(&event) else {
@@ -598,8 +628,8 @@ async fn relay_native_chat(
                 watermark=seq;
             }
             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                let Some(sent) = recover_chat_snapshot(&state,&session_id,&tx).await else { return; };
-                watermark=sent;
+                let Some(sent) = recover_chat_snapshot(&state, &session_id, &tx, false).await else { return; };
+                watermark=sent.watermark;
             },
             Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
         }}
@@ -628,7 +658,7 @@ pub async fn live(
         let updates = native.database().subscribe_session(&chat);
         let watermark = if since == 0 {
             let started = std::time::Instant::now();
-            match send_chat_snapshot(&native, &chat, &tx).await {
+            match send_chat_snapshot(&native, &chat, &tx, true).await {
                 Ok(watermark) => {
                     tracing::info!(session_id = %chat, elapsed_ms = started.elapsed().as_millis(), "priority chat snapshot ready");
                     Some(watermark)
@@ -960,6 +990,29 @@ mod tests {
                 Err("held for the test".to_string())
             })
         }
+    }
+
+    #[tokio::test]
+    async fn an_empty_saved_chat_is_confirmed_only_after_its_history_read() {
+        let held = Arc::new(HeldOpen::default());
+        let (_directory, state) = workbench_fixture_with(Arc::new(held.clone()));
+        state.database().create_session(a_saved_chat()).await.unwrap();
+        let updates = state.database().subscribe_session("chat-1");
+        let (tx, mut rx) = mpsc::channel(8);
+        let relay = tokio::spawn(relay_native_chat(state, "chat-1".into(), 0, updates, None, tx));
+        let soon = Duration::from_secs(5);
+        tokio::time::timeout(soon, held.begun.notified()).await.unwrap();
+        let first = rx.try_recv().unwrap();
+        assert_eq!(first.tag.as_deref(), Some("chat.snapshot"));
+        let page: serde_json::Value = serde_json::from_str(&first.data).unwrap();
+        assert_eq!(page["historyPending"], true);
+        assert!(rx.try_recv().is_err());
+        held.release.notify_one();
+        let done = tokio::time::timeout(soon, rx.recv()).await.unwrap().unwrap();
+        assert_eq!(done.tag.as_deref(), Some("chat.current"));
+        assert_eq!(done.scope.as_deref(), Some("chat-1"));
+        assert_eq!(done.data, page["lastSeq"].to_string());
+        relay.abort();
     }
 
     /// Switching to another chat drops the relay of the one left behind. The

@@ -54,7 +54,7 @@ import { addressWith, whereFrom } from '@/lib/address';
 import * as api from '@/lib/api';
 import type { MentionPlace } from '@/lib/api';
 import { hueFor } from '@/lib/hue';
-import { animateAction, motionAllowed, prepareExit } from '@/lib/interaction-motion';
+import { animateAction, motionAllowed, motionDuration, prepareExit } from '@/lib/interaction-motion';
 import { isPhoneScreen, usePhoneScreen } from '@/lib/screen-width';
 import { confirmMove, pushAddress } from '@/lib/unsaved';
 import { cn } from '@/lib/utils';
@@ -76,6 +76,7 @@ import { ChatRightRail, useGitDiff, useGitPanel, useLeftRail, useRightRail, type
 import { ChatSection } from '@/workbench/chat-section';
 import { ChatSidebar } from '@/workbench/chat-sidebar';
 import { chatState, counting, externalSessionLine, withoutActivity } from '@/workbench/chat-state';
+import { ControlSnapshot } from '@/workbench/chat-widget-view';
 import { imageIds, imageMarker, imageId, promptFromDraft, promptParts, whyNot } from '@/workbench/composer-attachments';
 import type { DraftImage } from '@/workbench/composer-attachments';
 import { ComposerEditor, ComposerFrame, SendButton, type ComposerHandle } from '@/workbench/composer-editor';
@@ -1060,6 +1061,11 @@ const ComposerBody = memo(function ComposerBody({
   onKey: (e: ComposerKey) => boolean;
 }) {
   const draft = useUnsentLineText(sessionId);
+  // Keep the last line by the send controls. Clearing a wrapped draft
+  // releases its space at the same rate as the new transcript row moves.
+  const composerHeight = useSizeTransition<HTMLDivElement>('height', draft, {
+    scope: sessionId, duration: motionDuration.move,
+  });
   const setDraft = useCallback<Dispatch<SetStateAction<string>>>(
     (next) => writeUnsentLine(sessionId, next),
     [sessionId],
@@ -1159,6 +1165,7 @@ const ComposerBody = memo(function ComposerBody({
           }}
         />
       ))}
+      <div ref={composerHeight} className="flex flex-col justify-end [&>*]:shrink-0">
       <ComposerEditor
         ref={typing}
         value={draft}
@@ -1193,6 +1200,7 @@ const ComposerBody = memo(function ComposerBody({
         // edge, no shadow and no colour of its own.
         className="w-full leading-6"
       />
+      </div>
       {opened && (
         <DraftViewer files={openable} first={opened} onReplace={replace} onRemove={remove} onClose={() => setOpened(null)} />
       )}
@@ -1520,6 +1528,15 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   const [queuedBusyId, setQueuedBusyId] = useState<string | null>(null);
   /** Lines sent and drawn, standing until the server sends its own copy back. */
   const [pendingSends, setPendingSends] = useState<PendingSend[]>([]);
+  const [sendingIn, setSendingIn] = useState(sessionId);
+  // Discard the previous chat's optimistic rows before committing the next
+  // transcript. A passive reset lets them affect its initial measurements.
+  if (sendingIn !== sessionId) {
+    setSendingIn(sessionId);
+    setPendingSends([]);
+    setSteerError(null);
+    setSendError(null);
+  }
   /** The New chat dialog was opened by the Tasks tab's New task button. */
   const taskInNewChat = useRef(false);
   // `where` is the place the user picked. A worktree that does not exist yet
@@ -2276,19 +2293,6 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     setRecallable(null);
     recallableNow.current = null;
     sending.current = null;
-    // Both lines belong to the chat they were raised in. One tab serves every
-    // chat in the project and is never remounted between them, so a refused
-    // pick stayed drawn over the next chat they opened — a complaint about a
-    // chat they had already left, which no amount of leaving would clear
-    // (bw-o83v).
-    setSteerError(null);
-    setSendError(null);
-    // And so does a line still on its way. One tab serves every chat, so a send
-    // left outstanding was being judged against whichever chat was open now —
-    // against another conversation's rows and a mark taken in a third — and the
-    // row either vanished or surfaced in a chat it was never sent to
-    // (bw-ad3r.13).
-    setPendingSends([]);
   }, [sessionId]);
   useEffect(() => {
     if (recallable && agentRespondedSince(view.items, recallable.itemsBeforeSend)) {
@@ -2530,6 +2534,12 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     // the bar reads it, and only while compacting (bw-jaoz.14.9).
     typicalMs: external?.typicalMs ?? null,
   });
+  const showWorking = !!atWork && !starting && !loading;
+  // Include the gap in the transition. A fast reply can replace this line
+  // before the send animation has finished, or even before the next paint.
+  const statusHeight = useSizeTransition<HTMLDivElement>('height', showWorking, {
+    scope: loading ? null : sessionId, delay: showWorking ? 100 : 0,
+  });
 
   /**
    * What a keystroke in the message input means to the CHAT, once the `/` menu
@@ -2626,7 +2636,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       sending.current = sent;
       const answer = await sent;
       if (workIn) forgetWorkIn(composerWorkInKey(sessionId));
-      if (answer?.queued) {
+      if (answer?.queued && activeChat.current === sessionId) {
         // Sent into a turn, so the server keeps it, pushed, until that turn
         // has ended for it (registry.rs, `send_now`). It stays drawn as sent;
         // what goes is the offer to recall it, which the turn's end answers.
@@ -2645,6 +2655,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       }
       // And the line drawn for it goes with the text: a refused send leaves
       // nothing standing in the transcript that the server never accepted.
+      if (activeChat.current !== sessionId) return;
       setPendingSends((prev) => prev.filter((sent) => sent.id !== messageId));
       setRecallable(null);
       recallableNow.current = null;
@@ -4037,8 +4048,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           <div
             data-testid="chat-loading"
             role="status"
-            // Most chats are drawn sooner than this, and say nothing.
-            className="flex min-h-32 items-center justify-center gap-2 text-sm text-muted-foreground animate-in fade-in delay-200 fill-mode-backwards"
+            className="flex min-h-32 items-center justify-center gap-2 text-sm text-muted-foreground"
           >
             <Spinner />
             Loading conversation…
@@ -4057,10 +4067,10 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           <MessageRepliesContext.Provider value={replies}>
           <AddImageContext.Provider value={addsImages}>
           <ImageMenuArea>
+          <ControlSnapshot.Provider value={controls.snapshot}>
           <DrawnTranscript
-            /* Scroll anchors and pending history requests belong to one snapshot.
-               Live updates and unchanged reconnects keep the same virtualizer. */
-            key={`${sessionId}:${controls.snapshot}`}
+            key={sessionId}
+            snapshot={view.snapshotSeq}
             used={controls.used}
             rows={drawn}
             loadedItems={view.items.length}
@@ -4078,6 +4088,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             onAdjusted={onAdjusted}
             syncPane={syncPane}
           />
+          </ControlSnapshot.Provider>
           </ImageMenuArea>
           </AddImageContext.Provider>
           </MessageRepliesContext.Provider>
@@ -4093,7 +4104,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             has not heard from reads as the blank one, whose word is
             "Starting" — a second spinner under the loading line (bw-721t.1). */}
         {fresh && pendingSends.length > 0 && <Spinner size="xs" label="Starting…" />}
-        {atWork && !starting && !loading && <OurWorkingLine {...atWork} counting={busy ? reading : null} />}
+        <div ref={statusHeight} className="-mt-3 shrink-0 overflow-clip">
+          {showWorking && <div className="pt-3"><OurWorkingLine {...atWork} counting={busy ? reading : null} /></div>}
+        </div>
         </div>
       </div>
       {/* The way back floats over the conversation's own bottom corner, the way

@@ -80,7 +80,7 @@
   .output { animation: unfold 230ms ease-out; }
   .sent {
     transform-origin: bottom right;
-    animation: send 280ms cubic-bezier(.2,.75,.2,1);
+    animation: send 280ms cubic-bezier(.2,.75,.2,1) backwards;
   }
 
   /* Only the accents move. Answers, queue controls and keyboard focus

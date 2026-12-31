@@ -28,6 +28,24 @@ const opened = {
 describe('the browser session cache', () => {
   beforeEach(() => { listener = null; });
 
+  it('waits for history on a quick return even after the session has started', () => {
+    const { result } = renderHook(() => useSession('already-importing'));
+    act(() => listener!.snapshot(JSON.stringify({ ...EMPTY, state: 'dormant', lastSeq: 1, provider: 'test' })));
+    expect(result.current.loading).toBe(true);
+    act(() => listener!.snapshot(JSON.stringify(opened)));
+    expect(result.current.items[0]?.id).toBe('m1');
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('finishes a genuinely empty history when the server confirms the read', () => {
+    const { result } = renderHook(() => useSession('empty-history'));
+    act(() => listener!.snapshot(JSON.stringify({ ...EMPTY, state: 'dormant' })));
+    expect(result.current.loading).toBe(true);
+    act(() => listener!.current());
+    expect(result.current.loading).toBe(false);
+    expect(result.current.items).toEqual([]);
+  });
+
   it('reopens a chat from memory before any new snapshot arrives', () => {
     const first = renderHook(() => useSession('cache-reopen'));
     act(() => listener!.snapshot(JSON.stringify(opened)));

@@ -95,6 +95,11 @@ pub struct LaunchedSession {
 pub trait SessionFactory: Send + Sync {
     fn launch<'a>(&'a self, database: ChatDb, command: &'a Command) -> LaunchFuture<'a>;
 
+    /// Wait for any history read scheduled by opening a saved conversation.
+    fn history_ready<'a>(&'a self, _: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+        Box::pin(async {})
+    }
+
     /// Make a new chat's row without starting its provider, for an account
     /// stopped at its stop level. Answers no driver.
     fn create_held<'a>(&'a self, _: ChatDb, _: &'a Command) -> LaunchFuture<'a> {
@@ -1239,6 +1244,10 @@ impl WorkbenchRegistry {
             fields: serde_json::Map::from_iter([("sessionId".into(), json!(session_id))]),
         };
         let _ = self.execute(&command).await;
+    }
+
+    pub async fn history_ready(&self, session_id: &str) {
+        self.factory.history_ready(session_id).await;
     }
 
     /// A new chat on an account stopped at its stop level (`usage_stop`) is

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
 import dynamic from 'next/dynamic';
 
@@ -280,12 +280,15 @@ function Explainer({ widget }: { widget: ExplainerWidget }) {
   );
 }
 
+export const ControlSnapshot = createContext<number | null>(null);
+
 function Control({ widget }: { widget: ControlWidget }) {
   const control = appControl(widget.control, useProviderList());
+  const snapshot = useContext(ControlSnapshot);
   return (
     // What is drawn names itself: a settings page has a heading, a connector its row.
     <WidgetFrame kind="control" control={widget.control} wide>
-      <ControlBody widget={widget} control={control} />
+      <ControlBody key={snapshot} widget={widget} control={control} />
     </WidgetFrame>
   );
 }

@@ -1,6 +1,6 @@
 import { Profiler } from 'react';
 
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import ChatTab from '@/workbench/chat-tab';
@@ -134,4 +134,108 @@ it('keeps a genuine cold load scoped to the latest chat on rapid reversal', asyn
   await act(async () => delayed(snapshot('may')));
   expect(screen.getByTestId('transcript')).toHaveTextContent('Report for april');
   expect(screen.getByTestId('transcript')).not.toHaveTextContent('Report for may');
+});
+
+// Opening an older conversation can produce two snapshots. The first reports
+// a dormant session before the provider returns its history.
+const restoring = JSON.stringify({ ...EMPTY, state: 'dormant', stateLabel: 'Closed' });
+
+it('keeps the loading status while a past chat is waiting for its first history page', async () => {
+  const { rerender } = render(conversation('first-chat', () => {}));
+  await screen.findByText('Report for first-chat');
+  pending.add('past-chat');
+  rerender(conversation('past-chat', () => {}));
+  const pane = within(screen.getByTestId('transcript'));
+  expect(pane.queryByText('Report for first-chat')).toBeNull();
+  await act(async () => streams.get('past-chat')!(restoring));
+  expect.soft(pane.queryByRole('status'), 'empty transcript during history restoration').not.toBeNull();
+  await act(async () => streams.get('past-chat')!(snapshot('past-chat')));
+  expect(pane.getByText('Report for past-chat')).toBeVisible();
+  expect(pane.queryByTestId('chat-loading')).toBeNull();
+});
+
+it('keeps the selected preview visible until its history arrives', async () => {
+  const id = 'preview-chat';
+  await preloadChat(id);
+  pending.add(id);
+  render(conversation(id, () => {}));
+  await screen.findByText('Report for preview-chat');
+  await act(async () => streams.get(id)!(restoring));
+  expect.soft(screen.getByTestId('transcript'), 'empty snapshot cleared the preview')
+    .toHaveTextContent('Report for preview-chat');
+  await act(async () => streams.get(id)!(snapshot(id)));
+  expect(screen.getAllByText('Report for preview-chat')).toHaveLength(1);
+});
+
+it('preserves the reading position inside unchanged code when a newer snapshot arrives', async () => {
+  const id = 'updated-chat';
+  const report = JSON.parse(snapshot(id));
+  report.items[0].text = 'Review\n\n```ts\nconst count = 42;\n```';
+  pending.add(id);
+  render(conversation(id, () => {}));
+  const deliver = () => act(async () => streams.get(id)!(JSON.stringify(report)));
+  await deliver();
+  const pane = screen.getByTestId('transcript');
+  const code = pane.querySelector('pre')!;
+  expect(code).toHaveTextContent('const count');
+  code.scrollLeft = 72;
+  report.lastSeq++;
+  report.items.push({ ...report.items[0], id: 'next-message', text: 'Reviewed' });
+  await deliver();
+  expect(pane).toHaveTextContent('Reviewed');
+  expect(pane.querySelector('pre')?.scrollLeft, 'snapshot reset the code scroll position').toBe(72);
+});
+
+it('keeps unrelated code in place when a file path becomes a link after the first paint', async () => {
+  const id = 'files-chat';
+  const file = '/project/files-chat/src/history.ts';
+  let release!: (reply: Response) => void;
+  const disk = new Promise<Response>(resolve => { release = resolve; });
+  const request = globalThis.fetch;
+  vi.stubGlobal('fetch', (url: string, options?: RequestInit) =>
+    new URL(url, location.origin).pathname === '/api/fs/exists' ? disk : request(url, options));
+  const report = JSON.parse(snapshot(id));
+  report.items[0].text = 'Review ' + file;
+  report.items.push({ ...report.items[0], id: 'example', text: '```ts\nconst answer = 42;\n```' });
+  pending.add(id);
+  render(conversation(id, () => {}));
+  await act(async () => streams.get(id)!(JSON.stringify(report)));
+  const pane = screen.getByTestId('transcript');
+  const code = pane.querySelector('pre')!;
+  expect(code).toHaveTextContent('const answer');
+  expect(within(pane).queryByTestId('path-chip')).toBeNull();
+  code.scrollLeft = 68;
+  release(Response.json({ exists: { [file]: true } }));
+  await within(pane).findByTestId('path-chip');
+  expect(pane.querySelector('pre')?.scrollLeft, 'file lookup reset the code scroll position').toBe(68);
+});
+
+it('never renders an unacknowledged send in the next conversation', async () => {
+  const request = globalThis.fetch;
+  let complete!: (reply: Response) => void;
+  const pendingSend = new Promise<Response>(resolve => { complete = resolve; });
+  vi.stubGlobal('fetch', (url: string, options?: RequestInit) =>
+    new URL(url, location.origin).pathname === '/api/workbench/command' &&
+    JSON.parse(String(options?.body ?? '{}')).type === 'prompt.send'
+      ? pendingSend : request(url, options));
+  const next = 'another-chat';
+  await preloadChat(next);
+  const seen: string[] = [];
+  const record = () => {
+    if (screen.queryByTestId('chat-tab')?.dataset.sessionId === next) {
+      seen.push(screen.getByTestId('transcript').textContent ?? '');
+    }
+  };
+  const { rerender } = render(conversation('sending-chat', record));
+  await screen.findByText('Report for sending-chat');
+  const editor = screen.getByTestId('composer');
+  const text = 'This belongs in the first conversation';
+  fireEvent.change(editor, { target: { value: text } });
+  fireEvent.keyDown(editor, { key: 'Enter' });
+  await within(screen.getByTestId('transcript')).findByText(text);
+  rerender(conversation(next, record));
+  await screen.findByText('Report for another-chat');
+  await act(async () => complete(Response.json({})));
+  expect(seen.length).toBeGreaterThan(0);
+  expect(seen.filter(content => content.includes(text)), 'pending message flashed in another chat').toEqual([]);
 });

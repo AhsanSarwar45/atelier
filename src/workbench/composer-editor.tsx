@@ -40,7 +40,7 @@
  * see the comment beside it below.
  */
 
-import { forwardRef, memo, useEffect, useImperativeHandle, useRef, type ReactNode } from 'react';
+import { forwardRef, memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, type ReactNode } from 'react';
 
 import { acceptCompletion, closeCompletion, completionStatus, moveCompletionSelection } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
@@ -359,6 +359,9 @@ const composerTheme = EditorView.theme({
   '.cm-scroller': {
     fontFamily: 'inherit',
     lineHeight: '1.5rem',
+    // The caret can extend one pixel past a wrapped line. A horizontal
+    // scrollbar would change the height after CodeMirror measures it.
+    overflowX: 'hidden',
     overflowY: 'auto',
     maxHeight: '14rem',
   },
@@ -448,7 +451,7 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
   const opening = useRef({ value, placeholder, label, extra });
   opening.current = view.current ? opening.current : { value, placeholder, label, extra };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const parent = host.current;
     if (!parent) return;
 
@@ -545,7 +548,7 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
   // A line put back by the app — a refused send, a recalled prompt, a command
   // picked from the menu, the box emptied on send — says who did it, so it does
   // not come back out as something they typed.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const editor = view.current;
     const pending = insertion.current;
     insertion.current = undefined;

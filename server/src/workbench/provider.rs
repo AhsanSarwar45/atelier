@@ -359,6 +359,15 @@ pub(super) fn started_event(session: &Session, read_only: bool) -> Result<Event,
 }
 
 impl SessionFactory for NativeProviderFactory {
+    fn history_ready<'a>(&'a self, id: &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
+        Box::pin(async move {
+            let import = self.imports.lock().await.get(id).cloned();
+            if let Some(import) = import {
+                let _finished = import.lock().await;
+            }
+        })
+    }
+
     fn create_held<'a>(&'a self, database: ChatDb, command: &'a Command) -> LaunchFuture<'a> {
         Box::pin(async move {
             let id = field(command, "sessionId")

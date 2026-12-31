@@ -146,3 +146,30 @@ it('leaves the earlier rows still while reading history', async () => {
   await Promise.resolve();
   expect(frames.effects(motionDuration.move)).toHaveLength(0);
 });
+
+it.each(['user', 'assistant'] as const)('keeps a %s message from flashing fully visible on an immediate second arrival', async role => {
+  const { first, show } = chat(true);
+  const earlier = document.querySelector<HTMLElement>(rows)!;
+  earlier.getBoundingClientRect = () => new DOMRect(80, 330, 180, 40);
+  const next = message('next', 'Check the file', role);
+  show([first, next]);
+  earlier.getBoundingClientRect = () => new DOMRect(80, 282, 180, 40);
+  await Promise.resolve();
+  const arriving = document.querySelectorAll<HTMLElement>(rows)[1]!;
+  const startingFrame = () => frames.effects(motionDuration.move).flatMap(a => {
+    const effect = a.effect as KeyframeEffect;
+    if (effect.target?.closest(rows) !== arriving) return [];
+    return [effect.getKeyframes()[0]!];
+  });
+  const opacity = () => startingFrame().reduce((value, key) => Math.min(value, Number(key.opacity ?? 1)), 1);
+  const initialOpacity = opacity();
+  expect(initialOpacity).toBeLessThan(1);
+
+  // The next update lands before the first animation has advanced. The new
+  // row must still be partly hidden behind the preceding message.
+  arriving.getBoundingClientRect = () => new DOMRect(80, 322, 180, 48);
+  show([first, next, notice]);
+  arriving.getBoundingClientRect = () => new DOMRect(80, 286, 180, 48);
+  await Promise.resolve();
+  expect(opacity(), 'second arrival exposed the message in one frame').toBeCloseTo(initialOpacity);
+});

@@ -6,7 +6,7 @@
  * no second renderer; a place that needs different spacing passes `tight`, and
  * a document that may carry HTML of its own, such as a README, passes `html`.
  */
-import { isValidElement, memo, useEffect, useMemo, useRef, useState, type ClipboardEvent, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import { createContext, isValidElement, memo, useContext, useEffect, useMemo, useRef, useState, type ClipboardEvent, type ComponentPropsWithoutRef, type ReactNode } from "react";
 
 import {
   Check,
@@ -638,6 +638,19 @@ function endsInOpenFence(text: string): boolean {
   return fence !== null;
 }
 
+// File lookups and new commands can change mentions after the first paint.
+// Keep renderer types stable so code scrollers, images and links stay mounted.
+const MentionContext = createContext<Mentions | undefined>(undefined);
+
+const MarkdownSpan: Components['span'] = function MarkdownSpan({ node: _node, ...props }) {
+  const mentions = useContext(MentionContext);
+  const marks = props as Record<string, string | undefined>;
+  const gitName = marks['data-git-mention'];
+  if (gitName && mentions?.git) return mentions.git(gitName, props.children);
+  const chip = chipFor(marks, props.children, mentions);
+  return chip === null ? <span {...props} /> : <span data-copy={marks['data-copy']} className="contents">{chip}</span>;
+};
+
 /** One block of the words, parsed again only when its own text changes. */
 const MarkdownBlock = memo(function MarkdownBlock({
   text,
@@ -683,10 +696,6 @@ export function MarkdownBody({
   // chat message or a card's own field: one set of handlers on the body, and
   // not a handler on each badge inside it (bw-g3o3.9).
   const paths = usePathActions();
-  // Made once per set of mentions, not on every draw. A new `components` object
-  // is a new component TYPE for every link, code block and marked name, and
-  // React throws away and rebuilds each of those elements whenever a type
-  // changes — once a frame for an answer that is still streaming in.
   const components = useMemo<Components>(() => ({
     // Every fenced block is a box with a copy button in its corner; an
     // inline `word` is not a block and is untouched (bw-o4rj.1).
@@ -729,17 +738,8 @@ export function MarkdownBody({
       if (web) return <WebLinkBadge href={href} target={web}>{props.children}</WebLinkBadge>;
       return <a {...props} target="_blank" rel="noopener noreferrer" data-testid="markdown-link" />;
     },
-    // A name the rewriting step marked. Everything else drawn as a span
-    // stays a span, so nothing about ordinary text changes.
-    span: ({ node: _node, ...props }) => {
-      const marks = props as Record<string, string | undefined>;
-      const gitName = marks['data-git-mention'];
-      if (gitName && mentions?.git) return mentions.git(gitName, props.children);
-      const chip = chipFor(marks, props.children, mentions);
-      // What it stands for rides on a box that draws nothing (`copyWritten`).
-      return chip === null ? <span {...props} /> : <span data-copy={marks['data-copy']} className="contents">{chip}</span>;
-    },
-  }), [base, html, mentions]);
+    span: MarkdownSpan,
+  }), [base, html]);
   const rehypePlugins = useMemo<PluggableList>(
     () => [
       ...(html ? HTML_PLUGINS : []),
@@ -755,7 +755,7 @@ export function MarkdownBody({
   const blocks = useMemo(() => (html ? [children] : markdownBlocks(children)), [children, html]);
   const lastIsOpen = endsInOpenFence(blocks[blocks.length - 1] ?? "");
   return (
-    <>
+    <MentionContext.Provider value={mentions}>
     <div className={cn(PROSE_CLASSES, html && DOCUMENT_CLASSES, className)} {...paths.chips} onCopy={copyWritten}>
       {blocks.map((block, index) => (
         <MarkdownBlock
@@ -768,6 +768,6 @@ export function MarkdownBody({
     </div>
     {/* Outside the prose, which styles its own first and last child. */}
     {paths.menu}
-    </>
+    </MentionContext.Provider>
   );
 }

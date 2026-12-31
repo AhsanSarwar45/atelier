@@ -30,10 +30,8 @@ export const OVERSCAN = 8;
 type UsedRows = Set<string>;
 
 /**
- * The controls of the open chat, and the snapshot it is drawn from. The chat
- * is drawn anew from each new snapshot, which a reconnect can bring, until the
- * user has used a control: it holds what it was given, such as typed text, an
- * open tab or a sign-in that is waiting for the browser.
+ * Refresh untouched controls on a new snapshot. Once the user interacts,
+ * preserve their input and any pending sign-in across reconnects.
  */
 export function useUsedControls(sessionId: string | null, snapshotSeq: number | null): { used: UsedRows; snapshot: number | null } {
   const kept = useRef({ sessionId, used: new Set<string>(), snapshot: snapshotSeq });
@@ -47,6 +45,7 @@ interface DrawnTranscriptProps {
   loadedItems: number;
   primaryItems?: number;
   sessionId: string;
+  snapshot?: number | null;
   mentions: Mentions;
   onLook: OnLook;
   pane: React.RefObject<HTMLElement | null>;
@@ -170,6 +169,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
   stand,
   onAdjusted,
   syncPane,
+  snapshot,
   used,
 }: DrawnTranscriptProps) {
   const loading = useRef(false);
@@ -183,6 +183,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
   /** The timer that decides a page is slow enough to be worth announcing. */
   const announcing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const previousSession = useRef(sessionId);
+  const previousSnapshot = useRef(snapshot);
   /** The newest row list, for the settling below to find its anchor in. */
   const latest = useRef(rows);
   const groupKeys = useRef(new Map<string, string>());
@@ -243,7 +244,10 @@ export const DrawnTranscript = memo(function DrawnTranscript({
     },
     overscan: OVERSCAN,
     rangeExtractor: (range) => {
-      const seen = defaultRangeExtractor(range);
+      // Avoid parsing a screen of offscreen Markdown while following the
+      // newest reply. Restore the full buffer as soon as the reader scrolls.
+      const following = atBottom && !target && range.endIndex === range.count - 1;
+      const seen = defaultRangeExtractor(following ? { ...range, overscan: 2 } : range);
       if (!used.size) return seen;
       const kept = rows.flatMap((row, index) => (used.has(rowKey(row)) ? index : []));
       return [...new Set([...seen, ...kept])].sort((a, b) => a - b);
@@ -269,10 +273,23 @@ export const DrawnTranscript = memo(function DrawnTranscript({
   // A new tail can mount a render later when the pane follows the end.
   // Ignore initial snapshots, earlier pages and remounts after scrolling.
   const arrivals = useRef(new Map<string, number>());
+  const followingAppend = useRef(false);
+  useLayoutEffect(() => {
+    historyRequest.current++;
+    awaiting.current = false;
+    loading.current = false;
+    clearTimeout(announcing.current);
+    setLoadingOlder(false);
+  }, [sessionId, snapshot]);
+
   useLayoutEffect(() => {
     const pending = arrivals.current;
     const previous = latest.current;
-    if (!sameChat) return pending.clear();
+    if (!sameChat || snapshot !== previousSnapshot.current) {
+      previousSnapshot.current = snapshot;
+      followingAppend.current = false;
+      return pending.clear();
+    }
     let move: ReturnType<typeof measureList>;
     if (rows.length > previous.length && motionAllowed()) {
       const tail = previous.at(-1);
@@ -295,6 +312,14 @@ export const DrawnTranscript = memo(function DrawnTranscript({
       const node = virtual.elementsCache.get(item.key);
       if (!node?.firstElementChild) continue;
       pending.delete(key);
+      // While scrolling, the virtualizer can defer measurement until the
+      // next ResizeObserver delivery. A fast reply must use its real height
+      // before we calculate how far the preceding rows moved.
+      if (atBottom && !target && node instanceof HTMLElement) {
+        const size = node.offsetHeight;
+        if (size && size !== item.size) virtual.resizeItem(item.index, size);
+        followingAppend.current = true;
+      }
       const outgoing = row.row === 'other' && row.item.kind === 'message' && row.item.role === 'user';
       if (outgoing && node.getElementsByClassName(styles.sent!).length) continue;
       mounted.push({ node, outgoing });
@@ -303,6 +328,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
     // virtualizer replace its estimates and the composer resize before
     // animating the displacement. Never write a scroll position here.
     const play = () => {
+      if (!pane.current) return;
       const shift = move?.('transcript-shift');
       for (const { node, outgoing } of mounted) revealTranscriptRow(node, outgoing, shift);
     };
@@ -318,11 +344,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
 
   if (previousSession.current !== sessionId) {
     previousSession.current = sessionId;
-    historyRequest.current += 1;
-    awaiting.current = false;
     lastTop.current = 0;
-    loading.current = false;
-    setLoadingOlder(false);
   }
 
   /**
@@ -480,6 +502,20 @@ export const DrawnTranscript = memo(function DrawnTranscript({
   }, [pane, virtual]);
   useImperativeHandle(syncPane, () => syncRange, [syncRange]);
 
+  // Commit the measured spacer before following a newly appended tail.
+  useLayoutEffect(() => {
+    if (!followingAppend.current) return;
+    if (atBottom && !target && height !== virtual.getTotalSize()) {
+      refreshRange(n => n + 1);
+      return;
+    }
+    followingAppend.current = false;
+    if (atBottom && !target) {
+      toTheEnd();
+      syncRange();
+    }
+  }, [rows, atBottom, target, height, virtual, toTheEnd, syncRange]);
+
   // The first rows can be taller than the spacer that React just committed.
   // Finish the opening layout with the measured spacer before handing
   // control to ordinary scrolling. Search and saved positions own their
@@ -565,7 +601,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
       data-mounted-items={virtual.getVirtualItems().length}
       data-can-load-older={Boolean(onOlder)}
       data-seek={seek ?? undefined}
-      className="relative w-full"
+      className="relative w-full overflow-y-clip"
       style={{ height: `${height}px` }}
     >
       {loadingOlder && (

@@ -68,9 +68,7 @@ export interface Disk {
   /** Put these addresses in the queue, if they are not already answered. */
   ask(absolute: string[]): void;
   /**
-   * How many times answers have come back. Nothing reads the number: it is
-   * here so that this value is a NEW one whenever disk has said something new,
-   * and so whatever was drawn from `real` is drawn again (see below).
+   * Increments when a batch changes which paths are clickable.
    */
   answered: number;
 }
@@ -111,7 +109,13 @@ export function usePathsOnDisk(): Disk {
       void fs
         .existsMany(paths)
         .then((r) => {
-          for (const path of paths) answers.set(path, r.exists?.[path] === true);
+          let changed = false;
+          for (const path of paths) {
+            const exists = r.exists?.[path] === true;
+            if (exists !== (answers.get(path) === true)) changed = true;
+            answers.set(path, exists);
+          }
+          if (changed) settle();
         })
         // A question disk would not answer is a name that does not open, which
         // is the text drawn plainly — never an error in a conversation.
@@ -121,7 +125,6 @@ export function usePathsOnDisk(): Disk {
         .finally(() => {
           running.current--;
           for (const path of paths) inFlight.delete(path);
-          settle();
           pump();
         });
     }

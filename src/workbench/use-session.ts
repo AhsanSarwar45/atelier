@@ -320,6 +320,14 @@ function cached(id: string): CachedSession {
 /** How long a preloaded chat is taken as it is before pointing at it reads it again. */
 const PRELOAD_FRESH_MS = 15_000;
 
+// Discovery can register a chat before the first event has been imported.
+// A replay supplies the page. The relay confirms a genuinely empty read
+// with chat.current once it has finished checking the saved record.
+function awaitingHistory(view: SessionView): boolean {
+  return view.state === 'dormant' &&
+    !view.items.length && !view.queued.length && !view.error;
+}
+
 /**
  * Reads a chat nobody has opened, so that opening it draws it at once. The
  * result is only a preview: the chat stream is still asked for the whole
@@ -336,6 +344,7 @@ export async function preloadChat(id: string): Promise<void> {
     const res = await request(`/api/workbench/preview?session=${encodeURIComponent(id)}`);
     if (!res.ok) return;
     const preview = asView((await res.json()) as Partial<SessionView>);
+    if (awaitingHistory(preview)) return;
     // The chat was opened meanwhile and its stream has answered, or the
     // sidebar feed is already ahead of this read.
     if (entry.snapshotSeq !== null || (entry.preview && entry.preview.lastSeq >= preview.lastSeq)) return;
@@ -539,9 +548,26 @@ export function useSession(sessionId: string | null, { shape = false }: { shape?
     const entry = cached(sessionId);
 
     entry.readers++;
+    let opening: SessionView | undefined;
+    let legacyRead: ReturnType<typeof setTimeout> | undefined;
+    const accept = (page: SessionView) => {
+      clearTimeout(legacyRead);
+      opening = undefined;
+      void prepareSettings(page.items);
+      const complete = entry.pending
+        .filter((event) => event.seq > page.lastSeq)
+        .sort((a, b) => a.seq - b.seq)
+        .reduce(reduce, page);
+      entry.pending = [];
+      entry.historyRequest = null;
+      entry.snapshotSeq = page.lastSeq;
+      confirm(sessionId);
+      publishCached(entry, complete, true);
+    };
     const stop = onChat(sessionId, {
       syncing: () => confirm(null),
       current: () => {
+        if (opening) return accept(opening);
         if (entry.preview) publishCached(entry, entry.view, true);
         confirm(sessionId);
       },
@@ -553,17 +579,15 @@ export function useSession(sessionId: string | null, { shape = false }: { shape?
           // Filled against a blank chat rather than trusted: the sidecar is a
           // process that outlives this page, so it can be older than the screen
           // and simply not send a list the screen draws (bw-7ks.22.16).
-          const opening = asView(JSON.parse(data) as Partial<SessionView>);
-          void prepareSettings(opening.items);
-          const complete = entry.pending
-            .filter((event) => event.seq > opening.lastSeq)
-            .sort((a, b) => a.seq - b.seq)
-            .reduce(reduce, opening);
-          entry.pending = [];
-          entry.historyRequest = null;
-          entry.snapshotSeq = opening.lastSeq;
-          confirm(sessionId);
-          publishCached(entry, complete, true);
+          const { historyPending, ...raw } = JSON.parse(data) as Partial<SessionView> & { historyPending?: boolean };
+          const page = asView(raw);
+          if (historyPending === false || !awaitingHistory(page)) return accept(page);
+          opening = page;
+          clearTimeout(legacyRead);
+          // Older relays have no completion signal for a genuinely empty chat.
+          if (historyPending === undefined) legacyRead = setTimeout(() => {
+            if (opening) accept(opening);
+          }, 3000);
         } catch {
           // A frame this page cannot read leaves the transcript as it stands.
         }
@@ -593,6 +617,12 @@ export function useSession(sessionId: string | null, { shape = false }: { shape?
         // the frame. A delayed, replayed, or malformed frame cannot enter the
         // selected transcript merely because it arrived on that subscription.
         if (event.sessionId !== sessionId) return;
+        if (opening) {
+          if (event.seq <= opening.lastSeq) return;
+          opening = reduce(opening, event);
+          if (opening.items.length || opening.queued.length || opening.error || opening.state !== 'dormant') accept(opening);
+          return;
+        }
         if (entry.snapshotSeq === null) {
           if (!entry.pending.some((pending) => pending.seq === event.seq)) entry.pending.push(event);
           return;
@@ -603,6 +633,7 @@ export function useSession(sessionId: string | null, { shape = false }: { shape?
       },
     });
     return () => {
+      clearTimeout(legacyRead);
       entry.readers--;
       stop();
       confirm(null);
