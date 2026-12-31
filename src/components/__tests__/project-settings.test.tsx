@@ -7,12 +7,12 @@ const mocks = vi.hoisted(() => ({ manifest: {
   schema_version: 1,
   project: { display_name: 'Keystone', summary: 'A workbench' },
 }, updateSettings: vi.fn() }));
-mocks.updateSettings.mockResolvedValue({ manifest: mocks.manifest, instructions: 'Start command: npm run dev', storage: 'personal' });
+mocks.updateSettings.mockResolvedValue({ manifest: mocks.manifest, instructions: 'Start command: npm run dev' });
 vi.mock('@/lib/api', () => ({
   providers: { settingsSchema: async () => ({ pages: [], layers: [], writes: { account: [], project: [] } }) },
   request: vi.fn().mockResolvedValue({ ok: true, json: async () => ({ library: { items: [], overrides: {} }, revision: 'one', source_revision: 'one', resolved: { revision: 'one', items: [] }, guidance: '', inherited: [] }) }),
   projects: {
-    settings: vi.fn().mockResolvedValue({ manifest: mocks.manifest, instructions: 'Start command: npm run dev', storage: 'personal', path: '/data/project.toml' }),
+    settings: vi.fn().mockResolvedValue({ manifest: mocks.manifest, instructions: 'Start command: npm run dev', path: '/data/project.toml' }),
     updateSettings: mocks.updateSettings,
     moveSettings: vi.fn(),
   },

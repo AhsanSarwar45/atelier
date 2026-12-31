@@ -5,6 +5,17 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::OnceLock;
 
+/// The data folder of the server code that runs inside this test program: one
+/// of its own, never that of the app installed here.
+pub(crate) fn in_process_data() -> &'static Path {
+    static DATA: OnceLock<std::path::PathBuf> = OnceLock::new();
+    DATA.get_or_init(|| {
+        let data = std::env::temp_dir().join(format!("atelier-it-data-{}", std::process::id()));
+        std::env::set_var("ATELIER_DATA_DIR", &data);
+        data
+    })
+}
+
 pub(crate) fn seed(data: &Path) {
     static SETTINGS: OnceLock<Vec<u8>> = OnceLock::new();
     seed_file(data, "settings.db", &SETTINGS, |dir| {

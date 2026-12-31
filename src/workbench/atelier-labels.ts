@@ -212,6 +212,7 @@ export const ATELIER_LABELS: Record<AtelierCommandPath, Label> = {
   'chat move': { say: (a) => `Asked to move this chat to ${a.flag('--new') ? `a new worktree on ${a.flag('--new')}` : nth(a, 0, 'a worktree')}` },
   'project list': fixed('Listed projects'),
   'project show': fixed('Read this project'),
+  'project set': fixed('Changed this project’s settings'),
   'worktree list': fixed('Listed worktrees'),
   'worktree delete': { say: (a) => `Deleted worktree ${nth(a, 0)}` },
   'sift videos': { say: (a) => a.flag('--search') ? `Searched videos for ${brief(a.flag('--search')!)}` : 'Listed videos' },

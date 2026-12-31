@@ -1,4 +1,4 @@
-use atelier::{project_manifest::{self, ManifestStorage}, workbench::library};
+use atelier::{project_manifest, workbench::library};
 use std::{fs, path::Path, process::Command};
 
 fn put(root: &Path, name: &str, bytes: impl AsRef<[u8]>) {
@@ -9,9 +9,12 @@ fn put(root: &Path, name: &str, bytes: impl AsRef<[u8]>) {
 fn setup() -> (tempfile::TempDir, tempfile::TempDir) {
     let data = tempfile::tempdir().unwrap();
     let project = tempfile::tempdir().unwrap();
-    project_manifest::create(project.path(), data.path(), ManifestStorage::Repository,
-        &project_manifest::named("Folder test")).unwrap();
+    project_manifest::create(project.path(), data.path(), &project_manifest::named("Folder test")).unwrap();
     (data, project)
+}
+/// The project's folder in the data folder.
+fn shared(data: &tempfile::TempDir, project: &tempfile::TempDir) -> std::path::PathBuf {
+    project_manifest::personal_folder(project.path(), data.path())
 }
 
 #[test]
@@ -20,7 +23,7 @@ fn folder_deletion_archives_exact_scope_and_preserves_pinned_copies() {
     for local in [false, true] {
         let (data, project) = setup();
         let scope = local.then_some(project.path());
-        let base = if local { project.path().join(".atelier") } else { data.path().to_path_buf() };
+        let base = if local { shared(&data, &project) } else { data.path().to_path_buf() };
         put(&base, "skills/removable/SKILL.md", "Original procedure");
         put(&base, "skills/removable/assets/binary", [0, 255, 8]);
         put(&base, "skills/removable/scripts/run.py", "print('original')");
@@ -91,11 +94,10 @@ fn project_skill_switches_cover_both_sources_and_storage_formats() {
             for automatic in [false, true] {
                 let (data, project) = setup();
                 let other = tempfile::tempdir().unwrap();
-                project_manifest::create(other.path(), data.path(), ManifestStorage::Repository,
-                    &project_manifest::named("Other project")).unwrap();
+                project_manifest::create(other.path(), data.path(), &project_manifest::named("Other project")).unwrap();
                 let scope = local.then_some(project.path());
                 if folder {
-                    let base = if local { project.path().join(".atelier") } else { data.path().to_path_buf() };
+                    let base = if local { shared(&data, &project) } else { data.path().to_path_buf() };
                     put(&base, "skills/toggle/SKILL.md", "---\nname: Toggle\ndescription: Distinct trigger\n---\nOriginal {{value}}");
                     put(&base, "skills/toggle/references/guide.md", "Supporting resource");
                     put(&base, "skills/toggle/atelier.json", serde_json::to_vec(&serde_json::json!({
@@ -185,11 +187,11 @@ fn folder_editor_preserves_native_metadata_assets_and_refuses_stale_writes() {
     assert!(edit_read(data.path(), None, "../editable").is_err());
     let snapshot = library::resolve(data.path(), None).unwrap();
     assert!(!snapshot.items.iter().find(|r| r.item.id == "editable").unwrap().item.automatic);
-    put(project.path(), ".atelier/skills/local/SKILL.md", "Local body");
+    put(&shared(&data, &project), "skills/local/SKILL.md", "Local body");
     let local = edit_read(data.path(), Some(project.path()), "local").unwrap();
     let mut item = local.item; item.content = "Edited local".into();
     edit_write(data.path(), Some(project.path()), "local", &item, &local.revision).unwrap();
-    assert!(fs::read_to_string(project.path().join(".atelier/skills/local/SKILL.md")).unwrap().contains("Edited local"));
+    assert!(fs::read_to_string(shared(&data, &project).join("skills/local/SKILL.md")).unwrap().contains("Edited local"));
 }
 
 #[test]
@@ -274,8 +276,8 @@ fn project_conditions_manual_invocation_and_overrides_use_the_common_resolver() 
     let (data, project) = setup();
     let global = data.path().join("skills/shared");
     put(&global, "SKILL.md", "---\nname: Shared\ndescription: Global procedure\n---\nOriginal");
-    put(project.path(), ".atelier/skills/manual/SKILL.md", "---\nname: Manual\ndisable-model-invocation: true\n---\nManual procedure");
-    put(project.path(), ".atelier/skills/manual/atelier.json", r#"{"when":{"op":"file_exists","path":"package.json"}}"#);
+    put(&shared(&data, &project), "skills/manual/SKILL.md", "---\nname: Manual\ndisable-model-invocation: true\n---\nManual procedure");
+    put(&shared(&data, &project), "skills/manual/atelier.json", r#"{"when":{"op":"file_exists","path":"package.json"}}"#);
     let stored = library::read(data.path(), Some(project.path())).unwrap();
     let mut customized = stored.clone();
     customized.overrides.insert("shared".into(), serde_json::from_str(r#"{"content":"Project replacement"}"#).unwrap());
@@ -310,20 +312,22 @@ fn folder_ids_cannot_be_shadowed_and_changes_invalidate_customization_source_rev
 }
 
 #[test]
-fn moving_project_settings_keeps_complete_skill_folders_and_sets_an_old_copy_aside() {
-    let (data, project) = setup();
-    put(project.path(), ".atelier/skills/move-me/SKILL.md", "Read assets/data.bin");
-    put(project.path(), ".atelier/skills/move-me/assets/data.bin", [0, 255, 8]);
-    let destination = project_manifest::move_to(project.path(), data.path(), ManifestStorage::Personal).unwrap();
-    assert!(!project.path().join(".atelier/skills").exists());
-    assert_eq!(fs::read(destination.with_file_name("skills/move-me/assets/data.bin")).unwrap(), [0,255,8]);
-    assert!(library::resolve(data.path(), Some(project.path())).unwrap().read_skill("move-me", None).is_ok());
-    put(project.path(), ".atelier/skills/conflict/SKILL.md", "Keep me");
-    project_manifest::move_to(project.path(), data.path(), ManifestStorage::Repository).unwrap();
-    assert_eq!(fs::read(project.path().join(".atelier/skills/move-me/assets/data.bin")).unwrap(), [0,255,8]);
-    assert!(!project.path().join(".atelier/skills/conflict").exists(), "an old copy's skill is mixed with the current ones");
-    let old = fs::read_dir(destination.with_file_name("replaced-settings")).unwrap().next().unwrap().unwrap().path();
-    assert_eq!(fs::read_to_string(old.join("skills/conflict/SKILL.md")).unwrap(), "Keep me");
+fn an_import_keeps_complete_skill_folders_and_the_older_ones() {
+    let data = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let named = project_manifest::named("Folder test");
+    project_manifest::write_atomic(&project.path().join(".atelier/project.toml"), &named).unwrap();
+    put(project.path(), ".atelier/skills/kept/SKILL.md", "Read assets/data.bin");
+    put(project.path(), ".atelier/skills/kept/assets/data.bin", [0, 255, 8]);
+    let folder = shared(&data, &project);
+    project_manifest::write_atomic(&folder.join("project.toml"), &named).unwrap();
+    put(&folder, "skills/older/SKILL.md", "Keep me");
+    let snapshot = library::resolve(data.path(), Some(project.path())).unwrap();
+    assert!(snapshot.read_skill("kept", None).is_ok());
+    assert!(snapshot.read_skill("older", None).is_err(), "an older copy's skill is mixed with the current ones");
+    assert_eq!(fs::read(folder.join("skills/kept/assets/data.bin")).unwrap(), [0, 255, 8]);
+    let older = fs::read_dir(folder.join("replaced-settings")).unwrap().next().unwrap().unwrap().path();
+    assert_eq!(fs::read_to_string(older.join("skills/older/SKILL.md")).unwrap(), "Keep me");
 }
 
 #[test]

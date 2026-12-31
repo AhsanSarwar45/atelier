@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
@@ -130,15 +130,15 @@ test('project switches preserve shared and local skills across reloads', async (
 
 test('migrated project guidance is discovered without native provider files', async ({ page, request }) => {
   test.skip(!!process.env.ATELIER_CAPTURE_BEFORE);
+  const instructions = 'Run the tests.\n\nNever touch port 3008.';
   const root = mkdtempSync(join(process.env.WORKBENCH_E2E_RUN!, 'migration-project-'));
   execFileSync('git', ['init', '-q', '-b', 'main', root]);
   mkdirSync(join(root, '.atelier'), { recursive: true });
   writeFileSync(join(root, '.atelier/project.toml'), 'schema_version = 1\n[project]\ndisplay_name = "Migrated project guidance"\n');
-  cpSync('.atelier/instructions.md', join(root, '.atelier/instructions.md'));
+  writeFileSync(join(root, '.atelier/instructions.md'), `${instructions}\n`);
   writeProjectSkill(root);
   const project = await (await request.post('/api/projects', { data: { name: 'Migrated project guidance', path: root } })).json();
   try {
-    const instructions = readFileSync('.atelier/instructions.md', 'utf8').trim();
     const settings = await (await request.get(`/api/projects/${project.id}/settings`)).json();
     expect(settings.instructions).toBe(instructions);
     for (const native of ['AGENTS.md', 'CLAUDE.md', '.agents', '.claude', '.codex']) expect(existsSync(join(root, native))).toBe(false);

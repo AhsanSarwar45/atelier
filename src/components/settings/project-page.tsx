@@ -46,7 +46,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import * as api from '@/lib/api';
-import type { ChatNamePart, ManifestStorage, ProjectManifest } from '@/lib/api';
+import type { ChatNamePart, ProjectManifest } from '@/lib/api';
 import { updateProject } from '@/lib/db';
 import type { Provider } from '@/workbench/protocol';
 import { providerInfo, useProvider, useProviderList, useProviderName } from '@/workbench/providers';
@@ -157,8 +157,6 @@ export function useProjectPage({
   const [saved, setSaved] = useState<ProjectManifest | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [storage, setStorage] = useState<ManifestStorage>('personal');
-  const [storedAs, setStoredAs] = useState<ManifestStorage>('personal');
   const { providers, read } = useProviderList();
   const schemas = useProviderSchemas(providers);
   const ofProviders = useMemo(() => providerSections(providers, schemas, 'project'), [providers, schemas]);
@@ -182,8 +180,6 @@ export function useProjectPage({
         setSaved(answer.manifest);
         setInstructions(answer.instructions || '');
         setSavedInstructions(answer.instructions || '');
-        setStorage(answer.storage);
-        setStoredAs(answer.storage);
       })
       .catch((e: unknown) => live && setUnread(e instanceof Error ? e.message : String(e)));
     return () => {
@@ -196,12 +192,10 @@ export function useProjectPage({
   const generalDirty =
     name.trim() !== projectName ||
     path.trim() !== projectPath ||
-    storage !== storedAs ||
     JSON.stringify(manifest) !== JSON.stringify(saved);
   useUnsavedChanges(generalDirty, () => {
     setName(projectName);
     setPath(projectPath);
-    setStorage(storedAs);
     setManifest(saved);
   });
   const instructionsDirty = instructions !== savedInstructions;
@@ -232,11 +226,9 @@ export function useProjectPage({
     void runSave(async () => {
       if (manifest) {
         const updated = { ...manifest, project: { ...manifest.project, display_name: trimmedName } };
-        const answer = await api.projects.updateSettings(projectId, updated, savedInstructions);
-        if (answer.storage !== storage) await api.projects.moveSettings(projectId, storage);
+        await api.projects.updateSettings(projectId, updated, savedInstructions);
         setManifest(updated);
         setSaved(updated);
-        setStoredAs(storage);
       }
       await updateProject({
         id: projectId,
@@ -352,19 +344,6 @@ export function useProjectPage({
               {manifest && (
                 <SettingRow label="Summary" htmlFor="settings-summary" stack>
                   <Input id="settings-summary" aria-label="Project summary" value={manifest.project.summary} onChange={(e) => patch('project', { summary: e.target.value })} />
-                </SettingRow>
-              )}
-              {manifest && (
-                <SettingRow label="Settings location" htmlFor="settings-storage">
-                  <Select value={storage} onValueChange={(v) => setStorage(v as ManifestStorage)}>
-                    <SelectTrigger id="settings-storage" className="w-full sm:w-72">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="personal">On this computer</SelectItem>
-                      <SelectItem value="repository">In the repository</SelectItem>
-                    </SelectContent>
-                  </Select>
                 </SettingRow>
               )}
             </SettingsGroup>

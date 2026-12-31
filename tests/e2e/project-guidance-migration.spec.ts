@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
+
+const INSTRUCTIONS = 'Never touch port 3008, which the owner app uses.\n\nEvery UI change needs a screenshot as evidence.';
 
 /** A project skill with a pinned supporting file, written into a fixture project. */
 function writeProjectSkill(root: string): void {
@@ -25,7 +27,7 @@ for (const provider of ['claude', 'codex']) {
     execFileSync('git', ['init', '-q', '-b', 'main', root]);
     mkdirSync(join(root, '.atelier'), { recursive: true });
     writeFileSync(join(root, '.atelier/project.toml'), 'schema_version = 1\n[project]\ndisplay_name = "Migrated project"\n');
-    cpSync(resolve('.atelier/instructions.md'), join(root, '.atelier/instructions.md'));
+    writeFileSync(join(root, '.atelier/instructions.md'), `${INSTRUCTIONS}\n`);
     writeProjectSkill(root);
     expect(existsSync(join(root, 'AGENTS.md'))).toBe(false);
     expect(existsSync(join(root, 'CLAUDE.md'))).toBe(false);
@@ -34,7 +36,7 @@ for (const provider of ['claude', 'codex']) {
     const project = await created.json();
     const settings = await request.get(`/api/projects/${project.id}/settings`);
     expect(settings.ok()).toBeTruthy();
-    expect((await settings.json()).instructions).toBe(readFileSync('.atelier/instructions.md', 'utf8').trim());
+    expect((await settings.json()).instructions).toBe(INSTRUCTIONS);
     let sessionId: string | undefined;
     try {
       const library = await (await request.get(`/api/settings/library?path=${encodeURIComponent(root)}`)).json();

@@ -7,7 +7,8 @@ import { expect, type Page, test } from '@playwright/test';
 
 /**
  * Project settings while a change is not saved: the header with its Save
- * button, a change of Settings location, and the error when saving fails.
+ * button, and the error when saving fails. The project's settings are first
+ * saved in its repository, as older versions could.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/project-settings-header.spec.ts
  */
@@ -88,15 +89,14 @@ for (const [size, use] of Object.entries({
   });
 }
 
-test('Save works with the keyboard and moves the settings to this computer', async ({ page, request }) => {
+test('Save works with the keyboard and leaves the repository as it was', async ({ page, request }) => {
   await changed(page);
-  await page.locator('#settings-storage').focus();
-  await page.keyboard.press('Enter');
-  await page.getByRole('option', { name: 'On this computer' }).press('Enter');
+  await expect(page.getByText('Settings location')).toHaveCount(0);
   await page.getByRole('button', { name: 'Save', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('project-settings-save')).toBeHidden();
   const saved = await (await request.get(`/api/projects/${id}/settings`)).json();
-  expect(saved.storage).toBe('personal');
   expect(saved.manifest.project.summary).toBe('Changed');
+  expect(saved.path.startsWith(repo)).toBe(false);
+  expect(execFileSync('git', ['-C', repo, 'status', '--porcelain', '--untracked-files=all']).toString()).toBe('');
 });

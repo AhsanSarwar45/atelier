@@ -1,9 +1,10 @@
-//! Where a project's settings are kept. The user's own choices for tasks
-//! stay in Atelier's data folder. What a project shares follows its Settings
-//! location, and a change of location carries all of it. Run on the real app,
-//! with a data folder and a repository of the test's own.
+//! A project's settings are kept in one place: its folder in Atelier's data
+//! folder. Settings an older version saved in the repository's `.atelier` are
+//! imported once, the repository stays as it was, and every worktree follows
+//! the same settings. Run on the real app, with a data folder and a
+//! repository of the test's own.
 use crate::done_needs_merge::{git, start_with};
-use atelier::project_manifest::{self, ManifestStorage};
+use atelier::project_manifest;
 use atelier::workbench::tasks::switch;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -62,12 +63,13 @@ async fn app(before: impl FnOnce(&Path, &Path)) -> App {
     git(&repo, &["init", "-q", "-b", "main"]);
     let mut manifest = project_manifest::named("Location test");
     manifest.project.summary = "current summary".into();
-    let path = project_manifest::create(&repo, &data, ManifestStorage::Repository, &manifest).unwrap();
+    let path = repo.join(".atelier/project.toml");
+    project_manifest::write_atomic(&path, &manifest).unwrap();
     project_manifest::write_instructions(&path, "current instructions").unwrap();
     git(&repo, &["add", "-A"]);
     git(&repo, &["commit", "-q", "-m", "project"]);
     git(&repo, &["worktree", "add", "-q", "-b", "work", work.to_str().unwrap()]);
-    let central = project_manifest::personal_path(&repo, &data).parent().unwrap().to_path_buf();
+    let central = project_manifest::personal_folder(&repo, &data);
     before(&repo, &central);
     let (running, port) = start_with(&data, &home, &[]);
     let created: Value = reqwest::Client::new()
@@ -80,20 +82,11 @@ async fn app(before: impl FnOnce(&Path, &Path)) -> App {
 
 impl App {
     fn central(&self) -> PathBuf {
-        project_manifest::personal_path(&self.repo, &self.data).parent().unwrap().to_path_buf()
+        project_manifest::personal_folder(&self.repo, &self.data)
     }
 
     fn url(&self, path: &str) -> String {
         format!("http://127.0.0.1:{}{path}", self.port)
-    }
-
-    /// The user turns Require merge on for the project.
-    async fn require_merge(&self) {
-        let answer = reqwest::Client::new()
-            .put(self.url(&format!("/api/workbench/tasks-switch?project={}", self.project)))
-            .json(&json!({"scope": "project", "setting": "merge", "enabled": true}))
-            .send().await.unwrap();
-        assert!(answer.status().is_success(), "Require merge was not saved: {}", answer.status());
     }
 
     /// Require merge as the project's settings show it.
@@ -103,16 +96,18 @@ impl App {
         read["merge"]["project"].clone()
     }
 
-    /// The user changes Settings location; returns the project's settings.
-    async fn move_to(&self, storage: &str) -> Value {
+    /// The user turns Require merge on, off, or back to the app's own (null).
+    async fn set_merge(&self, enabled: Value) {
         let answer = reqwest::Client::new()
-            .post(self.url(&format!("/api/projects/{}/settings/move", self.project)))
-            .json(&json!({"storage": storage}))
+            .put(self.url(&format!("/api/workbench/tasks-switch?project={}", self.project)))
+            .json(&json!({"scope": "project", "setting": "merge", "enabled": enabled}))
             .send().await.unwrap();
-        let status = answer.status();
-        let read: Value = answer.json().await.unwrap_or(Value::Null);
-        assert!(status.is_success(), "the settings did not move to {storage}: {status} {read}");
-        read
+        assert!(answer.status().is_success(), "Require merge was not saved: {}", answer.status());
+    }
+
+    /// The project's settings as its settings page reads them.
+    async fn settings(&self) -> Value {
+        reqwest::get(self.url(&format!("/api/projects/{}/settings", self.project))).await.unwrap().json().await.unwrap()
     }
 
     /// What the Git panel would list.
@@ -121,53 +116,79 @@ impl App {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_choice_for_tasks_never_reaches_the_repository() {
-    let app = app(|_, _| {}).await;
-    app.require_merge().await;
-    assert_eq!(app.changes(), "", "Require merge shows up as a change in the repository");
-    assert_eq!(app.merge().await, true);
-    assert!(app.central().join("tasks.json").is_file(), "Require merge is not in the project's folder in the data folder");
+/// Everything a project's settings can hold besides its manifest.
+const SHARED: [(&str, &str); 6] = [
+    ("task-types.json", r#"{"types":{},"changes":[]}"#),
+    ("workflows.json", r#"{"workflows":[]}"#),
+    ("library.json", r#"{"items":[],"overrides":{}}"#),
+    ("skills/review/SKILL.md", "---\nname: review\ndescription: Review\n---\nReview it.\n"),
+    ("skills/review/notes.md", "notes"),
+    ("tasks.json", r#"{"merge":true,"mergeBranch":"release"}"#),
+];
+
+fn put_shared(repo: &Path) {
+    for (name, text) in SHARED {
+        write(&repo.join(".atelier").join(name), text);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn every_worktree_follows_the_same_choices_for_tasks() {
-    let app = app(|_, _| {}).await;
-    app.require_merge().await;
-    assert_eq!(switch::merge_rule(&app.data, Some(&app.repo)), Some(None));
-    assert_eq!(switch::merge_rule(&app.data, Some(&app.work)), Some(None), "a chat in a worktree does not see Require merge");
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn choices_saved_in_the_repository_before_are_carried_over() {
-    let app = app(|repo, _| write(&repo.join(".atelier/tasks.json"), r#"{"merge":true,"mergeBranch":"release"}"#)).await;
-    // The worktree is read first: it has no copy, and must find the one the main folder has.
+async fn settings_in_the_repository_are_imported_and_left_there() {
+    // Not committed: files nothing could bring back.
+    let app = app(|repo, _| put_shared(repo)).await;
+    let before = files(&app.repo.join(".atelier"));
+    // A worktree is read first. It has none of these files.
     assert_eq!(switch::merge_rule(&app.data, Some(&app.work)), Some(Some("release".into())), "Require merge was lost for a worktree");
-    assert_eq!(app.merge().await, true, "Require merge was lost");
-    assert_eq!(app.changes(), "", "tasks.json is still in the repository");
+    let settings = app.settings().await;
+    assert_eq!(settings["manifest"]["project"]["summary"], "current summary");
+    assert_eq!(settings["instructions"], "current instructions");
+    assert_eq!(app.merge().await, true);
+    for (name, text) in SHARED {
+        assert_eq!(std::fs::read_to_string(app.central().join(name)).unwrap_or_default(), text, "{name} was not imported");
+    }
+    assert_eq!(files(&app.repo.join(".atelier")), before, "the import changed the repository");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_committed_choice_is_read_once_and_left_in_the_repository() {
+async fn a_change_reaches_every_worktree_and_never_the_repository() {
+    let app = app(|_, _| {}).await;
+    app.set_merge(json!(true)).await;
+    let mut changed = app.settings().await["manifest"].clone();
+    changed["instructions"] = json!("changed instructions");
+    let saved = reqwest::Client::new()
+        .patch(app.url(&format!("/api/projects/{}/settings", app.project)))
+        .json(&changed)
+        .send().await.unwrap();
+    assert!(saved.status().is_success(), "{}", saved.status());
+    for root in [&app.repo, &app.work] {
+        assert_eq!(project_manifest::locate(root, &app.data).unwrap().instructions, "changed instructions", "{}", root.display());
+        assert_eq!(switch::merge_rule(&app.data, Some(root)), Some(None), "{}", root.display());
+    }
+    assert_eq!(app.changes(), "", "a settings change shows up in the repository");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_repository_is_ignored_after_the_import() {
     let app = app(|repo, _| {
-        write(&repo.join(".atelier/tasks.json"), r#"{"merge":true}"#);
+        put_shared(repo);
         git(repo, &["add", "-A"]);
-        git(repo, &["commit", "-q", "-m", "choice"]);
+        git(repo, &["commit", "-q", "-m", "choices"]);
     }).await;
     assert_eq!(app.merge().await, true, "the committed choice was lost");
-    assert_eq!(app.changes(), "", "a committed file was deleted");
-    // Cleared by the user, so the committed file does not bring it back.
-    let cleared = reqwest::Client::new()
-        .put(app.url(&format!("/api/workbench/tasks-switch?project={}", app.project)))
-        .json(&json!({"scope": "project", "setting": "merge", "enabled": null}))
-        .send().await.unwrap();
-    assert!(cleared.status().is_success());
+    app.set_merge(Value::Null).await;
     assert_eq!(app.merge().await, Value::Null, "the committed file brought back a choice the user cleared");
-    assert_eq!(app.changes(), "", "clearing the choice changed the repository");
+    // A pull or a checkout brings other files, in the main folder and in a worktree.
+    for root in [&app.repo, &app.work] {
+        write(&root.join(".atelier/instructions.md"), "from a branch");
+        assert_eq!(project_manifest::locate(root, &app.data).unwrap().instructions, "current instructions", "{}", root.display());
+    }
+    // And the files can be deleted.
+    std::fs::remove_dir_all(app.repo.join(".atelier")).unwrap();
+    assert_eq!(app.settings().await["instructions"], "current instructions");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_move_over_an_old_copy_keeps_the_current_settings_and_the_old_copy() {
+async fn an_older_copy_in_the_data_folder_is_kept_aside() {
     let app = app(|_, central| {
         let mut old = project_manifest::named("Old name");
         old.project.summary = "old summary".into();
@@ -176,44 +197,14 @@ async fn a_move_over_an_old_copy_keeps_the_current_settings_and_the_old_copy() {
         write(&central.join("skills/old-skill/SKILL.md"), "old skill");
         write(&central.join("memory/a-fact.md"), "a memory");
     }).await;
-    let moved = app.move_to("personal").await;
-    assert_eq!(moved["storage"], "personal");
-    assert_eq!(moved["manifest"]["project"]["summary"], "current summary");
-    assert_eq!(moved["instructions"], "current instructions");
+    let settings = app.settings().await;
+    assert_eq!(settings["manifest"]["project"]["summary"], "current summary");
+    assert_eq!(settings["instructions"], "current instructions");
     let central = app.central();
     assert!(!central.join("skills/old-skill").exists(), "a skill of the old copy came back");
     assert_eq!(std::fs::read_to_string(central.join("memory/a-fact.md")).unwrap(), "a memory", "the project's memory moved");
-    let kept = files(&central);
+    let kept = files(&central.join("replaced-settings"));
     for old in ["old summary", "old instructions", "old skill"] {
         assert!(kept.iter().any(|(_, text)| text.contains(old)), "the old copy's {old:?} was deleted");
     }
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_move_carries_everything_the_project_shares() {
-    let shared = [
-        ("task-types.json", r#"{"types":{},"changes":[]}"#),
-        ("workflows.json", r#"{"workflows":[]}"#),
-        ("library.json", r#"{"items":[],"overrides":{}}"#),
-        ("skills/review/SKILL.md", "---\nname: review\ndescription: Review\n---\nReview it.\n"),
-        ("skills/review/notes.md", "notes"),
-    ];
-    let app = app(|repo, _| {
-        for (name, text) in shared {
-            write(&repo.join(".atelier").join(name), text);
-        }
-    }).await;
-    app.require_merge().await;
-    let central = app.central();
-    app.move_to("personal").await;
-    for (name, text) in shared {
-        assert_eq!(std::fs::read_to_string(central.join(name)).unwrap_or_default(), text, "{name} stayed behind in the repository");
-    }
-    assert_eq!(files(&app.repo.join(".atelier")), vec![], "files stayed behind in the repository");
-    app.move_to("repository").await;
-    for (name, text) in shared {
-        assert_eq!(std::fs::read_to_string(app.repo.join(".atelier").join(name)).unwrap_or_default(), text, "{name} stayed behind in the data folder");
-    }
-    assert!(!app.repo.join(".atelier/tasks.json").exists(), "the user's choices for tasks moved to the repository");
-    assert_eq!(app.merge().await, true, "Require merge was lost in the moves");
 }

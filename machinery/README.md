@@ -10,7 +10,7 @@ Join or update a project with:
 atelier init /path/to/project
 ```
 
-The command writes `.atelier/project.toml` or the machine-local equivalent and
+The command writes the project's settings to Atelier's data folder and
 takes out any provider hook entries an older Atelier wrote there for workflow
 steps that no longer exist. It touches only Atelier-managed entries and
 preserves neighboring provider settings.

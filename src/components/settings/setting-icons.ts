@@ -174,7 +174,6 @@ const ICONS: Record<string, LucideIcon> = {
   Name: Tag,
   Folder: Folder,
   Summary: FileText,
-  'Settings location': FolderLock,
   'Chat names': MessageSquareText,
   'Name template': Braces,
   Remove: Trash2,

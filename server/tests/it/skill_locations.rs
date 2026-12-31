@@ -1,4 +1,4 @@
-use atelier::project_manifest::{self, ManifestStorage};
+use atelier::project_manifest;
 use serde_json::Value;
 use std::{fs, path::Path, process::{Command, Output}};
 
@@ -12,8 +12,8 @@ fn read(cwd: &Path, data: &Path, args: &[&str]) -> Value {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     serde_json::from_slice(&out.stdout).unwrap()
 }
-fn register(root: &Path, data: &Path, storage: ManifestStorage) {
-    project_manifest::create(root, data, storage, &project_manifest::named("Locations test")).unwrap();
+fn register(root: &Path, data: &Path) {
+    project_manifest::create(root, data, &project_manifest::named("Locations test")).unwrap();
 }
 fn git(root: &Path, args: &[&str]) {
     let out = Command::new("git").arg("-C").arg(root)
@@ -39,24 +39,19 @@ fn unregistered_discovery_is_read_only_and_invalid_arguments_fail() {
 }
 
 #[test]
-fn repository_sources_win_and_subfolders_find_the_existing_manifest() {
+fn subfolders_find_the_projects_settings() {
     let scratch = tempfile::tempdir().unwrap();
     let data = scratch.path().join("data");
     let root = scratch.path().join("project 日本語");
     fs::create_dir_all(root.join("src/nested")).unwrap();
-    register(&root, &data, ManifestStorage::Personal);
-    let personal = project_manifest::personal_path(&root, &data);
-    fs::create_dir_all(root.join(".atelier")).unwrap();
-    let manifest = root.join(".atelier/project.toml");
-    fs::copy(&personal, &manifest).unwrap();
-    let before = fs::read(&manifest).unwrap();
+    git(&root, &["init", "-q"]);
+    register(&root, &data);
+    let folder = project_manifest::personal_folder(&root, &data);
     let result = read(&root.join("src/nested"), &data, &["locations"]);
-    assert_eq!(result["project"]["storage"], "repository");
-    assert_eq!(result["project"]["instructions"], root.join(".atelier/instructions.md").to_str().unwrap());
-    assert_eq!(result["project"]["library"], root.join(".atelier/library.json").to_str().unwrap());
-    assert_eq!(fs::read(&manifest).unwrap(), before);
-    assert!(!root.join(".atelier/library.json").exists());
-    assert!(!root.join(".atelier/instructions.md").exists());
+    assert_eq!(result["project"]["instructions"], folder.join("instructions.md").to_str().unwrap());
+    assert_eq!(result["project"]["library"], folder.join("library.json").to_str().unwrap());
+    assert!(!folder.join("library.json").exists());
+    assert!(!folder.join("instructions.md").exists());
     assert_eq!(read(scratch.path(), &data, &["locations", "--project", root.to_str().unwrap()]), result);
 }
 
@@ -68,13 +63,12 @@ fn personal_sources_are_shared_by_linked_worktrees_not_guessed_from_cwd() {
     fs::create_dir_all(&root).unwrap();
     git(&root, &["init", "-q"]);
     git(&root, &["commit", "--allow-empty", "-qm", "fixture"]);
-    register(&root, &data, ManifestStorage::Personal);
+    register(&root, &data);
     let linked = scratch.path().join("linked");
     git(&root, &["worktree", "add", "--detach", linked.to_str().unwrap()]);
     fs::create_dir_all(linked.join("src")).unwrap();
     let original = read(&root, &data, &["locations"]);
     let copy = read(&linked.join("src"), &data, &["locations"]);
-    assert_eq!(copy["project"]["storage"], "personal");
     assert_eq!(copy["project"]["library"], original["project"]["library"]);
     assert_eq!(copy["project"]["instructions"], original["project"]["instructions"]);
     assert_eq!(copy["project_root"], linked.to_str().unwrap());

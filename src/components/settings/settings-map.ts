@@ -221,7 +221,6 @@ const PROJECT_BEFORE: SettingsPageDef[] = [
       { label: 'Name', words: 'rename project' },
       { label: 'Folder', words: 'path directory' },
       { label: 'Summary', words: 'description' },
-      { label: 'Settings location', words: 'repository computer storage manifest' },
       { label: 'Chat names', words: 'template rename title' },
       { label: 'Archive', words: 'hide' },
       { label: 'Delete', words: 'remove' },

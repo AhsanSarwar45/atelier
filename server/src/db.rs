@@ -875,7 +875,7 @@ fn migrate_project_settings(conn: &Connection) -> Result<(), DbError> {
         if crate::project_manifest::locate(&root, &data_dir).is_some() { continue; }
         let manifest = crate::project_manifest::infer(&root);
         crate::project_manifest::create(
-            &root, &data_dir, crate::project_manifest::ManifestStorage::Personal, &manifest,
+            &root, &data_dir, &manifest,
         ).map_err(DbError::ProjectSettings)?;
     }
     Ok(())

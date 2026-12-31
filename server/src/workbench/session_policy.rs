@@ -160,7 +160,6 @@ mod tests {
         crate::project_manifest::LocatedManifest {
             manifest,
             path: std::path::PathBuf::from("/data/project.toml"),
-            storage: crate::project_manifest::ManifestStorage::Personal,
             instructions: instructions.to_string(),
         }
     }

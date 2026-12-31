@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({ manifest: {
   project: { display_name: 'Keystone', summary: '' },
 }, initialize: vi.fn().mockResolvedValue({ id: 'p1' }), toast: vi.fn() }));
 vi.mock('@/lib/api', () => ({
-  projects: { probe: vi.fn().mockResolvedValue({ manifest: mocks.manifest, instructions: 'Start command: npm run dev', existing: false, storage: null }), initialize: mocks.initialize },
+  projects: { probe: vi.fn().mockResolvedValue({ manifest: mocks.manifest, instructions: 'Start command: npm run dev', existing: false }), initialize: mocks.initialize },
 }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: mocks.toast }) }));
 
@@ -24,7 +24,7 @@ describe('project onboarding', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add Project' }));
     // The instructions the probe inferred are added with the project, not
     // dropped on the way through the dialog (bw-a9ln.4).
-    await waitFor(() => expect(mocks.initialize).toHaveBeenCalledWith('/dev/keystone', 'personal', mocks.manifest, 'Start command: npm run dev'));
+    await waitFor(() => expect(mocks.initialize).toHaveBeenCalledWith('/dev/keystone', mocks.manifest, 'Start command: npm run dev'));
   });
 
   /**
