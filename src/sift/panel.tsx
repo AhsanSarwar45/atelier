@@ -79,8 +79,8 @@ export function SidePanel({ open, show, close, animate, hidden, children }: Retu
     node.inert = !open;
     if (open || !animate || hidden || !motionAllowed()) setPrevious(open);
     if (!animate || hidden || !motionAllowed()) return;
-    const side = window.matchMedia('(min-width: 1024px)').matches;
-    const start = { translate: side ? '32px 0' : '0 24px', opacity: 0 };
+    // The same breakpoint places the panel and sets its direction of travel.
+    const start = { translate: 'var(--panel-offset, 0 24px)', opacity: 0 };
     const end = { translate: '0 0', opacity: 1 };
     const effect = animateAction(node, 'video-panel', open ? [start, end] : [end, start], 220);
     if (!open && effect) {
@@ -105,7 +105,7 @@ export function SidePanel({ open, show, close, animate, hidden, children }: Retu
       aria-label={PANELS.find(({ id }) => id === visible)?.label}
       onKeyDown={onKeyDown}
       className={cn(
-        'absolute inset-x-0 bottom-0 top-[--player-height] z-10 flex min-h-0 flex-col border-t border-t-default bg-surface-base lg:static lg:w-[26rem] lg:shrink-0 lg:border-l lg:border-t-0 lg:border-l-default xl:w-[28rem]',
+        'absolute inset-x-0 bottom-0 top-[--player-height] z-10 flex min-h-0 flex-col border-t border-t-default bg-surface-base lg:static lg:w-[26rem] lg:shrink-0 lg:border-l lg:border-t-0 lg:border-l-default lg:[--panel-offset:32px_0] xl:w-[28rem]',
         !open && 'pointer-events-none opacity-0 lg:absolute lg:inset-y-0 lg:left-auto',
         hidden && 'invisible',
       )}
