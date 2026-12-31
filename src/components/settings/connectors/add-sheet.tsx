@@ -21,17 +21,17 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import type { ConnectorList, ConnectorService, CustomServer } from '@/workbench/connectors';
 
-/** The sheet, and what opens it. `add` with a service goes straight to connecting that one: "Connect another". */
+/** The sheet, and what opens it. `add` with a service or a server goes straight to connecting that one: "Connect another". */
 export function useAddConnector(list: ConnectorList | null, scope: AddScope, onOpen: (id: string) => void) {
-  const [adding, setAdding] = useState<{ open: boolean; times: number; service?: ConnectorService }>({ open: false, times: 0 });
-  const add = (service?: ConnectorService) => setAdding(({ times }) => ({ open: true, times: times + 1, service }));
+  const [adding, setAdding] = useState<{ open: boolean; times: number; first?: Subject }>({ open: false, times: 0 });
+  const add = (first?: Subject) => setAdding(({ times }) => ({ open: true, times: times + 1, first }));
   const close = () => setAdding((was) => ({ ...was, open: false }));
   const sheet = list && adding.times > 0 && (
     // Each time starts from nothing.
     <AddSheet
       key={adding.times}
       open={adding.open}
-      service={adding.service}
+      first={adding.first}
       list={list}
       scope={scope}
       onOpen={(id) => {
@@ -46,21 +46,21 @@ export function useAddConnector(list: ConnectorList | null, scope: AddScope, onO
 
 function AddSheet({
   open,
-  service,
+  first,
   list,
   scope,
   onOpen,
   onClose,
 }: {
   open: boolean;
-  service?: ConnectorService;
+  first?: Subject;
   list: ConnectorList;
   scope: AddScope;
   /** Opens the sheet of a connector that is there already. */
   onOpen: (id: string) => void;
   onClose: () => void;
 }) {
-  const [subject, setSubject] = useState<Subject | null>(service ? { service } : null);
+  const [subject, setSubject] = useState<Subject | null>(first ?? null);
   const [text, setText] = useState('');
   const title = !subject ? 'Add connector' : 'service' in subject ? `Connect ${subject.service.name}` : 'Custom MCP server';
 
@@ -69,7 +69,7 @@ function AddSheet({
       <DialogContent shape="sheet" className={cn('content-start', subject ? 'sm:max-w-lg' : 'sm:max-w-2xl')} data-testid="connector-add">
         <DialogHeader className="pr-6">
           <div className="flex items-center gap-2">
-            {subject && !service && (
+            {subject && !first && (
               <Button variant="ghost" mode="icon" size="sm" className="-ml-2" aria-label="All connectors" onClick={() => setSubject(null)} data-testid="connector-add-back">
                 <ChevronLeft />
               </Button>

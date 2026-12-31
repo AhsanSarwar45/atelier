@@ -1,14 +1,7 @@
 //! The connectors, for the accounts, the projects and the open chats of this
 //! registry (`crate::connectors`).
 use super::*;
-use futures::StreamExt;
-
-use crate::connectors::{self, chat, own, reach::Project, store};
-
-/// Changes that come this close together are followed at once.
-const TOGETHER: Duration = Duration::from_millis(300);
-/// How many agents start again at a time. A change can be for every open chat.
-const AT_A_TIME: usize = 2;
+use crate::connectors::{self, chat, own, reach::Project, store, waiting};
 
 impl WorkbenchRegistry {
     fn world(&self) -> Result<own::World, String> {
@@ -31,37 +24,44 @@ impl WorkbenchRegistry {
         connectors::commands::run(command, self.world()?, &self.database).await
     }
 
-    /// Bring the open chats onto what they get now, whenever that changes. A
-    /// chat that is working reconnects when its turn ends. What was taken away
-    /// is refused at once ([`connectors::gateway`]).
-    pub fn watch_connectors(&self) {
-        let registry = self.clone();
-        let mut changes = store::changes().subscribe();
-        tokio::spawn(async move {
-            while changes.changed().await.is_ok() {
-                tokio::time::sleep(TOGETHER).await;
-                changes.mark_unchanged();
-                if let Err(error) = registry.follow_connectors().await {
-                    tracing::warn!(%error, "The open chats could not follow a change of the connectors");
-                }
-            }
-        });
-    }
-
-    async fn follow_connectors(&self) -> Result<(), String> {
+    /// The open chats that were started with something else than they get now.
+    pub(crate) async fn behind_connectors(&self) -> Result<Vec<String>, String> {
         let world = self.world()?;
         let behind = tokio::task::spawn_blocking(move || {
             own::settle(&world)?;
-            Ok::<_, String>(chat::changed(&store::read()?, &world))
+            Ok(chat::changed(&store::read()?, &world))
         });
-        let behind = behind.await.map_err(|error| error.to_string())??;
-        // One that is working answers at once, and reconnects by itself later.
-        let reload = |id: String| async move {
-            if let Err(error) = self.reload(&id, true, true).await {
-                tracing::warn!(%id, %error, "Could not reconnect a chat to its connectors");
+        behind.await.map_err(|error| error.to_string())?
+    }
+
+    /// Bring a chat onto what it gets now. One that is working answers at once,
+    /// and reconnects by itself when its turn ends.
+    pub(crate) async fn reconnect(&self, id: &str) {
+        if let Err(error) = self.reload(id, true, true).await {
+            tracing::warn!(%id, %error, "Could not reconnect a chat to its connectors");
+        }
+    }
+
+    /// The chats that wait for something, or those of one project.
+    pub(crate) async fn waiting_in(&self, project: Option<&str>) -> Vec<String> {
+        let mut chats = Vec::new();
+        for session in waiting::sessions() {
+            let chat = self.database.get_session(session.clone()).await.ok().flatten();
+            if chat.is_some_and(|chat| project.is_none_or(|path| chat::Place::of(&chat).at().project == path)) {
+                chats.push(session);
             }
+        }
+        chats
+    }
+
+    /// Take what a chat waited for and has now.
+    pub(crate) async fn arrived(&self, session: &str) -> Result<Vec<waiting::Here>, String> {
+        let Some(chat) = self.database.get_session(session.to_string()).await? else {
+            waiting::stop(session);
+            return Ok(Vec::new());
         };
-        futures::stream::iter(behind).for_each_concurrent(AT_A_TIME, reload).await;
-        Ok(())
+        let (world, place) = (self.world()?, chat::Place::of(&chat));
+        let arrived = tokio::task::spawn_blocking(move || Ok(waiting::arrived(&store::read()?, &world, &place)));
+        arrived.await.map_err(|error| error.to_string())?
     }
 }

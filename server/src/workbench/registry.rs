@@ -980,6 +980,8 @@ impl WorkbenchRegistry {
             mcp.changed();
         }
         self.reload_matching(None, Some(cli.about().id), Some(profile)).await;
+        // A chat can wait for this sign-in.
+        crate::connectors::store::touch();
     }
 
     /// The servers this provider's OTHER accounts define, for the panel to name
@@ -2267,6 +2269,7 @@ impl WorkbenchRegistry {
             }
             if result.as_ref().is_ok_and(|response| response["ok"] != false) {
                 self.reload_tools(command).await;
+                crate::connectors::store::touch();
             }
         }
         // A message pushed into a turn the user then stopped was never read,
@@ -2505,7 +2508,10 @@ impl WorkbenchRegistry {
             | CommandKind::ConnectorsOwnSwitch
             | CommandKind::ConnectorsRepository
             | CommandKind::ConnectorsRepositorySwitch
-            | CommandKind::ConnectorsChat => self.connectors(command).await,
+            | CommandKind::ConnectorsChat
+            | CommandKind::ConnectorsTold
+            | CommandKind::ConnectorsFind
+            | CommandKind::ConnectorsWait => self.connectors(command).await,
             CommandKind::SudoStatus
             | CommandKind::SudoApprove
             | CommandKind::SudoNarrow

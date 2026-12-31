@@ -12,7 +12,8 @@ use super::definitions::{self, Definition, Kind, Server, SignIn};
 use super::own::{self, World};
 use super::reach::{Account, Project, Projects, Reach};
 use super::store::{self, Access, Connector, Saved, Secrets, State};
-use super::{credentials, gateway, net, sign_in, upstream, CHROME};
+use super::waiting::{self, What};
+use super::{agent, credentials, gateway, net, sign_in, upstream, CHROME};
 use crate::workbench::mcp_catalogue;
 use crate::workbench::protocol::Command;
 use crate::workbench::actor::ChatDb;
@@ -128,6 +129,46 @@ enum Ask {
     RepositorySwitch { project_id: String, provider: String, source: String, id: String, on: bool },
     #[serde(rename = "connectors.chat")]
     Chat { session_id: String },
+    #[serde(rename = "connectors.told")]
+    Told {
+        #[serde(flatten)]
+        at: Where,
+        #[serde(default)]
+        words: String,
+    },
+    #[serde(rename = "connectors.find")]
+    Find {
+        #[serde(flatten)]
+        at: Where,
+        name: String,
+    },
+    #[serde(rename = "connectors.wait")]
+    Wait { session_id: String, control: String, params: Value },
+}
+
+/// The chat an agent asks for, or the account and the project it names.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Where {
+    session_id: Option<String>,
+    #[serde(flatten)]
+    account: Option<Account>,
+    project_id: Option<String>,
+}
+
+/// It, and the name of its project.
+async fn place(at: Where, world: &World, database: &ChatDb) -> Result<(Place, String), String> {
+    let place = match (at.session_id, at.account) {
+        (Some(session), _) => Place::of(&database.get_session(session).await?.ok_or("This chat is not in Atelier any more.")?),
+        (None, Some(account)) => {
+            let known = at.project_id.and_then(|id| world.project(&id).ok().map(|(project, _)| project.clone()));
+            let project = known.unwrap_or_else(|| Project { id: String::new(), path: world.home.display().to_string() });
+            Place { session: String::new(), account, cwd: project.path.clone(), project }
+        }
+        (None, None) => return Err("Name a chat or an account.".into()),
+    };
+    let name = world.project(&place.project.id).map_or("this project", |(_, name)| name.as_str()).to_string();
+    Ok((place, name))
 }
 
 /// Do work that reads and writes files, away from the threads that answer.
@@ -227,11 +268,26 @@ pub async fn run(command: &Command, world: World, database: &ChatDb) -> Result<V
             .await
         }
         Ask::Chat { session_id } => {
-            let session = database.get_session(session_id).await?.ok_or("This chat is not in Atelier any more.")?;
+            let at = Where { session_id: Some(session_id), account: None, project_id: None };
+            let (place, name) = place(at, &world, database).await?;
+            return files(move || to_json(chat::shown(&store::read()?, &world, &place, &name))).await;
+        }
+        Ask::Told { at, words } => {
+            let (place, name) = place(at, &world, database).await?;
+            return files(move || to_json(agent::told(&store::read()?, &world, &place, &name, &words))).await;
+        }
+        Ask::Find { at, name } => {
+            let (place, _) = place(at, &world, database).await?;
+            return files(move || to_json(agent::find(&store::read()?, &world, &place, &name)?)).await;
+        }
+        Ask::Wait { session_id, control, params } => {
+            let at = Where { session_id: Some(session_id.clone()), account: None, project_id: None };
+            let (place, _) = place(at, &world, database).await?;
+            let what = What::read(&control, &params)?;
             return files(move || {
-                let place = Place::of(&session);
-                let name = world.project(&place.project.id).map_or("this project", |(_, name)| name.as_str());
-                to_json(chat::shown(&store::read()?, &world, &place, name))
+                let here = what.here(&store::read()?, &world, &place);
+                waiting::start(&session_id, what, &here);
+                Ok(json!({"here": here}))
             })
             .await;
         }
@@ -286,13 +342,21 @@ fn runs(server: &Server) -> &'static str {
     }
 }
 
+/// Its address or its command, as a person writes it.
+fn written(server: &Server) -> String {
+    match server {
+        Server::Remote { url } => url.clone(),
+        Server::Local { command, args } => std::iter::once(command).chain(args).map(String::as_str).collect::<Vec<_>>().join(" "),
+    }
+}
+
 fn connector(connector: &Connector, world: &World) -> Value {
     // A server without a sign-in that asks for one now gets its page.
     let asks = connector.sign_in == Kind::None && connector.state == State::SignedOut && connector.url().is_some();
     json!({
         "id": connector.id, "service": connector.service, "name": connector.name, "label": connector.label,
         "address": connector.address, "agentName": connector.agent_name, "icon": chat::icon(connector),
-        "runs": runs(&connector.server), "builtIn": false, "access": connector.access,
+        "runs": runs(&connector.server), "server": written(&connector.server), "builtIn": false, "access": connector.access,
         "signIn": if asks { Kind::Oauth } else { connector.sign_in }, "state": connector.state, "problem": connector.problem,
         "accounts": reach(&connector.reach, world), "newAccounts": connector.reach.new_accounts,
     })
@@ -303,7 +367,7 @@ fn chrome(saved: &Saved, world: &World) -> Value {
     let given = saved.built_in(CHROME);
     json!({
         "id": CHROME, "service": null, "name": name, "label": null, "address": null, "agentName": CHROME, "icon": icon,
-        "runs": "computer", "builtIn": true, "access": null, "signIn": Kind::None, "state": State::Connected, "problem": null,
+        "runs": "computer", "server": null, "builtIn": true, "access": null, "signIn": Kind::None, "state": State::Connected, "problem": null,
         "accounts": reach(&given, world), "newAccounts": given.new_accounts,
     })
 }

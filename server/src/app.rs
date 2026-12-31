@@ -408,7 +408,7 @@ pub async fn serve(screens: Screens, open_browser: bool) {
 
     // What brings the open chats onto a change of the connectors.
     crate::connectors::gateway::clear();
-    workbench_state.registry().watch_connectors();
+    routes::workbench::watch_connectors(workbench_state.clone());
 
     // What reruns a coverage grid's row search when the project's HEAD moves
     // across what it watches (docs/grids.md, "Row search").

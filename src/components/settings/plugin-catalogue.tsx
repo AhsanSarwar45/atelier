@@ -38,6 +38,11 @@ export function shelfName(id: string): string {
   return id.charAt(0).toUpperCase() + id.slice(1).replace(/-/g, ' ');
 }
 
+/** Installs one, and its marketplace first when the account does not have that. `ok` is false when the provider refused, for the reason in `output`. */
+export function installOffered(provider: Provider, scope: Scope, { id, origin, known }: OfferedPlugin) {
+  return sendCommand<{ kinds: ExtensionKindList[]; ok?: boolean; output?: string }>({ type: 'plugin.install-from-catalogue', provider, ...wireScope(scope), id, origin, known });
+}
+
 /** Everything the row is searched by, not only its name. */
 function haystack(entry: OfferedPlugin): string {
   return [entry.name, entry.title, entry.description ?? '', entry.marketplace, ...(entry.keywords ?? [])].join(' ').toLowerCase();
@@ -141,14 +146,7 @@ export function PluginCatalogue({ provider, scope, onInstalled }: { provider: Pr
     async (entry: OfferedPlugin) => {
       setBusy(entry.id);
       try {
-        const answer = await sendCommand<{ kinds: ExtensionKindList[]; ok?: boolean; output?: string }>({
-          type: 'plugin.install-from-catalogue',
-          provider,
-          ...wireScope(scope),
-          id: entry.id,
-          origin: entry.origin,
-          known: entry.known,
-        });
+        const answer = await installOffered(provider, scope, entry);
         onInstalled(answer.kinds);
         if (answer.ok === false) {
           toast({ title: "Couldn't install", description: answer.output, variant: 'destructive' });

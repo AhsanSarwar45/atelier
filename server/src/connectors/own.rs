@@ -119,7 +119,7 @@ fn same_address(one: &str, other: &str) -> bool {
 }
 
 /// `@acme/mcp@1.2.3` and `acme/mcp:latest` without the version.
-fn package(word: &str) -> &str {
+pub fn package(word: &str) -> &str {
     let from = usize::from(word.starts_with('@'));
     let end = word[from..].find(['@', ':']).map_or(word.len(), |at| at + from);
     &word[..end]
@@ -459,7 +459,9 @@ pub fn switch_in_repository(world: &World, project: &Project, provider: &str, so
 
 /// Whether a file of the repository defines it, rather than the account.
 pub fn in_repository(account: &Account, server: &Server) -> bool {
-    adapter(&account.provider).ok().and_then(|cli| cli.mcp().yes()).is_some_and(|mcp| !mcp.in_account(server.source))
+    let Some(mcp) = adapter(&account.provider).ok().and_then(|cli| cli.mcp().yes()) else { return false };
+    // A plugin's server has a source that is no such place.
+    mcp.places(true).iter().any(|place| place.source == server.source) && !mcp.in_account(server.source)
 }
 
 /// Whether the provider has no sign-in for a server that takes one.
@@ -649,6 +651,7 @@ pub fn import(world: &World, keys: &[String]) -> Result<Vec<String>, String> {
         store::save_secrets(&id, &secrets)?;
         store::change(|saved| {
             let mut connector = connector;
+            connector.label = saved.free_label(&connector);
             connector.agent_name = saved.free_agent_name(&connector.agent_name, None);
             for (one, project, server) in &found.copies {
                 let key = Key {

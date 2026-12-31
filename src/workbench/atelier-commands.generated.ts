@@ -1553,9 +1553,27 @@ export const ATELIER_COMMANDS = [
     "guide": "atelier-settings"
   },
   {
+    "path": "connector list",
+    "args": "[WORDS] [--provider PROVIDER] [--json]",
+    "summary": "List the connectors and MCP servers this chat has, those that need the user first, and the services the user can connect",
+    "example": "atelier connector list calendar",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-settings"
+  },
+  {
+    "path": "connector show",
+    "args": "NAME|ADDRESS|COMMAND",
+    "summary": "Show the user a connector or an MCP server in the chat, to connect it, sign in or turn it on",
+    "example": "atelier connector show slack",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-settings"
+  },
+  {
     "path": "mcp list",
-    "args": "[--provider PROVIDER] [--json]",
-    "summary": "List an account's MCP servers and whether each is signed in",
+    "args": "[WORDS] [--provider PROVIDER] [--json]",
+    "summary": "The same as connector list",
     "example": "atelier mcp list",
     "effect": "read",
     "audience": "agent",
@@ -1564,7 +1582,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "mcp login",
     "args": "ID [--provider PROVIDER]",
-    "summary": "Show the user the sign-in for an MCP server",
+    "summary": "Show the user the sign-in for a connector or an MCP server",
     "example": "atelier mcp login linear",
     "effect": "read",
     "audience": "agent",
@@ -1573,7 +1591,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "mcp logout",
     "args": "ID [--provider PROVIDER]",
-    "summary": "Show the user the sign-out for an MCP server",
+    "summary": "Show the user the sign-out for a connector or an MCP server",
     "example": "atelier mcp logout linear",
     "effect": "read",
     "audience": "agent",
@@ -1584,6 +1602,24 @@ export const ATELIER_COMMANDS = [
     "args": "[--provider PROVIDER] [--json]",
     "summary": "List an account's plugins and whether each is enabled",
     "example": "atelier plugin list",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-settings"
+  },
+  {
+    "path": "plugin find",
+    "args": "WORDS [--provider PROVIDER] [--json]",
+    "summary": "Search the plugins the user can install",
+    "example": "atelier plugin find code review",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-settings"
+  },
+  {
+    "path": "plugin show",
+    "args": "ID [--provider PROVIDER]",
+    "summary": "Show the user a plugin in the chat, to install it or turn it on",
+    "example": "atelier plugin show skilltap@market",
     "effect": "read",
     "audience": "agent",
     "guide": "atelier-settings"

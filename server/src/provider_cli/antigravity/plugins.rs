@@ -68,7 +68,7 @@ impl Plugins for Antigravity {
     }
 
     fn switch<'a>(&'a self, site: &'a Site, id: &'a str, on: bool) -> BoxFuture<'a, Result<Outcome, String>> {
-        Box::pin(change(site, if on { "enable" } else { "disable" }, id, QUICK_CLI))
+        Box::pin(change(site, if on { "enable" } else { "disable" }, name_in(id), QUICK_CLI))
     }
 
     fn install<'a>(&'a self, site: &'a Site, id: &'a str) -> BoxFuture<'a, Result<Outcome, String>> {
@@ -82,7 +82,7 @@ impl Plugins for Antigravity {
     }
 
     fn uninstall<'a>(&'a self, site: &'a Site, id: &'a str) -> BoxFuture<'a, Result<Outcome, String>> {
-        Box::pin(change(site, "uninstall", id, SLOW_CLI))
+        Box::pin(change(site, "uninstall", name_in(id), SLOW_CLI))
     }
 
     fn browse<'a>(&'a self, site: &'a Site) -> BoxFuture<'a, Result<Listing, String>> {
@@ -155,6 +155,11 @@ impl Plugins for Antigravity {
     }
 }
 
+/// The program knows an installed plugin by its name alone.
+fn name_in(id: &str) -> &str {
+    id.split_once('@').map_or(id, |(name, _)| name)
+}
+
 /// Every command of the program is about the account's own plugins.
 async fn change(site: &Site, verb: &str, id: &str, within: Duration) -> Result<Outcome, String> {
     if site.project().is_some() {
@@ -183,17 +188,20 @@ fn item(row: &Value, folder: &Path, added: &[Added]) -> Option<Item> {
     let built_in = path.starts_with(folder.join(BUILT_IN));
     let manifest = read_json(&path.join(LAYOUT.manifest)).unwrap_or_default();
     let shown = |value: Option<&Value>| Some(text(value)).filter(|text| !text.is_empty());
+    let source = shown(row.get("source"));
+    let marketplace = source.as_ref().and_then(|source| match added.iter().find(|marketplace| marketplace.id == *source) {
+        Some(marketplace) => Some(marketplace.name.clone()),
+        None => Some(source.clone()).filter(|source| source.starts_with("antigravity-plugins-")),
+    });
     Some(Item {
-        id: name.clone(),
+        // As its marketplace offers it.
+        id: source.filter(|_| marketplace.is_some()).map_or_else(|| name.clone(), |source| format!("{name}@{source}")),
         name,
         description: shown(manifest.get("description")),
         path,
         enabled: Some(row.get("enabled") != Some(&Value::Bool(false))),
         version: shown(row.get("version")),
-        marketplace: shown(row.get("source")).and_then(|source| match added.iter().find(|marketplace| marketplace.id == source) {
-            Some(marketplace) => Some(marketplace.name.clone()),
-            None => Some(source).filter(|source| source.starts_with("antigravity-plugins-")),
-        }),
+        marketplace,
         source: Some(Source::User),
         removable: built_in.then_some(false),
         badge: built_in.then_some("Built-in"),
@@ -369,7 +377,21 @@ Build an app.
         let row = |path: &str| item(&json!({"name": "swarm", "enabled": false, "version": "1.0", "source": "builtin", "path": path}), Path::new("/g"), &[]).unwrap();
         let built_in = row("/g/antigravity-cli/builtin/plugins/swarm");
         assert_eq!((built_in.enabled, built_in.removable, built_in.marketplace), (Some(false), Some(false), None));
-        assert_eq!(row("/g/config/plugins/swarm").removable, None);
+        assert_eq!((built_in.id.as_str(), row("/g/config/plugins/swarm").removable), ("swarm", None));
+    }
+
+    #[test]
+    fn an_installed_plugin_has_the_id_its_marketplace_offers_it_by() {
+        let from = |source: &str| {
+            let added = [Added { id: "custom-a".into(), name: "Zoo".into(), source: String::new() }];
+            let row = json!({"name": "firebase", "source": source, "path": "/g/config/plugins/firebase"});
+            let plugin = item(&row, Path::new("/g"), &added).unwrap();
+            (plugin.id, plugin.marketplace.unwrap_or_default())
+        };
+        assert_eq!(from("antigravity-plugins-official"), ("firebase@antigravity-plugins-official".into(), "antigravity-plugins-official".into()));
+        assert_eq!(from("custom-a"), ("firebase@custom-a".into(), "Zoo".into()));
+        assert_eq!(from("https://example.com/firebase"), ("firebase".into(), String::new()));
+        assert_eq!(name_in("firebase@custom-a"), "firebase");
     }
 
     #[test]

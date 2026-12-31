@@ -50,6 +50,27 @@ function PageHeading({ page }: { page: SettingsPageDef }) {
   );
 }
 
+/** The pages of a settings screen, the one the address opens, and its contents. */
+export interface SettingsContents {
+  sections: readonly SettingsPageDef[];
+  /** The page the address names; `null` is the menu itself, which only a phone draws on its own. */
+  section: string | null;
+  /** The open tab, so a setting is found again after a tab opens. */
+  tab?: string | null;
+  /** The text of the setting to scroll to on the open page. */
+  find?: string | null;
+  /** The address names a page that is not in the menu yet, because the menu is still being read. */
+  waiting?: boolean;
+  /** The open page fills the body instead of a reading column. */
+  wide?: boolean;
+  /** Links under the page's heading to the pages that affect the same thing. */
+  related?: readonly RelatedLink[];
+  /** The button that saves the open page, while there is something to save. */
+  save?: ReactNode;
+  /** The open page's contents. */
+  children: ReactNode;
+}
+
 export function SettingsScreen({
   title,
   backHref,
@@ -60,38 +81,21 @@ export function SettingsScreen({
   onOpen,
   onHit,
   children,
-  bar,
+  save,
   related = [],
   backSteps,
   wide,
   waiting = false,
-}: {
+}: SettingsContents & {
   title: string;
   /** How many history entries the arrow steps over; see BackLink. */
   backSteps?: number | (() => number);
-  /** The open page fills the body instead of a reading column. */
-  wide?: boolean;
-  /** The address names a page that is not in the menu yet, because the menu is still being read. */
-  waiting?: boolean;
   /** Where the bar's arrow goes when nothing of ours is behind this screen. */
   backHref: string;
-  sections: readonly SettingsPageDef[];
-  /** The page the address names; `null` is the menu itself, which only a phone draws on its own. */
-  section: string | null;
-  /** The open tab, so a setting is found again after a tab opens. */
-  tab?: string | null;
-  /** The text of the setting to scroll to on the open page. */
-  find?: string | null;
   /** The user pressed a page (or, on a phone, the way back to the menu: `null`). */
   onOpen: (id: string | null) => void;
   /** The user chose a search result. */
   onHit: (hit: SettingsHit) => void;
-  /** The open page's contents. */
-  children: ReactNode;
-  /** Anything else the bar carries, after the title. */
-  bar?: ReactNode;
-  /** Links under the page's heading to the pages that affect the same thing. */
-  related?: readonly RelatedLink[];
 }) {
   const phone = usePhoneScreen();
   // A wide screen always shows a page: the first one, when the address names none.
@@ -160,8 +164,8 @@ export function SettingsScreen({
         <h1 className="truncate text-lg font-semibold text-t-primary">
           {phone && open ? open.label : title}
         </h1>
-        {bar}
         <div className="ml-auto flex shrink-0 items-center">
+          {save}
           <AppLinks />
         </div>
       </div>

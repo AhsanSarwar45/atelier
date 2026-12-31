@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { LogOut, Pencil, RefreshCw, Trash2, Unplug, Wrench } from 'lucide-react';
+import { LogOut, Pencil, RefreshCw, Trash2, Wrench } from 'lucide-react';
 
 import { AccessControl, SheetHeading } from '@/components/settings/connectors/access-control';
 import { AccountChip, BuiltIn, ConnectorDot, ConnectorLine, SignInAgain, canSignIn } from '@/components/settings/connectors/parts';
@@ -20,10 +20,8 @@ import { ItemDialog, ItemPage, Link } from '@/components/settings/item-page';
 import { useMcpDetail } from '@/components/settings/mcp-page';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { ReadFailed } from '@/components/ui/read-failed';
-import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { connectorName, type Connector, type ConnectorAccess, type ConnectorDetail, type ConnectorList, type ConnectorTool } from '@/workbench/connectors';
@@ -31,7 +29,7 @@ import { sendCommand } from '@/workbench/use-session';
 
 const TOOLS_SHOWN = 8;
 
-/** The sheet of the connector `id` names, or nothing without one. */
+/** The sheet of the connector `id` names. It stays closed for one that is not connected, whose address then opens the list behind it. */
 export function ConnectorSheet({ id, onClose }: { id: string | null; onClose: () => void }) {
   const { list, error, reload } = useConnectors();
   // What it shows stays there while it closes.
@@ -39,15 +37,11 @@ export function ConnectorSheet({ id, onClose }: { id: string | null; onClose: ()
   if (id !== null && id !== last) setLast(id);
   const connector = list?.connectors.find((c) => c.id === last);
   return (
-    <ItemDialog open={id !== null} onClose={onClose} title={connector ? connectorName(connector) : 'Connector'} testId="connector-dialog">
+    <ItemDialog open={id !== null && (list ? connector !== undefined : error !== null)} onClose={onClose} title={connector ? connectorName(connector) : 'Connector'} testId="connector-dialog">
       {list && connector ? (
         <Page key={connector.id} connector={connector} list={list} onClose={onClose} />
-      ) : list ? (
-        <EmptyState icon={<Unplug />} title="Connector not found" />
-      ) : error ? (
-        <ReadFailed what="Couldn’t load the connector." why={error} onRetry={reload} className="mr-8" />
       ) : (
-        <Spinner label="Loading…" className="mx-auto my-12" />
+        error !== null && <ReadFailed what="Couldn’t load the connector." why={error} onRetry={reload} className="mr-8" />
       )}
     </ItemDialog>
   );

@@ -71,6 +71,8 @@ struct Terminal {
     output: Arc<Mutex<OutputTail>>,
     status: watch::Receiver<Option<TerminalExitStatus>>,
     kill: mpsc::Sender<()>,
+    /// The agent is done with it. The call that shows it is not over yet.
+    released: bool,
 }
 
 /// A terminal as the screen needs it: the command, where it ran, what it has
@@ -99,8 +101,7 @@ impl TerminalRun {
 
 /// The command line as it was asked for, written the way a reader reads one.
 ///
-/// ACP hands over a program and its arguments separately, because this client
-/// never runs anything through a shell. Drawing that as a JSON array would be
+/// ACP hands over a program and its arguments separately. Drawing that as a JSON array would be
 /// showing the user the wire rather than the command, so the pieces are put
 /// back together — and any piece carrying a space or a quote is quoted, so
 /// what is drawn is a line that would run.
@@ -119,22 +120,40 @@ fn command_line(command: &str, args: &[String]) -> String {
         .join(" ")
 }
 
+/// The program and arguments that run what an agent asked for.
+///
+/// ACP has a field for each, but an agent may send a whole shell command line
+/// as the program with no arguments, which only a shell can run.
+fn program(command: &str, args: &[String], cwd: &Path) -> (String, Vec<String>) {
+    if !args.is_empty() || cwd.join(command).is_file() {
+        return (command.to_string(), args.to_vec());
+    }
+    let (shell, flag) = if cfg!(windows) { ("cmd", "/C") } else { ("sh", "-c") };
+    (shell.to_string(), vec![flag.to_string(), command.to_string()])
+}
+
 #[derive(Clone)]
 pub struct ClientIo {
+    /// The chat's id in Atelier. `session_id` is the one its agent gave.
+    chat: Arc<str>,
     root: PathBuf,
     session_id: Arc<Mutex<Option<String>>>,
     terminals: Arc<Mutex<HashMap<String, Terminal>>>,
+    /// The terminals each running tool call shows, by the call's id.
+    shown: Arc<Mutex<HashMap<String, Vec<String>>>>,
 }
 
 impl ClientIo {
-    pub fn new(root: PathBuf) -> Result<Self, String> {
+    pub fn new(chat: &str, root: PathBuf) -> Result<Self, String> {
         let root = root
             .canonicalize()
             .map_err(|cause| format!("cannot resolve ACP workspace {}: {cause}", root.display()))?;
         Ok(Self {
+            chat: chat.into(),
             root,
             session_id: Arc::new(Mutex::new(None)),
             terminals: Arc::new(Mutex::new(HashMap::new())),
+            shown: Arc::new(Mutex::new(HashMap::new())),
         })
     }
 
@@ -223,16 +242,20 @@ impl ClientIo {
             .unwrap_or(DEFAULT_OUTPUT_LIMIT)
             .clamp(1, MAX_OUTPUT_LIMIT);
         let shown_cwd = cwd.clone();
-        let mut command = crate::launch::command(crate::launch::Purpose::Agent, &request.command);
+        let (program, args) = program(&request.command, &request.args, &cwd);
+        let mut command = crate::launch::command(crate::launch::Purpose::Agent, program);
+        // A group of its own, so stopping it also stops what it started.
+        #[cfg(unix)]
+        command.process_group(0);
         command
-            .args(&request.args)
+            .args(args)
             .current_dir(cwd)
-            .env(super::super::memory::CHAT_ENV, request.session_id.0.as_ref())
+            .env(super::super::memory::CHAT_ENV, &*self.chat)
             // So a command it leaves behind stops with the server too
             // (`orphaned_processes`).
             .env(super::super::external::OWNER_ENV, super::super::external::owner_token())
             .envs(
-                super::super::docker::host_for(request.session_id.0.as_ref())
+                super::super::docker::host_for(&self.chat)
                     .map(|host| ("DOCKER_HOST", host)),
             )
             .stdin(Stdio::null())
@@ -249,9 +272,9 @@ impl ClientIo {
             }
             command.env(variable.name, variable.value);
         }
-        let mut child = command.spawn().map_err(error)?;
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
+        let mut child = crate::launch::Group(command.spawn().map_err(error)?);
+        let stdout = child.0.stdout.take();
+        let stderr = child.0.stderr.take();
         let output = Arc::new(Mutex::new(OutputTail::new(limit)));
         let stdout = stdout.map(|stdout| tokio::spawn(copy_output(stdout, output.clone())));
         let stderr = stderr.map(|stderr| tokio::spawn(copy_output(stderr, output.clone())));
@@ -259,10 +282,14 @@ impl ClientIo {
         let (status_send, status) = watch::channel(None);
         tokio::spawn(async move {
             let result = tokio::select! {
-                result = child.wait() => result,
+                result = child.0.wait() => result,
                 _ = killed.recv() => {
-                    let _ = child.start_kill();
-                    child.wait().await
+                    #[cfg(unix)]
+                    if let Some(leader) = child.0.id() {
+                        crate::launch::end_group(leader);
+                    }
+                    let _ = child.0.start_kill();
+                    child.0.wait().await
                 }
             };
             if let Some(stdout) = stdout {
@@ -290,6 +317,7 @@ impl ClientIo {
                 output,
                 status,
                 kill,
+                released: false,
             },
         );
         Ok(CreateTerminalResponse::new(id))
@@ -301,8 +329,35 @@ impl ClientIo {
             .lock()
             .await
             .get(terminal_id)
+            .filter(|terminal| !terminal.released)
             .cloned()
             .ok_or_else(|| Error::invalid_params().data("unknown ACP terminal"))
+    }
+
+    /// The terminals a tool call shows, adding `named`, those its update
+    /// names. Once the call is over they are read here for the last time.
+    async fn shown_by(&self, call: &str, named: &[&str], over: bool) -> Vec<Value> {
+        let mut shown = self.shown.lock().await;
+        let ids = shown.entry(call.to_string()).or_default();
+        ids.extend(named.iter().filter(|id| !ids.iter().any(|known| known == *id)).map(|id| id.to_string()).collect::<Vec<_>>());
+        let ids = ids.clone();
+        if over || ids.is_empty() {
+            shown.remove(call);
+        }
+        drop(shown);
+        let mut rows = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(run) = self.terminal_snapshot(&id).await {
+                rows.push(run.value(&id));
+            }
+            if over {
+                let mut terminals = self.terminals.lock().await;
+                if terminals.get(&id).is_some_and(|terminal| terminal.released) {
+                    terminals.remove(&id);
+                }
+            }
+        }
+        rows
     }
 
     /// One of this client's terminals as the user needs it: no session
@@ -377,13 +432,16 @@ impl ClientIo {
         &self,
         request: ReleaseTerminalRequest,
     ) -> Result<ReleaseTerminalResponse, Error> {
-        self.validate_session(request.session_id.0.as_ref()).await?;
-        let terminal = self
-            .terminals
-            .lock()
-            .await
-            .remove(request.terminal_id.0.as_ref())
-            .ok_or_else(|| Error::invalid_params().data("unknown ACP terminal"))?;
+        let id = request.terminal_id.0.as_ref();
+        let terminal = self.terminal(request.session_id.0.as_ref(), id).await?;
+        // A call goes on showing its terminal after the agent let it go.
+        let is_shown = self.shown.lock().await.values().flatten().any(|shown| shown == id);
+        let mut terminals = self.terminals.lock().await;
+        match terminals.get_mut(id).filter(|_| is_shown) {
+            Some(terminal) => terminal.released = true,
+            None => drop(terminals.remove(id)),
+        }
+        drop(terminals);
         if terminal.status.borrow().is_none() {
             let _ = terminal.kill.send(()).await;
         }
@@ -419,37 +477,49 @@ async fn copy_output(mut reader: impl AsyncRead + Unpin, output: Arc<Mutex<Outpu
 /// the normalizer is a pure reading of one message and this is a question only
 /// the running client can answer. Each update re-reads it, which is what makes
 /// the output grow on the row while the command is still going (bw-t26l.20).
+///
+/// An agent may name the terminal once, when the command starts, and let it go
+/// before it says the call is over. The end of the call then reads it once more.
 pub async fn with_terminal_output(io: &ClientIo, raw: &Value) -> Value {
-    let Some(rows) = raw["update"]["content"].as_array() else {
+    let update = &raw["update"];
+    let Some(call) = update["toolCallId"].as_str() else {
         return raw.clone();
     };
-    if !rows.iter().any(|row| row["type"] == "terminal") {
+    let rows = update["content"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let named = rows
+        .iter()
+        .filter(|row| row["type"] == "terminal")
+        .filter_map(|row| row["terminalId"].as_str())
+        .collect::<Vec<_>>();
+    let over = matches!(update["status"].as_str(), Some("completed" | "failed"));
+    if named.is_empty() && !over {
         return raw.clone();
     }
-    let mut filled = Vec::with_capacity(rows.len());
+    // Kept as a terminal, not flattened into a paragraph. The command,
+    // where it ran, how long it has taken and how it ended are all
+    // things only this side knows, and a wall of text with none of
+    // them above it does not say what produced it. The screen draws a
+    // terminal from this; the words were all it had before, and they
+    // were the reason a shell was read as a conversation
+    // (bw-t26l.20).
+    let mut shown = io.shown_by(call, &named, over).await;
+    if shown.is_empty() {
+        return raw.clone();
+    }
+    let mut filled = Vec::with_capacity(rows.len() + shown.len());
     for row in rows {
-        let read = match (row["type"].as_str(), row["terminalId"].as_str()) {
-            (Some("terminal"), Some(id)) => io.terminal_snapshot(id).await,
-            _ => None,
-        };
-        match read {
-            // Kept as a terminal, not flattened into a paragraph. The command,
-            // where it ran, how long it has taken and how it ended are all
-            // things only this side knows, and a wall of text with none of
-            // them above it does not say what produced it. The screen draws a
-            // terminal from this; the words were all it had before, and they
-            // were the reason a shell was read as a conversation
-            // (bw-t26l.20).
-            Some(run) => filled.push(run.value(row["terminalId"].as_str().unwrap_or_default())),
-            // Not this client's terminal, so this side has nothing first-hand
-            // to say about it, and the row is passed on exactly as it came.
-            // It is a terminal the agent owns: the agent sends what
-            // that terminal printed and the code it exited with under `_meta`
-            // beside the call, on updates that often carry no content at all,
-            // and the normalizer is where those are put back together
-            // (bw-t26l.20).
-            None => filled.push(row.clone()),
-        }
+        let read = shown.iter().position(|run| row["type"] == "terminal" && run["terminalId"] == row["terminalId"]);
+        // A terminal that is not this client's is passed on exactly as it
+        // came: this side has nothing first-hand to say about it.
+        // It is a terminal the agent owns: the agent sends what
+        // that terminal printed and the code it exited with under `_meta`
+        // beside the call, on updates that often carry no content at all,
+        // and the normalizer is where those are put back together
+        // (bw-t26l.20).
+        filled.push(read.map_or_else(|| row.clone(), |at| shown.remove(at)));
+    }
+    if over {
+        filled.append(&mut shown);
     }
     let mut out = raw.clone();
     out["update"]["content"] = Value::Array(filled);
@@ -466,7 +536,7 @@ mod tests {
         let outside = tempfile::tempdir().unwrap();
         let path = workspace.path().join("notes.txt");
         std::fs::write(&path, "one\ntwo\nthree").unwrap();
-        let io = ClientIo::new(workspace.path().to_path_buf()).unwrap();
+        let io = ClientIo::new("chat-1", workspace.path().to_path_buf()).unwrap();
         io.set_session("session-1").await;
 
         let read = io
@@ -493,7 +563,7 @@ mod tests {
     async fn file_service_writes_only_inside_the_session_workspace() {
         let workspace = tempfile::tempdir().unwrap();
         let path = workspace.path().join("written.txt");
-        let io = ClientIo::new(workspace.path().to_path_buf()).unwrap();
+        let io = ClientIo::new("chat-1", workspace.path().to_path_buf()).unwrap();
         io.set_session("session-1").await;
         io.write(WriteTextFileRequest::new(
             "session-1",
@@ -509,7 +579,7 @@ mod tests {
     #[tokio::test]
     async fn terminal_service_waits_reports_a_bounded_tail_and_releases() {
         let workspace = tempfile::tempdir().unwrap();
-        let io = ClientIo::new(workspace.path().to_path_buf()).unwrap();
+        let io = ClientIo::new("chat-1", workspace.path().to_path_buf()).unwrap();
         io.set_session("session-1").await;
         let created = io
             .create_terminal(
@@ -546,6 +616,63 @@ mod tests {
             .is_err());
     }
 
+    /// An agent may send a whole shell command line as the program. Stopping
+    /// it stops what the line started, which holds the output open.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_shell_command_line_with_no_arguments_runs_in_a_shell() {
+        let workspace = tempfile::tempdir().unwrap();
+        let io = ClientIo::new("chat-1", workspace.path().to_path_buf()).unwrap();
+        io.set_session("session-1").await;
+        let run = |line: &'static str| {
+            let io = io.clone();
+            async move { io.create_terminal(CreateTerminalRequest::new("session-1", line)).await.unwrap().terminal_id }
+        };
+        let id = run("printf 'a b' | tr a-z A-Z && exit 4").await;
+        let ended = io.wait_terminal(WaitForTerminalExitRequest::new("session-1", id.clone())).await.unwrap();
+        assert_eq!(ended.exit_status.exit_code, Some(4));
+        assert_eq!(io.terminal_output(TerminalOutputRequest::new("session-1", id)).await.unwrap().output, "A B");
+
+        // What it runs knows its chat by Atelier's id, not the agent's own.
+        let id = run("printf \"$ATELIER_CHAT_SESSION_ID\"").await;
+        io.wait_terminal(WaitForTerminalExitRequest::new("session-1", id.clone())).await.unwrap();
+        assert_eq!(io.terminal_output(TerminalOutputRequest::new("session-1", id)).await.unwrap().output, "chat-1");
+
+        let id = run("sleep 60; echo never").await;
+        io.kill_terminal(KillTerminalRequest::new("session-1", id.clone())).await.unwrap();
+        let ended = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            io.wait_terminal(WaitForTerminalExitRequest::new("session-1", id)),
+        );
+        assert_eq!(ended.await.unwrap().unwrap().exit_status.exit_code, None);
+    }
+
+    /// The agent names the terminal when the command starts, lets it go, and
+    /// only then says the call is over, with no content.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_call_shows_what_its_command_printed_after_the_agent_let_the_terminal_go() {
+        let workspace = tempfile::tempdir().unwrap();
+        let io = ClientIo::new("chat-1", workspace.path().to_path_buf()).unwrap();
+        io.set_session("session-1").await;
+        let id = io.create_terminal(CreateTerminalRequest::new("session-1", "sleep 0.1; echo done")).await.unwrap().terminal_id;
+        let update = |more: Value| {
+            let mut update = json!({"sessionUpdate": "tool_call_update", "toolCallId": "call-1"});
+            update.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            json!({"sessionId": "remote", "update": update})
+        };
+        let started = with_terminal_output(&io, &update(json!({"content": [{"type": "terminal", "terminalId": id.0}]}))).await;
+        assert_eq!(started["update"]["content"][0]["running"], true);
+        io.wait_terminal(WaitForTerminalExitRequest::new("session-1", id.clone())).await.unwrap();
+        io.release_terminal(ReleaseTerminalRequest::new("session-1", id.clone())).await.unwrap();
+        assert!(io.terminal_output(TerminalOutputRequest::new("session-1", id)).await.is_err());
+
+        let ended = with_terminal_output(&io, &update(json!({"status": "completed"}))).await;
+        assert_eq!(ended["update"]["content"][0]["output"], "done\n");
+        assert_eq!(ended["update"]["content"][0]["exitCode"], 0);
+        assert!(io.terminals.lock().await.is_empty() && io.shown.lock().await.is_empty());
+    }
+
     /// A tool call that keeps its output in a terminal is rendered as a
     /// terminal. This client owns the terminal, and until it read it the row
     /// was empty while the command ran (bw-t26l.20).
@@ -558,7 +685,7 @@ mod tests {
     #[tokio::test]
     async fn a_call_that_points_at_a_terminal_is_filled_in_with_what_it_printed() {
         let workspace = tempfile::tempdir().unwrap();
-        let io = ClientIo::new(workspace.path().to_path_buf()).unwrap();
+        let io = ClientIo::new("chat-1", workspace.path().to_path_buf()).unwrap();
         io.set_session("session-1").await;
         let created = io
             .create_terminal(

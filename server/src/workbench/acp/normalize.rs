@@ -388,9 +388,8 @@ impl AcpNormalizer {
         }
     }
 
-    /// A fresh provider thread can continue an already-stored transcript
-    /// without replaying it. Its first generated ID must not collide with the
-    /// first generated ID in that older transcript.
+    /// An agent's process that goes on with a stored transcript. Its first
+    /// generated ID must not collide with the first one in that transcript.
     pub fn namespace_generated_ids(&mut self) {
         self.namespace_generated_ids = true;
     }

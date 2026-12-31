@@ -56,6 +56,8 @@ export interface Connector {
   /** An image address, usually `data:`. */
   icon: string | null;
   runs: 'remote' | 'computer';
+  /** Its address or its command line. Null for a built-in one. */
+  server: string | null;
   /** Atelier's own, such as Chrome DevTools. It cannot be disconnected. */
   builtIn: boolean;
   /** Null when it has no tools to limit (a built-in one). */
@@ -222,8 +224,12 @@ export interface ChatConnector {
   server: string | null;
   repository: boolean;
   name: string;
+  /** What the chat's agent calls it. */
+  agentName: string;
   icon: string | null;
   state: ConnectorState;
+  /** Null for a server that is not Atelier's. */
+  access: ConnectorAccess | null;
   /** It arrives after the turn that is running. */
   pending: boolean;
   /** For one that is not in the chat: every reason, as a short label. */

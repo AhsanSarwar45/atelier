@@ -1,7 +1,7 @@
 /** Which accounts and projects a connector reaches, and the words for it. */
 import { describe, expect, it } from 'vitest';
 
-import { firstReach, groupByService, isIn, projectsSummary, reachChips, sameProjects, setProject, withNewProjects, withProject } from '@/components/settings/connectors/reach';
+import { firstReach, groupByService, isIn, projectsSummary, reachChips, reachSummary, sameProjects, setProject, withNewProjects, withProject } from '@/components/settings/connectors/reach';
 import type { Connector, ConnectorAccountChoice, ConnectorList, ConnectorReach } from '@/workbench/connectors';
 
 const PROJECTS = ['Website', 'Side project', 'App', 'Docs'].map((name) => ({ id: name.toLowerCase().replace(' ', '-'), name, path: `/${name}` }));
@@ -54,14 +54,29 @@ describe('the chips of a connector', () => {
     expect(chips).toEqual({ everyAccount: false, accounts: [{ account: HOME, projects: null }], projects: 'App' });
   });
 
-  it('say the projects with each account when they differ', () => {
+  it('name only the accounts that are limited when every account has it', () => {
     const chips = reachChips([reach(WORK, { allBut: [] }), reach(HOME, { only: ['app'] })], [WORK, HOME], PROJECTS);
-    expect(chips).toEqual({ everyAccount: false, accounts: [{ account: WORK, projects: 'All projects' }, { account: HOME, projects: 'App' }], projects: null });
+    expect(chips).toEqual({ everyAccount: true, accounts: [{ account: HOME, projects: 'App' }], projects: null });
+  });
+
+  it('name each account when all of them are limited in their own way', () => {
+    const chips = reachChips([reach(WORK, { only: ['docs'] }), reach(HOME, { only: ['app'] })], [WORK, HOME], PROJECTS);
+    expect(chips).toEqual({ everyAccount: false, accounts: [{ account: WORK, projects: 'Docs' }, { account: HOME, projects: 'App' }], projects: null });
   });
 
   it('are empty when no account has it', () => {
     expect(reachChips([], [WORK], PROJECTS)).toEqual({ everyAccount: false, accounts: [], projects: null });
   });
+});
+
+it.each<[string, ConnectorReach[], string | null]>([
+  ['nothing when it reaches everything', [reach(WORK, { allBut: [] }), reach(HOME, { allBut: [] })], null],
+  ['how many accounts have it', [reach(HOME, { allBut: [] })], '1 account'],
+  ['how many projects it is in', [reach(WORK, { only: ['app', 'docs'] }), reach(HOME, { only: ['app', 'docs'] })], '2 projects'],
+  ['that the accounts are limited in their own way', [reach(WORK, { allBut: [] }), reach(HOME, { only: ['app'] })], 'Some projects'],
+  ['that no account has it', [], 'No accounts'],
+])('a phone says %s', (_, reaches, words) => {
+  expect(reachSummary(reaches, [WORK, HOME], PROJECTS)).toBe(words);
 });
 
 it('all the projects there are now is not the same as the ones added later too', () => {

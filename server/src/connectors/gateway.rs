@@ -154,7 +154,11 @@ impl Refusal {
     fn of(error: CallError, connector: &Connector) -> Self {
         match error {
             CallError::Rpc(error) => Self::Error(error),
-            CallError::SignedOut => Self::Said(format!("{} needs sign-in in Atelier.", connector.said())),
+            CallError::SignedOut => Self::Said(format!(
+                "{} is signed out. Run `atelier connector show {}`: the user can sign in right in this chat.",
+                connector.said(),
+                connector.agent_name
+            )),
             CallError::Failed(why) => Self::Said(why),
         }
     }
@@ -223,7 +227,11 @@ async fn call(upstream: Arc<Upstream>, connector: Connector, mut params: Value) 
         }
         let tool = tool.ok_or_else(|| error(-32602, format!("Unknown tool: {name}")))?;
         if !allowed(&connector, &tool) {
-            return Err(Refusal::Said(format!("{} is read-only in Atelier, and {name} can make changes.", connector.said())));
+            return Err(Refusal::Said(format!(
+                "{} is read-only, and {name} can make changes. `atelier connector show {}` shows the user its access.",
+                connector.said(),
+                connector.agent_name
+            )));
         }
     }
     // It names the chat to the agent's own client, not to a service.

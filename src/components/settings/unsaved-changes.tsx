@@ -25,7 +25,7 @@ type Losing = 'page' | 'editor';
 const lost = (losing: Losing) => [...unsaved].filter(([, { ofPage }]) => losing === 'page' || !ofPage);
 
 type Ask = (then: () => void, losing: Losing) => void;
-/** The mounted dialogs, the newest last: it is the one that asks. */
+/** The mounted dialogs, the newest last: it is the one that asks. A chat has one for each settings page in it. */
 const dialogs: Ask[] = [];
 
 export function hasUnsavedChanges(): boolean {
@@ -86,15 +86,16 @@ export function UnsavedChangesDialog() {
   useEffect(() => {
     const ask: Ask = (run, losing) => setThen({ run, losing });
     dialogs.push(ask);
+    const asks = () => hasUnsavedChanges() && dialogs[dialogs.length - 1] === ask;
 
     const unload = (event: BeforeUnloadEvent) => {
-      if (!hasUnsavedChanges()) return;
+      if (!asks()) return;
       event.preventDefault();
       event.returnValue = '';
     };
     // In the capture phase, so it runs before the link's own handler.
     const click = (event: MouseEvent) => {
-      if (!hasUnsavedChanges() || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (!asks() || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
       if (!link || (link.target && link.target !== '_self') || link.hasAttribute('download') || link.getAttribute('href')?.startsWith('#')) return;
       event.preventDefault();
@@ -105,7 +106,7 @@ export function UnsavedChangesDialog() {
     const navigation = (window as unknown as { navigation?: Navigation }).navigation;
     const navigate = (event: Event) => {
       const { navigationType, cancelable, destination } = event as TraverseEvent;
-      if (navigationType !== 'traverse' || !cancelable || !hasUnsavedChanges()) return;
+      if (navigationType !== 'traverse' || !cancelable || !asks()) return;
       event.preventDefault();
       ask(() => void navigation?.traverseTo(destination.key), 'page');
     };

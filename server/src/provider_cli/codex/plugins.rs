@@ -39,6 +39,9 @@ use crate::workbench::provider_settings;
 
 const MANIFEST: &str = ".codex-plugin/plugin.json";
 
+/// Suggests plugins to the user. Off in Atelier's chats.
+pub(super) const CHOOSER: &str = "plugin-management@openai-curated-remote";
+
 static LAYOUT: Layout = Layout { manifest: MANIFEST, servers: ".mcp.json", server_url: "url", hooks: "hooks/hooks.json" };
 
 impl Plugins for Codex {
@@ -315,6 +318,7 @@ fn installed_items(listed: &Value, home: &Path, about: &HashMap<String, About>) 
                 version: Some(text(plugin.get("version"))).filter(|v| !v.is_empty()),
                 marketplace: Some(market).filter(|m| !m.is_empty()),
                 source: Some(Source::User),
+                badge: (id == CHOOSER).then_some("Replaced by Atelier"),
                 id,
                 ..Item::default()
             })

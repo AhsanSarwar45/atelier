@@ -4,6 +4,7 @@
 //! - `secrets/<id>.json`: what signs it in, readable by the user alone.
 //! - `secrets/app-<service>.json`: the client ID of an app the user made.
 //! - `tools/<id>.json`: the tools as they were read last.
+//! - `waiting.json`: the chats that wait for the user to connect something.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -162,6 +163,22 @@ impl Saved {
         self.built_in.get(id).cloned().unwrap_or_else(Reach::everyone)
     }
 
+    /// A label no other sign-in to the same service has: "Studio", then
+    /// "Studio 2". One service can be signed in to twice as one person, to
+    /// give its accounts different access.
+    pub fn free_label(&self, connector: &Connector) -> Option<String> {
+        let taken = |label: Option<&str>| {
+            self.connectors.iter().any(|other| {
+                other.id != connector.id && other.service == connector.service && other.name == connector.name && other.label.as_deref() == label
+            })
+        };
+        let wanted = connector.label.as_deref();
+        if !taken(wanted) {
+            return connector.label.clone();
+        }
+        (2..).map(|number| wanted.map_or(number.to_string(), |label| format!("{label} {number}"))).find(|label| !taken(Some(label)))
+    }
+
     /// A name for agents that no other connector has: "slack", then
     /// "slack-studio" by its label, then "slack-2".
     pub fn free_agent_name(&self, wanted: &str, label: Option<&str>) -> String {
@@ -231,6 +248,19 @@ fn folder() -> Result<PathBuf, String> {
     crate::identity::data_dir().map(|data| data.join("connectors")).ok_or_else(|| "This computer has no data folder.".into())
 }
 
+/// Another small file here, such as `waiting.json`.
+fn extra_file(name: &str) -> Result<PathBuf, String> {
+    Ok(folder()?.join(format!("{name}.json")))
+}
+
+pub fn extra<T: DeserializeOwned>(name: &str) -> Option<T> {
+    read_file(&extra_file(name).ok()?).ok().flatten()
+}
+
+pub fn save_extra<T: Serialize>(name: &str, value: &T) -> Result<(), String> {
+    write_file(&extra_file(name)?, value)
+}
+
 fn main_file() -> Result<PathBuf, String> {
     Ok(folder()?.join("connectors.json"))
 }
@@ -290,7 +320,7 @@ pub fn change<T>(change: impl FnOnce(&mut Saved) -> Result<T, String>) -> Result
     let mut saved = read()?;
     let answer = change(&mut saved)?;
     write_file(&main_file()?, &saved)?;
-    changes().send_modify(|count| *count += 1);
+    touch();
     Ok(answer)
 }
 
@@ -298,6 +328,11 @@ pub fn change<T>(change: impl FnOnce(&mut Saved) -> Result<T, String>) -> Result
 pub fn changes() -> &'static tokio::sync::watch::Sender<u64> {
     static CHANGES: OnceLock<tokio::sync::watch::Sender<u64>> = OnceLock::new();
     CHANGES.get_or_init(|| tokio::sync::watch::channel(0).0)
+}
+
+/// Something changed in what the chats have.
+pub fn touch() {
+    changes().send_modify(|count| *count += 1);
 }
 
 /// Note how the last connection went, when that is news.
@@ -345,7 +380,7 @@ pub fn save_tools(id: &str, read: &Tools) -> Result<(), String> {
     let news = tools(id).is_none_or(|before| names(&before) != names(read));
     write_file(&folder()?.join("tools").join(format!("{id}.json")), read)?;
     if news {
-        changes().send_modify(|count| *count += 1);
+        touch();
     }
     Ok(())
 }

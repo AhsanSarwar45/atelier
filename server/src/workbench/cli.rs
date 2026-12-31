@@ -129,6 +129,13 @@ pub(crate) fn server_url(path: &str) -> String {
     format!("http://127.0.0.1:{port}{path}")
 }
 
+/// The error of a command that got no answer from the app. An agent whose
+/// commands run in a sandbox without network access can run it outside.
+pub(crate) fn unreachable(error: reqwest::Error) -> String {
+    let sandbox = if error.is_connect() { " If this command ran in a sandbox without network access, run it again outside the sandbox." } else { "" };
+    format!("Could not reach Atelier: {error}.{sandbox}")
+}
+
 /// Only `present widget` without `--input` takes its JSON from stdin. Every
 /// other form must not read it: an agent shell can hand over a stdin that
 /// never closes, and reading it to the end would hang the call forever.
@@ -152,7 +159,7 @@ pub async fn present(rest: &[String]) -> Result<i32, String> {
         .json(&presentation_request(rest, stdin)?)
         .send()
         .await
-        .map_err(|error| format!("Presentation failed: {error}"))?;
+        .map_err(unreachable)?;
     let status = response.status();
     let value: serde_json::Value = response
         .json()
@@ -197,7 +204,7 @@ pub async fn chat(rest: &[String]) -> Result<i32, String> {
         .query(&query)
         .send()
         .await
-        .map_err(|error| format!("Could not reach Atelier: {error}"))?;
+        .map_err(unreachable)?;
     let status = response.status();
     let body = response.text().await.map_err(|error| format!("Invalid response: {error}"))?;
     if !status.is_success() {
@@ -315,7 +322,7 @@ pub async fn worker(rest: &[String]) -> Result<i32, String> {
         .json(&body)
         .send()
         .await
-        .map_err(|error| format!("Could not reach Atelier: {error}"))?;
+        .map_err(unreachable)?;
     let status = response.status();
     let value: serde_json::Value = response.json().await.map_err(|error| format!("Invalid response: {error}"))?;
     if !status.is_success() {
@@ -373,7 +380,7 @@ pub async fn screen_check(rest: &[String]) -> Result<i32, String> {
         .json(&screen_check_request(rest)?)
         .send()
         .await
-        .map_err(|error| format!("Screen check failed: {error}"))?;
+        .map_err(unreachable)?;
     let status = response.status();
     let value: serde_json::Value = response
         .json()

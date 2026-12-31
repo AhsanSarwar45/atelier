@@ -28,7 +28,12 @@ vi.mock('@/workbench/live', async (real) => ({ ...(await real<object>()), usePla
 vi.mock('@/lib/api', () => ({
   request: async (_path: string, init?: { body?: string }) => {
     const ask = init?.body ? JSON.parse(init.body) : {};
-    const answer = ask.type === 'mcp.list' ? { servers, places: [], elsewhere: [] } : { kinds: [{ kind: 'plugins', label: 'Plugins', items: [] }] };
+    const answers: Record<string, unknown> = {
+      'mcp.list': { servers, places: [], elsewhere: [] },
+      'connectors.list': { connectors: [], services: [], accounts: [], projects: [], importable: 0 },
+      'connectors.own': { servers: {} },
+    };
+    const answer = answers[ask.type] ?? { kinds: [{ kind: 'plugins', label: 'Plugins', items: [] }] };
     return new Response(JSON.stringify(answer), { status: 200 });
   },
 }));

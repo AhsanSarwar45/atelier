@@ -52,6 +52,10 @@ describe('a pasted server', () => {
     expect(readPasted(JSON.stringify(json, null, 2))).toEqual([{ name: 'github', ...github }]);
   });
 
+  it('from JSON with a server that is called "mcp"', () => {
+    expect(readPasted('{"mcpServers": {"mcp": {"url": "https://docs.example.com/x"}}}')).toEqual([{ name: 'mcp', url: 'https://docs.example.com/x' }]);
+  });
+
   it('from a part of a file', () => {
     expect(readPasted('"docs": {\n  "url": "https://docs.example.com/mcp",\n},')).toEqual([{ name: 'docs', url: 'https://docs.example.com/mcp' }]);
   });

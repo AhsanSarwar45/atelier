@@ -16,7 +16,7 @@
 //! caught up exactly, with no log to trim and nothing to lose
 //! (routes/live.rs, `relay_changes`).
 //!
-//! Task types and the tasks switch live in files, and a provider's CLI outside
+//! Task types, the tasks switch, connectors and plugins live in files, and a provider's CLI outside
 //! the app, and a chat's status in memory (`live_status.rs`), where no trigger
 //! sees them; their writers, and the watcher of the CLIs, call `record` instead. The models a CLI told are kept in the database,
 //! so windows also learn of a list that arrives after the CLI's change did.
@@ -30,10 +30,10 @@ pub struct Change {
     #[serde(skip)]
     pub rev: i64,
     /// `tasks`, `grids`, `runs`, `asks`, `rootAccess`, `taskTypes`,
-    /// `tasksSwitch` or `models`.
+    /// `tasksSwitch`, `models`, `connectors` or `plugins`.
     pub kind: String,
     /// The project id; for `runs`, the project folder; for `rootAccess`, the
-    /// chat; for `models`, the provider.
+    /// chat; for `models` and `plugins`, the provider; for `connectors`, `*`.
     pub key: String,
     /// The grid slug, for a change to one grid.
     #[serde(skip_serializing_if = "Option::is_none")]

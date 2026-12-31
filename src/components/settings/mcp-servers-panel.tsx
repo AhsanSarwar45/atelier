@@ -6,7 +6,7 @@
  */
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
 import { Download, LogIn, LogOut, Trash2 } from 'lucide-react';
 
@@ -45,6 +45,8 @@ export function McpServersPanel({
   item,
   onItem,
   onPlugin,
+  only,
+  none = null,
 }: {
   provider: Provider;
   profileId: string;
@@ -53,6 +55,10 @@ export function McpServersPanel({
   onItem?: (item: string | null) => void;
   /** Opens the plugin a server comes with on the Plugins tab. */
   onPlugin?: (plugin: string) => void;
+  /** The one server a chat shows. */
+  only?: string;
+  /** What is drawn when there is nothing to list. */
+  none?: ReactNode;
 }) {
   const program = useProvider(provider)?.cliName ?? provider;
   const providerName = useProviderName(provider);
@@ -123,16 +129,17 @@ export function McpServersPanel({
     toast({ title: 'Signed in' });
   });
 
-  const heading = 'Only on this account';
+  const heading = only === undefined ? 'Only on this account' : undefined;
   if (unread) return <ReadFailed what="Couldn’t load the account’s own servers." why={unread} onRetry={again} />;
   if (!servers || !own) {
     return (
-      <SettingsGroup title={heading}>
+      <SettingsGroup title={heading} className={only === undefined ? undefined : 'mb-0'}>
         <Spinner label="Loading…" className="p-3" />
       </SettingsGroup>
     );
   }
-  if (servers.length === 0) return null;
+  const listed = only === undefined ? servers : servers.filter((s) => s.id === only);
+  if (listed.length === 0) return none;
 
   const signOutOf = (s: McpServer) => act(keyOf(s), 'sign out', () => change(sendCommand({ type: 'mcp.logout', ...where, id: s.id }), 'Signed out'));
   const signInTo = (s: McpServer) =>
@@ -212,7 +219,7 @@ export function McpServersPanel({
 
   return (
     <div data-testid={`mcp-servers-${provider}`}>
-      <ItemDialog open={!!page} onClose={() => setOpen(null)} title={page?.name ?? heading} testId="mcp-dialog">
+      <ItemDialog open={!!page} onClose={() => setOpen(null)} title={page?.name ?? 'MCP server'} testId="mcp-dialog">
         {page && paged && (
           <McpPage
             info={{ ...infoOfServer(page), icon: page.icon ?? own[keyOf(page)]?.icon ?? undefined, from: from(page), standing: standingOf(page) }}
@@ -238,11 +245,16 @@ export function McpServersPanel({
         )}
       </ItemDialog>
       {signIn.dialog}
-      <SettingsGroup title={heading}>
-        {servers.map((s) => {
+      <SettingsGroup title={heading} className={only === undefined ? undefined : 'mb-0'}>
+        {listed.map((s) => {
           const key = keyOf(s);
           const { on, why, set } = switchOf(s);
           const state = stateOf(s);
+          // Asked for by itself, a server the provider knows no sign-in state of can still need one.
+          const mayNeed = state?.warns || (only !== undefined && !state);
+          const signingIn = mayNeed && signInButton(s, 'mcp-login', cn('relative', only === undefined && 'max-md:hidden'));
+          // By itself on a phone, a server shows the one thing it needs.
+          const buttonSays = only !== undefined && signingIn && 'max-md:hidden';
           return (
             <OpenRow key={key} label={`Open ${s.name}`} onOpen={() => setOpen(s.id)} openTestId={`mcp-open-${s.id}`} data-testid={`mcp-server-${s.id}`}>
               <ConnectorIcon icon={s.icon ?? own[key]?.icon ?? null} />
@@ -253,21 +265,21 @@ export function McpServersPanel({
                 <p className="truncate text-xs text-t-muted">
                   <span data-testid={`mcp-source-${s.id}`}>{from(s)}</span>
                   {state && (
-                    <>
+                    <span className={cn(buttonSays)}>
                       {' · '}
                       <Tooltip label={state.why}>
                         <span className={cn(state.why && 'md:relative', state.warns && on && 'text-warning')} data-testid={`mcp-${state.kind}-${s.id}`}>
                           {state.text}
                         </span>
                       </Tooltip>
-                    </>
+                    </span>
                   )}
                 </p>
               </div>
               {busy === key && <Spinner size="2xs" className="text-t-muted" />}
               {/* A phone has them on the server's page. */}
               {importButton(s, 'mcp-import', 'relative max-md:hidden')}
-              {state?.warns && signInButton(s, 'mcp-login', 'relative max-md:hidden')}
+              {signingIn}
               {s.actions.includes('remove') && (
                 <Button
                   variant="ghost"
@@ -282,11 +294,13 @@ export function McpServersPanel({
                   <Trash2 />
                 </Button>
               )}
-              <RowSwitch label={`${s.name} on this account`} checked={on} disabled={busy !== null} why={why} onChange={(next) => void set(next)} testId={`mcp-enabled-${s.id}`} />
+              <div className={cn('contents', buttonSays)}>
+                <RowSwitch label={`${s.name} on this account`} checked={on} disabled={busy !== null} why={why} onChange={(next) => void set(next)} testId={`mcp-enabled-${s.id}`} />
+              </div>
             </OpenRow>
           );
         })}
-        {servers.some((s) => s.transport !== 'stdio') && <ProviderCannot provider={provider} ability="mcpSignIn" className="p-3" />}
+        {listed.some((s) => s.transport !== 'stdio') && <ProviderCannot provider={provider} ability="mcpSignIn" className="p-3" />}
       </SettingsGroup>
     </div>
   );

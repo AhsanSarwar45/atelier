@@ -7,7 +7,7 @@ use super::definitions;
 use super::gateway;
 use super::own::{self, At, World};
 use super::reach::{Account, Project};
-use super::store::{self, Connector, Saved, State};
+use super::store::{self, Access, Connector, Saved, State};
 use super::CHROME;
 use crate::workbench::chrome;
 use crate::workbench::mcp_catalogue;
@@ -32,7 +32,7 @@ impl Place {
         }
     }
 
-    fn at(&self) -> At<'_> {
+    pub(crate) fn at(&self) -> At<'_> {
         At { project: &self.project.path, cwd: &self.cwd }
     }
 }
@@ -103,28 +103,32 @@ pub fn changed(saved: &Saved, world: &World) -> Vec<String> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Shown {
-    has: Vec<Row>,
-    has_not: Vec<Row>,
+    pub(super) has: Vec<Row>,
+    pub(super) has_not: Vec<Row>,
 }
 
 #[derive(Serialize)]
-struct Row {
+pub(super) struct Row {
     id: Option<String>,
     /// For a server that is not Atelier's: its id, and whether a file of the
     /// repository defines it.
     server: Option<String>,
     repository: bool,
-    name: String,
+    pub(super) name: String,
+    /// What this chat's agent calls it.
+    pub(super) agent_name: String,
     icon: Option<String>,
-    state: State,
+    pub(super) state: State,
+    /// None for a server that Atelier does not stand between.
+    pub(super) access: Option<Access>,
     pending: bool,
-    reasons: Vec<Reason>,
+    pub(super) reasons: Vec<Reason>,
 }
 
 #[derive(Serialize)]
-struct Reason {
-    kind: &'static str,
-    text: String,
+pub(super) struct Reason {
+    pub(super) kind: &'static str,
+    pub(super) text: String,
 }
 
 /// The icon of the service, or the one the catalogue has for a custom server.
@@ -166,13 +170,16 @@ pub fn shown(saved: &Saved, world: &World, place: &Place, project_name: &str) ->
     connectors.sort_by_key(|connector| connector.title().to_lowercase());
     for connector in connectors {
         let given = connector.reach.has(&place.account, &place.project);
+        let called = planned.servers.iter().find(|one| one.id == connector.id).map_or(&connector.agent_name, |one| &one.name);
         add(Row {
             id: Some(connector.id.clone()),
             server: None,
             repository: false,
             name: connector.title(),
+            agent_name: called.clone(),
             icon: icon(connector),
             state: connector.state,
+            access: Some(connector.access),
             pending: given && is_ready(connector) && waits(&|now| now.servers.iter().any(|one| one.id == connector.id)),
             reasons: if given { Vec::new() } else { why_not(&connector.reach) },
         });
@@ -184,8 +191,10 @@ pub fn shown(saved: &Saved, world: &World, place: &Place, project_name: &str) ->
             server: None,
             repository: false,
             name,
+            agent_name: CHROME.into(),
             icon,
             state: State::Connected,
+            access: None,
             pending: planned.chrome && waits(&|now| now.chrome),
             reasons: if planned.chrome { Vec::new() } else { why_not(&saved.built_in(CHROME)) },
         });
@@ -205,10 +214,12 @@ pub fn shown(saved: &Saved, world: &World, place: &Place, project_name: &str) ->
         add(Row {
             id: None,
             repository: own::in_repository(&place.account, &server),
+            agent_name: server.id.clone(),
             server: Some(server.id),
             name,
             icon,
             state,
+            access: None,
             pending: reasons.is_none() && left_out_now,
             reasons: reasons.into_iter().collect(),
         });

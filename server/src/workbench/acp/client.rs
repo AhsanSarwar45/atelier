@@ -172,8 +172,11 @@ macro_rules! serving_client_io {
                 agent_client_protocol::on_receive_request!(),
             )
             .on_receive_request(
-                async move |request: WaitForTerminalExitRequest, responder, _connection| {
-                    responder.respond(wait_terminal_io.wait_terminal(request).await?)
+                // In a task of its own: a command may run for hours, and no other
+                // message of the agent is read before this returns.
+                async move |request: WaitForTerminalExitRequest, responder, connection| {
+                    let io = wait_terminal_io.clone();
+                    connection.spawn(async move { responder.respond_with_result(io.wait_terminal(request).await) })
                 },
                 agent_client_protocol::on_receive_request!(),
             )
@@ -533,7 +536,7 @@ pub async fn load_history(
     // until now there was nothing behind that claim here: an agent that took
     // the client at its word mid-load got `method_not_found` for a capability
     // it had just been promised (bw-t26l.20).
-    let io = ClientIo::new(cwd.clone())?;
+    let io = ClientIo::new(&local_id, cwd.clone())?;
     let updates_io = io.clone();
     let client = agent_client_protocol::Client
         .builder()
@@ -702,7 +705,7 @@ pub async fn ask_provider_catalogue(session: &Session, on: Option<&str>) -> Resu
     let announced = Arc::new(Mutex::new(Value::Null));
     let heard = Arc::new(tokio::sync::Notify::new());
     let (update_announced, update_heard) = (announced.clone(), heard.clone());
-    let io = ClientIo::new(cwd.clone())?;
+    let io = ClientIo::new(&session.id, cwd.clone())?;
     let signed_in = account.clone();
     let folder = account_folder(&session.provider, session.profile.as_deref());
     let settings = folder.clone();
@@ -1332,12 +1335,13 @@ fn session_servers(
 }
 
 /// Open the way to the connectors of a chat whose agent starts, and say what
-/// else it is started with.
-async fn connectors_of(session: &Session) -> Result<(connectors::chat::Plan, connectors::gateway::Opened), String> {
+/// else it is started with, and what it is told about them.
+async fn connectors_of(session: &Session) -> Result<(connectors::chat::Plan, connectors::gateway::Opened, String), String> {
     let place = connectors::chat::Place::of(session);
     tokio::task::spawn_blocking(move || {
         let plan = connectors::chat::start(&place);
-        connectors::gateway::start(place, plan.clone()).map(|opened| (plan, opened))
+        let told = connectors::agent::guidance(&place);
+        connectors::gateway::start(place, plan.clone()).map(|opened| (plan, opened, told))
     })
     .await
     .map_err(|error| error.to_string())?
@@ -3017,9 +3021,11 @@ impl AcpDriver {
         // afresh, so a chat picked up again knows what it still holds.
         // Where the user turned tasks off, the chat hears nothing of them.
         let open_tasks = if shared_library.tasks_off { String::new() } else { open_tasks_section(&database, &session.id).await };
+        let (plan, opened, told) = connectors_of(&session).await?;
         // An orchestrator or worker chat is also told its role, beside its
-        // tasks (docs/designs/orchestrator-workers.md).
-        let open_tasks = [session_policy::role_section(&session, shared_library.tasks_off), open_tasks]
+        // tasks (docs/designs/orchestrator-workers.md), and every chat what
+        // connectors it has.
+        let open_tasks = [session_policy::role_section(&session, shared_library.tasks_off), told, open_tasks]
             .into_iter()
             .filter(|section| !section.trim().is_empty())
             .collect::<Vec<_>>()
@@ -3028,7 +3034,6 @@ impl AcpDriver {
             session_policy::build_with_library(Path::new(&session.cwd), &shared_library),
             &open_tasks,
         );
-        let (plan, opened) = connectors_of(&session).await?;
         let mut shared_servers = session_servers(&shared_library, Path::new(&session.cwd), plan.chrome)?;
         // Switching accounts deliberately clears the old provider id: that id
         // belongs to the old account's record directory. The local chat stays
@@ -3087,7 +3092,7 @@ impl AcpDriver {
         let task_permissions = permissions.clone();
         let task_elicitations = elicitations.clone();
         let task_closing = closing.clone();
-        let task_io = ClientIo::new(PathBuf::from(&task_session.cwd))?;
+        let task_io = ClientIo::new(&task_session.id, PathBuf::from(&task_session.cwd))?;
         let task_saved_menu = saved_menu.clone();
         let task_saved_cost = saved_cost.clone();
         let models = cli.models();
@@ -3407,6 +3412,9 @@ impl AcpDriver {
                                     .external_id
                                     .clone()
                                     .ok_or_else(|| acp_error("saved session has no provider id"))?;
+                                // The transcript has ids from the agent's last
+                                // process, which counted from one as well.
+                                normalizer.lock().await.namespace_generated_ids();
                                 // Reattaching is two methods and one outcome, so
                                 // the answer is carried rather than acted on here:
                                 // a provider that has forgotten the id refuses
@@ -3462,7 +3470,6 @@ impl AcpDriver {
                                         // The conversation it leaves is kept as
                                         // this chat's when the replacement's id
                                         // is saved below (`update_session`).
-                                        normalizer.lock().await.namespace_generated_ids();
                                         // Said only where there is something to
                                         // lose. A chat that has drawn nothing yet
                                         // — one opened, left while a message was

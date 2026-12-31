@@ -70,14 +70,15 @@ export function sameProjects(a: ConnectorProjects, b: ConnectorProjects, all: Co
 }
 
 export interface ReachChips {
-  /** Every account has it, in the same projects. */
+  /** Every account has it. */
   everyAccount: boolean;
-  /** `projects` is set when the accounts differ, and `projects` below is then null. */
+  /** The accounts to name. `projects` is what an account is limited to when they differ, and null for all projects. */
   accounts: { account: ConnectorAccountChoice; projects: string | null }[];
+  /** Where every account that has it has it. Null when they differ. */
   projects: string | null;
 }
 
-/** What a row says about a connector's reach. */
+/** What a row says about a connector's reach. Accounts that differ are named with what they are limited to. */
 export function reachChips(reach: ConnectorReach[], accounts: ConnectorAccountChoice[], projects: ConnectorProject[]): ReachChips {
   const has = accounts.flatMap((account) => {
     const its = projectsOf(reach, account);
@@ -85,21 +86,21 @@ export function reachChips(reach: ConnectorReach[], accounts: ConnectorAccountCh
   });
   const first = has[0]?.its;
   const same = has.every(({ its }) => sameProjects(its, first!, projects));
-  return {
-    everyAccount: has.length > 0 && has.length === accounts.length && same,
-    accounts: has.map(({ account, its }) => ({ account, projects: same ? null : projectsSummary(its, projects) })),
-    projects: first && same ? projectsSummary(first, projects) : null,
-  };
+  const named = has.map(({ account, its }) => ({ account, projects: same || sameProjects(its, ALL_PROJECTS, projects) ? null : projectsSummary(its, projects) }));
+  const limited = named.filter((one) => one.projects !== null);
+  const everyAccount = has.length > 0 && has.length === accounts.length && (same || limited.length < named.length);
+  return { everyAccount, accounts: everyAccount ? limited : named, projects: first && same ? projectsSummary(first, projects) : null };
 }
 
 /** The same in numbers, for a phone's row. Null when it reaches everything. */
 export function reachSummary(reach: ConnectorReach[], accounts: ConnectorAccountChoice[], projects: ConnectorProject[]): string | null {
+  const having = accounts.filter((account) => projectsOf(reach, account));
+  if (having.length === 0) return 'No accounts';
   const chips = reachChips(reach, accounts, projects);
-  const first = chips.accounts[0];
-  if (!first) return 'No accounts';
-  const words = chips.everyAccount ? [] : [counted(chips.accounts.length, 'account')];
-  if (chips.projects !== null && chips.projects !== EVERY_PROJECT) {
-    const its = projectsOf(reach, first.account);
+  const words = having.length === accounts.length ? [] : [counted(having.length, 'account')];
+  if (chips.projects === null) words.push('Some projects');
+  else if (chips.projects !== EVERY_PROJECT) {
+    const its = projectsOf(reach, having[0]);
     words.push(counted(projects.filter((p) => isIn(its, p.id)).length, 'project'));
   }
   return words.join(' · ') || null;

@@ -70,7 +70,7 @@ export function ConnectorsPage({ connector, onConnector }: { connector: string |
                   <section aria-label={group.name} data-testid={`connector-group-${group.key}`}>
                     {service && !builtIn ? (
                       <>
-                        <GroupHeading group={group} onAnother={() => add(service)} />
+                        <GroupHeading group={group} onAnother={() => add({ service })} />
                         {group.connectors.map((c) => (
                           <ConnectorRow key={c.id} connector={c} list={list} onOpen={onConnector} onSignIn={signIn} />
                         ))}
@@ -138,16 +138,16 @@ function ConnectorRow({
       <div className="min-w-0 flex-1">
         <p className="flex min-w-0 items-center gap-2">
           <span className="truncate text-sm font-medium text-t-primary">{title}</span>
-          {alone && state !== 'connected' && <ConnectorDot state={state} className="max-md:hidden" />}
+          {alone && state !== 'connected' && <ConnectorDot state={state} className="hidden row-wide:flex" />}
           {connector.builtIn && <BuiltIn />}
         </p>
         <ConnectorLine connector={title === address ? { ...connector, address: null } : connector} reach={reach} className="text-xs max-md:line-clamp-1" />
       </div>
-      <div className="flex min-w-0 max-w-[50%] flex-wrap items-center justify-end gap-1.5 max-md:hidden">
+      <div className="hidden min-w-0 max-w-[50%] flex-wrap items-center justify-end gap-1.5 row-wide:flex">
         <ReachChips connector={connector} accounts={list.accounts} projects={list.projects} />
       </div>
       {/* After the button that signs in again, so the column stays straight. */}
-      {access && <AccessMark access={access} className="order-1 w-32 max-md:hidden" />}
+      {access && <AccessMark access={access} className="order-1 hidden w-32 row-wide:flex" />}
     </OpenRow>
   );
 }

@@ -87,7 +87,7 @@ export function NewChatSettings() {
   const w = defaults.workers;
 
   return (
-    <>
+    <div data-settings-part>
       <SettingsGroup title="New chats" data-testid="new-chat-settings">
         <AgentPicker
           id="new-chat"
@@ -136,6 +136,6 @@ export function NewChatSettings() {
           {problem}
         </p>
       )}
-    </>
+    </div>
   );
 }

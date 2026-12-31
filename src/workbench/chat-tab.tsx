@@ -68,6 +68,7 @@ import { AttachmentViewer } from '@/workbench/attachment-viewer';
 import type { ChatHost, ChatMessage } from '@/workbench/chat-host';
 import { ChatMotion, useArrival, useChatMotion } from '@/workbench/chat-motion';
 import motionStyles from '@/workbench/chat-motion.module.css';
+import { ChatPlaceContext } from '@/workbench/chat-place';
 import { ChatRightRail, useGitDiff, useGitPanel, useLeftRail, useRightRail, type RailView } from '@/workbench/chat-right-rail';
 import { ChatSidebar } from '@/workbench/chat-sidebar';
 import { chatState, counting, externalSessionLine, withoutActivity } from '@/workbench/chat-state';
@@ -3217,6 +3218,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     () => (sessionProvider ? { provider: sessionProvider, profileId: view.profile ?? SYSTEM_PROFILE } : undefined),
     [sessionProvider, view.profile],
   );
+  const chatPlace = useMemo(() => (connectorAccount ? { ...connectorAccount, projectId } : null), [connectorAccount, projectId]);
   const rail = useMemo(() => (
     <>
       {sessionId && (
@@ -4026,6 +4028,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         )}
         {!loading && paneMounted && (
           <ChatAccount.Provider value={chatAccount}>
+          <ChatPlaceContext.Provider value={chatPlace}>
           <MessageRepliesContext.Provider value={replies}>
           <AddImageContext.Provider value={addsImages}>
           <ImageMenuArea>
@@ -4049,6 +4052,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           </ImageMenuArea>
           </AddImageContext.Provider>
           </MessageRepliesContext.Provider>
+          </ChatPlaceContext.Provider>
           </ChatAccount.Provider>
         )}
         {signing.dialog}

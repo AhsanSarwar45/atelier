@@ -5,7 +5,7 @@
 //! Mutating calls print the grid card as an `atelier-widget` block and a
 //! one-line summary; errors exit non-zero and name the field that is wrong.
 
-use crate::workbench::cli::server_url;
+use crate::workbench::cli::{server_url, unreachable};
 use base64::Engine;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -157,7 +157,7 @@ async fn send(body: Value) -> Result<Value, String> {
         .json(&body)
         .send()
         .await
-        .map_err(|error| format!("could not reach Atelier: {error}"))?;
+        .map_err(unreachable)?;
     let status = response.status();
     let value: Value = response.json().await.map_err(|error| format!("invalid response from Atelier: {error}"))?;
     if !status.is_success() {
@@ -183,7 +183,7 @@ async fn get(path: &str, query: &[(&str, String)]) -> Result<Value, String> {
         .query(query)
         .send()
         .await
-        .map_err(|error| format!("could not reach Atelier: {error}"))?;
+        .map_err(unreachable)?;
     let status = response.status();
     let value: Value = response.json().await.map_err(|error| format!("invalid response from Atelier: {error}"))?;
     if !status.is_success() {

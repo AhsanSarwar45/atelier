@@ -1,7 +1,8 @@
 /**
  * The connectors, as every screen that shows them reads them. The list is
- * read once for all of them, and again when the window gets the focus. A
- * change is drawn at once and taken back, with a message, if it is refused.
+ * read once for all of them, and again when the server says it changed, or the
+ * window gets the focus: the program of a sign-in says nothing. A change is
+ * drawn at once and taken back, with a message, if it is refused.
  */
 'use client';
 
@@ -10,6 +11,7 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { changeConnector } from '@/components/settings/connectors/reach';
 import { toast } from '@/hooks/use-toast';
 import { connectorName, type Connector, type ConnectorCommand, type ConnectorList } from '@/workbench/connectors';
+import { changes, onChange } from '@/workbench/synced';
 import { sendCommand } from '@/workbench/use-session';
 
 /** What a change makes of the list, until the server's own answer is there. */
@@ -28,6 +30,8 @@ let read: ConnectorList | null = null;
 let shown: Shown = NOTHING;
 let changing: Patch[] = [];
 let reading: Promise<void> | null = null;
+/** The list changed while it was being read. */
+let missed = false;
 /** Counts the lists the server has answered with, so a read that began before a change does not undo it. */
 let answers = 0;
 const listeners = new Set<() => void>();
@@ -55,9 +59,15 @@ export function reloadConnectors(): Promise<void> {
       show(read ? null : (error as Error).message);
     } finally {
       reading = null;
+      if (missed) changedElsewhere();
     }
   })();
   return reading;
+}
+
+function changedElsewhere() {
+  missed = reading !== null;
+  if (!missed) void reloadConnectors();
 }
 
 /** Send a change that answers with the list. `failed` says what could not be done. Resolves to the list, or to null when it was refused. */
@@ -92,8 +102,11 @@ function again() {
   if (!document.hidden) void reloadConnectors();
 }
 
+let stopHearing: (() => void) | null = null;
+
 function subscribe(heard: () => void) {
   if (listeners.size === 0) {
+    stopHearing = onChange(changes.connectors, changedElsewhere);
     window.addEventListener('focus', again);
     document.addEventListener('visibilitychange', again);
   }
@@ -101,6 +114,7 @@ function subscribe(heard: () => void) {
   return () => {
     listeners.delete(heard);
     if (listeners.size > 0) return;
+    stopHearing?.();
     window.removeEventListener('focus', again);
     document.removeEventListener('visibilitychange', again);
   };

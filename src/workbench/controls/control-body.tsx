@@ -1,30 +1,19 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import dynamic from 'next/dynamic';
 
 import { ErrorBoundary } from '@/components/error-boundary';
-import { AboutSettings } from '@/components/settings/about-settings';
-import { AccountsSettings } from '@/workbench/accounts-settings';
 import type { ControlWidget } from '@/workbench/chat-widgets';
-import { CommitMessageSettings } from '@/workbench/commit-message-settings';
-import { ConnectorControl, McpServerControl } from '@/workbench/controls/mcp-server-control';
+import { ConnectorControl } from '@/workbench/controls/connector-control';
+import { McpServerControl } from '@/workbench/controls/mcp-server-control';
 import { PluginControl } from '@/workbench/controls/plugin-control';
 import type { AppControl } from '@/workbench/controls/types';
-import { LimitSettings } from '@/workbench/limit-settings';
-import { MemorySettings } from '@/workbench/memory-settings';
-import { NewChatSettings } from '@/workbench/new-chat-settings';
 import type { Provider } from '@/workbench/protocol';
-import { SearchSettings } from '@/workbench/search-settings';
 
-/** The settings page's own form for each group a `setting` control names. */
-const GROUPS: Record<string, () => ReactNode> = {
-  'new-chat': () => <NewChatSettings />,
-  search: () => <SearchSettings />,
-  memory: () => <MemorySettings />,
-  update: () => <AboutSettings />,
-  'commit-message': () => <CommitMessageSettings />,
-  limits: () => <LimitSettings />,
-};
+// Every settings page there is, so it is loaded when a chat first shows one.
+const SettingsPageControl = dynamic(() => import('@/workbench/controls/settings-page').then((m) => m.SettingsPageControl), {
+  loading: () => <p className="text-sm text-t-tertiary">Loading…</p>,
+});
 
 /**
  * The page a control lives on, its `{param}`s filled in. A query value a
@@ -38,28 +27,24 @@ function controlLink(widget: ControlWidget, control: AppControl | undefined): st
     .replace(/^([^?]*)&/, '$1?');
 }
 
-function Body({ widget, control }: { widget: ControlWidget; control: AppControl | undefined }) {
+/** One connector, server or plugin with what it needs; every other control is the settings page its link opens. */
+function Body({ widget, link }: { widget: ControlWidget; link: string }) {
   const params = widget.params ?? {};
   if (widget.control === 'connector') return <ConnectorControl id={params.id} />;
   if (widget.control === 'mcp.server') return <McpServerControl provider={params.provider as Provider} id={params.id} account={params.account} />;
   if (widget.control === 'plugin') return <PluginControl provider={params.provider as Provider} id={params.id} account={params.account} />;
-  if (widget.control === 'account') return <AccountsSettings />;
-  if (widget.control === 'setting') {
-    const group = GROUPS[params.group];
-    // The group's own bottom margin is for a page of groups; here the link follows.
-    return group ? <div data-testid={`settings-group-${params.group}`} className="[&>section]:mb-0">{group()}</div> : null;
-  }
-  return control ? <p className="text-sm text-t-tertiary">{control.summary}</p> : null;
+  return <SettingsPageControl href={link} />;
 }
 
 /** A control's live body, then the link to its page; the link stays if the body fails. */
 export function ControlBody({ widget, control }: { widget: ControlWidget; control: AppControl | undefined }) {
+  const link = controlLink(widget, control);
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <ErrorBoundary label="This control">
-        <Body widget={widget} control={control} />
+        {control && <Body widget={widget} link={link} />}
       </ErrorBoundary>
-      <a href={controlLink(widget, control)} className="self-start text-sm font-medium text-info underline-offset-4 hover:underline">
+      <a href={link} className="inline-flex items-center self-start text-sm font-medium text-info underline-offset-4 hover:underline [@media(pointer:coarse)]:-my-2.5">
         Open in settings
       </a>
     </div>

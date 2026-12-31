@@ -1,6 +1,7 @@
 //! Connectors: the services and MCP servers Atelier connects to itself and
 //! serves to the agents of every provider (docs/designs/connectors.md).
 
+pub mod agent;
 pub mod chat;
 pub mod commands;
 pub mod credentials;
@@ -13,6 +14,7 @@ pub mod reach;
 pub mod sign_in;
 pub mod store;
 pub mod upstream;
+pub mod waiting;
 
 /// The built-in server that every chat can have, as [`store::Saved::built_in`]
 /// keeps its accounts.

@@ -351,6 +351,7 @@ async fn settle(mut connector: Connector, secrets: Secrets, new: bool, said: &Va
     let saved = store::change(|saved| {
         if new {
             let wanted = service.unwrap_or_else(|| connector.agent_name.clone());
+            connector.label = saved.free_label(&connector);
             connector.agent_name = saved.free_agent_name(&wanted, connector.label.as_deref());
             saved.connectors.push(connector);
             return Ok(());

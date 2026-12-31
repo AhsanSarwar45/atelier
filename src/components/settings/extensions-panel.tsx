@@ -58,6 +58,11 @@ export function ExtensionSummary({ item, project = false, busy = false }: { item
             {item.source === 'user' ? 'Account' : 'Project'}
           </Badge>
         )}
+        {item.badge && item.removable !== false && (
+          <Badge variant="outline" size="sm">
+            {item.badge}
+          </Badge>
+        )}
         {busy && <Spinner size="2xs" className="text-t-muted" />}
       </div>
       {detail && (
@@ -70,7 +75,7 @@ export function ExtensionSummary({ item, project = false, busy = false }: { item
 }
 
 /** How often a list answered while the catalogue is fetched is asked for again. */
-const REFRESH_EVERY_MS = 5_000;
+export const REFRESH_EVERY_MS = 5_000;
 
 function AddOne({
   title,

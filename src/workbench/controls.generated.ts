@@ -7,19 +7,19 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
   {
     "id": "connector",
     "title": "Connector",
-    "summary": "Sign in to a connector again, sign out, or see whether it works",
+    "summary": "Connect a service or an MCP server, sign in to it again, sign out, or turn it on for this account and project",
     "actions": [
       {
         "id": "list",
         "label": "List",
         "actor": "agent",
-        "command": "atelier mcp list"
+        "command": "atelier connector list"
       },
       {
         "id": "login",
-        "label": "Sign in",
+        "label": "Connect or sign in",
         "actor": "user",
-        "command": "atelier mcp login ID"
+        "command": "atelier connector show NAME"
       },
       {
         "id": "logout",
@@ -47,7 +47,7 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
         "id": "list",
         "label": "List",
         "actor": "agent",
-        "command": "atelier mcp list --provider PROVIDER"
+        "command": "atelier connector list --provider PROVIDER"
       },
       {
         "id": "login",
@@ -75,7 +75,7 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
         "optional": true
       }
     ],
-    "link": "/settings?section={provider}&account={account}&tab=mcp&item={id}",
+    "link": "/settings?section={provider}&account={account}&tab=connectors&item={id}",
     "example": {
       "provider": "{provider}",
       "id": "linear",
@@ -85,13 +85,25 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
   {
     "id": "plugin",
     "title": "Plugin",
-    "summary": "Enable or disable a plugin",
+    "summary": "Install a plugin, or enable or disable it",
     "actions": [
       {
         "id": "list",
         "label": "List",
         "actor": "agent",
         "command": "atelier plugin list --provider PROVIDER"
+      },
+      {
+        "id": "find",
+        "label": "Search",
+        "actor": "agent",
+        "command": "atelier plugin find WORDS --provider PROVIDER"
+      },
+      {
+        "id": "install",
+        "label": "Install",
+        "actor": "user",
+        "command": "atelier plugin show ID --provider PROVIDER"
       },
       {
         "id": "enable",
@@ -198,7 +210,7 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
       }
     ],
     "params": [],
-    "link": "/settings?section=general",
+    "link": "/settings?section=general&find=Theme",
     "example": {}
   },
   {
@@ -535,7 +547,7 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
       }
     ],
     "params": [],
-    "link": "/settings?section=updates",
+    "link": "/settings?section=updates&find=Latest%20release",
     "example": {}
   },
   {

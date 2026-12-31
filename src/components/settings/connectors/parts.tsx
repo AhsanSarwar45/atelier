@@ -83,12 +83,11 @@ export function ReachChips({ connector, accounts, projects }: { connector: Conne
   const chips = reachChips(connector.accounts, accounts, projects);
   return (
     <>
-      {chips.everyAccount ? (
-        <AllAccountsChip />
-      ) : (
-        chips.accounts.map((chip) => <AccountChip key={`${chip.account.provider}:${chip.account.profileId}`} account={chip.account} projects={chip.projects} />)
-      )}
-      {chips.accounts.length === 0 && (
+      {chips.everyAccount && <AllAccountsChip />}
+      {chips.accounts.map((chip) => (
+        <AccountChip key={`${chip.account.provider}:${chip.account.profileId}`} account={chip.account} projects={chip.projects} />
+      ))}
+      {!chips.everyAccount && chips.accounts.length === 0 && (
         <Chip>
           <Users aria-hidden="true" />
           <span>No accounts</span>
@@ -133,7 +132,7 @@ export function ConnectorDot({ state, className }: { state: ConnectorState; clas
 
 /**
  * The line under a connector's name: what is wrong with it, or who it is signed
- * in as. `reach` follows that on a phone, whose rows have no room for chips.
+ * in as. `reach` follows that in a row with no room for chips.
  */
 export function ConnectorLine({ connector, reach, className }: { connector: Pick<Connector, 'state' | 'problem' | 'address' | 'runs'>; reach?: string | null; className?: string }) {
   if (connector.state === 'signedOut') return <span className={cn('block truncate text-warning', className)}>{connector.problem ?? STATE.signedOut}</span>;
@@ -141,10 +140,10 @@ export function ConnectorLine({ connector, reach, className }: { connector: Pick
   const line = connector.address ?? (connector.runs === 'computer' ? 'Runs on this computer' : null);
   if (!line && !reach) return null;
   return (
-    <span className={cn('block truncate text-t-muted', !line && 'md:hidden', className)}>
+    <span className={cn('block truncate text-t-muted', !line && 'row-wide:hidden', className)}>
       {line}
       {reach && (
-        <span className="md:hidden">
+        <span className="row-wide:hidden">
           {line && ' · '}
           {reach}
         </span>
@@ -159,11 +158,11 @@ export function ConnectorIcon({ icon, className }: { icon: string | null; classN
 
 /** Whether signing in again can bring it back. */
 export function canSignIn(connector: Pick<Connector, 'signIn'>): boolean {
-  return connector.signIn === 'oauth' || connector.signIn === 'key';
+  return connector.signIn !== 'none';
 }
 
-/** On a phone it is short, and a thumb can press the space around it. */
-export function SignInAgain({ onClick, disabled, name, className }: { onClick: () => void; disabled?: boolean; name: string; className?: string }) {
+/** Short on a phone, and in a row that is always narrow (`short`). A thumb can press the space around it. */
+export function SignInAgain({ onClick, disabled, name, className, short }: { onClick: () => void; disabled?: boolean; name: string; className?: string; short?: boolean }) {
   return (
     <Button
       variant="outline"
@@ -173,9 +172,9 @@ export function SignInAgain({ onClick, disabled, name, className }: { onClick: (
       aria-label={`Sign in to ${name} again`}
       onClick={onClick}
     >
-      <LogIn className="max-md:hidden" />
+      {!short && <LogIn className="max-md:hidden" />}
       <span>
-        Sign in<span className="max-md:hidden"> again</span>
+        Sign in{!short && <span className="max-md:hidden"> again</span>}
       </span>
     </Button>
   );
@@ -217,7 +216,7 @@ export function OpenRow({
   'data-testid'?: string;
 }) {
   return (
-    <div className={cn('relative flex min-h-14 items-center gap-3 px-3 py-2.5 transition-colors has-[>button:hover]:bg-accent/40', className)} data-testid={rest['data-testid']}>
+    <div className={cn('relative flex min-h-14 items-center gap-3 px-3 py-2.5 [container:row/inline-size] transition-colors has-[>button:hover]:bg-accent/40', className)} data-testid={rest['data-testid']}>
       <button
         type="button"
         aria-label={label}
@@ -235,7 +234,7 @@ export function OpenRow({
 
 /**
  * A connector in a list where it is switched on and off. `chips` say where else
- * it reaches, and `reach` says it in the line under the name on a phone.
+ * it reaches, and `reach` says it in the line under the name where they do not fit.
  */
 export function SwitchRow({
   connector,
@@ -265,14 +264,14 @@ export function SwitchRow({
     <OpenRow label={expanded === undefined ? `Open ${name}` : `Accounts with ${name}`} onOpen={onOpen} expanded={expanded} data-testid={`connector-${connector.id}`}>
       <ConnectorIcon icon={connector.icon} />
       <div className="flex min-w-0 flex-1 items-center gap-4">
-        <div className="min-w-0 max-md:flex-1 md:w-52 md:shrink-0">
+        <div className="min-w-0 flex-1 row-wide:w-52 row-wide:flex-none">
           <p className="flex min-w-0 items-center gap-2">
             <span className="truncate text-sm font-medium text-t-primary">{name}</span>
             {connector.builtIn && <BuiltIn />}
           </p>
           <ConnectorLine connector={connector} reach={reach} className="text-xs max-md:line-clamp-1" />
         </div>
-        {chips && <div className="flex min-w-0 flex-wrap items-center gap-1.5 max-md:hidden">{chips}</div>}
+        {chips && <div className="hidden min-w-0 flex-wrap items-center gap-1.5 row-wide:flex">{chips}</div>}
         {expired && <SignInAgain name={name} onClick={onSignIn} />}
       </div>
       <RowSwitch label={`${name} in ${place}`} checked={on} onChange={onSwitch} testId={`connector-switch-${connector.id}`} />

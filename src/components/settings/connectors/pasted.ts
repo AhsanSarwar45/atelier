@@ -150,7 +150,9 @@ function fromJson(text: string): CustomServer[] {
   const read = parseLoosely(text);
   if (!isObject(read)) return [];
   let servers = read;
-  for (const holder of HOLDERS) if (isObject(servers[holder])) servers = servers[holder];
+  // One can be in another, as in "mcp": { "servers": … }. A server can have the name of one.
+  const inside = () => HOLDERS.map((holder) => servers[holder]).find((held): held is Record<string, unknown> => isObject(held) && !fromEntry('', held));
+  for (let held = inside(); held; held = inside()) servers = held;
   const alone = fromEntry('', servers);
   if (alone) return [alone];
   return Object.entries(servers).flatMap(([name, entry]) => fromEntry(name, entry) ?? []);

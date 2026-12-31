@@ -225,16 +225,20 @@ pub const COMMANDS: &[Spec] = &[
     agent(SETTINGS, "app controls", "[--json]", "List the app's settings: what each changes, where it is and who can change it", "atelier app controls --json", "read"),
     agent(SETTINGS, "app find", "TEXT [--json]", "Search settings by description", "atelier app find sign in to an mcp server", "read"),
     agent(SETTINGS, "app show", "CONTROL [NAME=VALUE ...]", "Show one of the app's controls to the user in the chat", "atelier app show setting group=new-chat", "read"),
-    agent(SETTINGS, "mcp list", "[--provider PROVIDER] [--json]", "List the connectors and the account's own MCP servers, and whether each is signed in", "atelier mcp list", "read"),
+    agent(SETTINGS, "connector list", "[WORDS] [--provider PROVIDER] [--json]", "List the connectors and MCP servers this chat has, those that need the user first, and the services the user can connect", "atelier connector list calendar", "read"),
+    agent(SETTINGS, "connector show", "NAME|ADDRESS|COMMAND", "Show the user a connector or an MCP server in the chat, to connect it, sign in or turn it on", "atelier connector show slack", "read"),
+    agent(SETTINGS, "mcp list", "[WORDS] [--provider PROVIDER] [--json]", "The same as connector list", "atelier mcp list", "read"),
     agent(SETTINGS, "mcp login", "ID [--provider PROVIDER]", "Show the user the sign-in for a connector or an MCP server", "atelier mcp login linear", "read"),
     agent(SETTINGS, "mcp logout", "ID [--provider PROVIDER]", "Show the user the sign-out for a connector or an MCP server", "atelier mcp logout linear", "read"),
     agent(SETTINGS, "plugin list", "[--provider PROVIDER] [--json]", "List an account's plugins and whether each is enabled", "atelier plugin list", "read"),
+    agent(SETTINGS, "plugin find", "WORDS [--provider PROVIDER] [--json]", "Search the plugins the user can install", "atelier plugin find code review", "read"),
+    agent(SETTINGS, "plugin show", "ID [--provider PROVIDER]", "Show the user a plugin in the chat, to install it or turn it on", "atelier plugin show skilltap@market", "read"),
     agent(SETTINGS, "plugin enable", "ID [--provider PROVIDER]", "Enable a plugin", "atelier plugin enable skilltap@market", "write"),
     agent(SETTINGS, "plugin disable", "ID [--provider PROVIDER]", "Disable a plugin", "atelier plugin disable skilltap@market", "write"),
 ];
 
 /// Areas reached as `atelier tool AREA …` as well as `atelier AREA …`.
-const TOOL_ALIASES: &[&str] = &["task", "grid", "case", "workflow", "chat", "project", "worktree", "library", "settings", "app", "mcp", "plugin"];
+const TOOL_ALIASES: &[&str] = &["task", "grid", "case", "workflow", "chat", "project", "worktree", "library", "settings", "app", "connector", "mcp", "plugin"];
 
 /// The list as `atelier commands --json` prints it.
 pub fn json() -> Value {
@@ -268,7 +272,7 @@ pub fn help_for(spec: &Spec) -> String {
 /// for an area without it.
 fn providers(path: &str) -> String {
     let ids = match path.split(' ').next() {
-        Some("mcp") => controls::with_connectors(),
+        Some("connector" | "mcp") => controls::with_connectors(),
         Some("plugin") => controls::with_plugins(),
         _ => return String::new(),
     };

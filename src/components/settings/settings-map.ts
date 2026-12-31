@@ -251,7 +251,7 @@ export interface SettingsPlace {
 
 /** Where the pages of older versions are now. */
 const APP_MOVED: Record<string, SettingsPlace> = {
-  appearance: { page: 'general' },
+  appearance: { page: 'general', find: 'Theme' },
   terminal: { page: 'general', find: 'Terminal' },
   tags: { page: 'general', find: 'Project tags' },
   search: { page: 'default-agents', find: 'Chat search' },
@@ -261,7 +261,7 @@ const APP_MOVED: Record<string, SettingsPlace> = {
   remote: { page: 'access', tab: 'remote' },
   'root-access': { page: 'access', tab: 'root' },
   dependencies: { page: 'updates', find: 'Provider CLIs' },
-  about: { page: 'updates' },
+  about: { page: 'updates', find: 'Latest release' },
 };
 
 const PROJECT_MOVED: Record<string, SettingsPlace> = {
@@ -279,7 +279,7 @@ export const GROUP_PLACE: Record<string, SettingsPlace> = {
   search: { page: 'default-agents', find: 'Chat search' },
   'commit-message': { page: 'default-agents', find: 'Commit messages' },
   memory: { page: 'storage', tab: 'memory' },
-  update: { page: 'updates' },
+  update: { page: 'updates', find: 'Latest release' },
   limits: { page: 'limits' },
 };
 
@@ -320,6 +320,17 @@ export function movedAddress(scope: keyof typeof KEYS, params: URLSearchParams):
     next.delete('group');
   }
   return next.toString() === params.toString() ? null : next;
+}
+
+/** `here` with some of its parts changed; an empty one is dropped, and so is the setting it was opened at. */
+export function changedAddress(here: URLSearchParams, changes: Record<string, string | null | undefined>): URLSearchParams {
+  const next = new URLSearchParams(here);
+  next.delete('find');
+  for (const [key, value] of Object.entries(changes)) {
+    if (value) next.set(key, value);
+    else next.delete(key);
+  }
+  return next;
 }
 
 /** The address of a place. `project` is the open project, which the app's settings link back to. */

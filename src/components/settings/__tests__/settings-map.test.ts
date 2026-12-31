@@ -15,7 +15,7 @@ import { relatedLinks } from '@/components/settings/settings-related';
 import { LISTED_CONTROLS } from '@/workbench/controls.generated';
 
 const SRC = join(__dirname, '..', '..', '..');
-const provider: SettingsPageDef = { id: 'made-up', label: 'Made Up', group: 'Providers', tabs: [{ id: 'defaults', label: 'Defaults' }, { id: 'mcp', label: 'MCP servers' }, { id: 'plugins', label: 'Plugins' }] };
+const provider: SettingsPageDef = { id: 'made-up', label: 'Made Up', group: 'Providers', tabs: [{ id: 'defaults', label: 'Defaults' }, { id: 'connectors', label: 'Connectors' }, { id: 'plugins', label: 'Plugins' }] };
 const PAGES = { app: appPages([provider]), project: projectPages([provider]) };
 const KEYS = { app: ['section', 'tab'], project: ['settings', 'ptab'] } as const;
 
@@ -37,7 +37,7 @@ function wrong(href: string): string | null {
 
 describe('an old settings address', () => {
   it.each([
-    ['app', 'section=appearance', 'section=general'],
+    ['app', 'section=appearance', 'section=general&find=Theme'],
     ['app', 'section=tags', 'section=general&find=Project+tags'],
     ['app', 'section=search', 'section=default-agents&find=Chat+search'],
     ['app', 'section=git', 'section=default-agents&find=Commit+messages'],
@@ -45,12 +45,15 @@ describe('an old settings address', () => {
     ['app', 'section=remote', 'section=access&tab=remote'],
     ['app', 'section=root-access', 'section=access&tab=root'],
     ['app', 'section=dependencies', 'section=updates&find=Provider+CLIs'],
-    ['app', 'section=about', 'section=updates'],
+    ['app', 'section=about', 'section=updates&find=Latest+release'],
+    ['app', 'section=made-up&account=work&tab=mcp&item=linear', 'section=made-up&account=work&tab=connectors&item=linear'],
+    ['app', 'group=memory', 'section=storage&tab=memory'],
     ['app', 'section=files&account=work', 'section=library&account=work&tab=files'],
     ['app', 'section=library&guidance=skill', 'section=library&tab=skill'],
     ['project', 'id=p1&settings=chat-names', 'id=p1&settings=project&find=Chat+names'],
     ['project', 'id=p1&settings=files', 'id=p1&settings=library&ptab=files'],
     ['project', 'id=p1&settings=instructions', 'id=p1&settings=library'],
+    ['project', 'id=p1&settings=made-up&ptab=mcp&pitem=linear', 'id=p1&settings=connectors'],
   ] as const)('of the %s, %s, is now %s', (scope, before, after) => {
     expect(moved(scope, before)).toBe(after);
     expect(moved(scope, after)).toBeNull();
@@ -76,6 +79,10 @@ describe('the settings search', () => {
 
   it.each(['android', 'apk', 'install phone', 'switch server'])('finds the Android app’s page by “%s”', (query) => {
     expect(first(query)).toMatchObject({ page: 'android-app' });
+  });
+
+  it.each(['mcp', 'mcp servers', 'slack'])('finds the connectors by “%s”', (query) => {
+    expect(first(query)).toMatchObject({ page: 'connectors' });
   });
 
   it('puts names that start with the query first', () => {

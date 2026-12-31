@@ -156,7 +156,7 @@ async fn post(path: &str, body: &Value) -> Result<Value, String> {
         .json(body)
         .send()
         .await
-        .map_err(|error| format!("Could not reach Atelier: {error}"))?;
+        .map_err(super::cli::unreachable)?;
     let status = response.status();
     let value: Value = response.json().await.map_err(|error| format!("Invalid response: {error}"))?;
     if !status.is_success() {

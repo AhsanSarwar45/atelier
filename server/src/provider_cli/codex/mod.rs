@@ -140,7 +140,9 @@ impl CliAdapter for Codex {
     }
 
     fn guidance(&self) -> Guidance {
-        Guidance::SessionMeta(|text, _| json!({"atelier":{"sessionPolicy":text}}))
+        // Its own plugin chooser shows the user cards that only Codex's app
+        // draws. Atelier's guidance has the agent use Atelier's.
+        Guidance::SessionMeta(|text, _| json!({"atelier": {"sessionPolicy": text, "config": {"plugins": {plugins::CHOOSER: {"enabled": false}}}}}))
     }
 
     fn bundled(&self) -> Option<&'static Bundled> {

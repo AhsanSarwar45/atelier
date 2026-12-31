@@ -65,10 +65,10 @@ export function RepositoryServers({ projectId, place }: { projectId: string; pla
   return (
     <SettingsGroup title="From the repository" data-testid="repository-servers">
       {servers.map((s) => (
-        <div key={keyOf(s)} className="flex min-h-14 items-center gap-3 px-3 py-2.5" data-testid={`repository-server-${s.id}`}>
+        <div key={keyOf(s)} className="flex min-h-14 items-center gap-3 px-3 py-2.5 [container:row/inline-size]" data-testid={`repository-server-${s.id}`}>
           {s.icon ? <ConnectorIcon icon={s.icon} /> : <Tile icon={GitBranch} />}
           <div className="flex min-w-0 flex-1 items-center gap-4">
-            <div className="min-w-0 max-md:flex-1 md:w-52 md:shrink-0">
+            <div className="min-w-0 flex-1 row-wide:w-52 row-wide:flex-none">
               <p className="truncate text-sm font-medium text-t-primary">{s.name}</p>
               <p className="truncate text-xs text-t-muted">{s.file}</p>
             </div>

@@ -182,7 +182,7 @@ function ChatRow({ connector, has, href, onSignIn }: { connector: ChatConnector;
           );
         })}
       </div>
-      {expired && onSignIn && <SignInAgain name={name} onClick={onSignIn} />}
+      {expired && onSignIn && <SignInAgain name={name} onClick={onSignIn} short />}
       {has && state === 'connected' && !pending && <Check role="img" aria-label="Connected" className="size-4 shrink-0 text-t-secondary" />}
     </li>
   );

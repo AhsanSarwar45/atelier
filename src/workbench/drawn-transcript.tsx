@@ -8,9 +8,9 @@
  */
 'use client';
 
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
 
-import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
+import { defaultRangeExtractor, useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 
 import type { Mentions } from '@/components/markdown-body';
 import { NEAR, type StickToBottom } from '@/hooks/use-stick-to-bottom';
@@ -165,6 +165,13 @@ export const DrawnTranscript = memo(function DrawnTranscript({
   const latest = useRef(rows);
   latest.current = rows;
 
+  /**
+   * The rows whose control the user has used. They stay mounted out of view,
+   * because a control holds what it was given: typed text, an open tab, a
+   * sign-in that is waiting for the browser.
+   */
+  const used = useRef(new Set<string>());
+
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => pane.current,
@@ -176,6 +183,12 @@ export const DrawnTranscript = memo(function DrawnTranscript({
     },
     getItemKey: (index) => rowKey(rows[index]!),
     overscan: OVERSCAN,
+    rangeExtractor: (range) => {
+      const seen = defaultRangeExtractor(range);
+      if (!used.current.size) return seen;
+      const kept = rows.flatMap((row, index) => (used.current.has(rowKey(row)) ? index : []));
+      return [...new Set([...seen, ...kept])].sort((a, b) => a - b);
+    },
     initialMeasurementsCache: heights.get(sessionId),
   });
 
@@ -453,6 +466,10 @@ export const DrawnTranscript = memo(function DrawnTranscript({
       )}
       {virtual.getVirtualItems().map((item) => {
         const row = rows[item.index]!;
+        // Also heard from the dialogs a control opens, which are its children to React.
+        const touched = (event: SyntheticEvent<HTMLElement>) => {
+          if (event.currentTarget.querySelector('[data-control]')) used.current.add(rowKey(row));
+        };
         return (
           <div
             key={item.key}
@@ -461,6 +478,8 @@ export const DrawnTranscript = memo(function DrawnTranscript({
             data-start={item.start}
             data-transcript-key={rowKey(row)}
             data-found={found === rowKey(row) || undefined}
+            onPointerDownCapture={touched}
+            onFocusCapture={touched}
             className="absolute left-0 top-0 w-full pb-3 transition-colors data-[found]:rounded-md data-[found]:bg-amber-400/10 data-[found]:ring-1 data-[found]:ring-amber-400/40"
             style={{ transform: `translateY(${item.start}px)` }}
           >

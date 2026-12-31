@@ -26,6 +26,7 @@ use std::{convert::Infallible, pin::Pin, sync::Arc, time::Duration};
 use tokio::sync::broadcast;
 
 mod ai_search;
+mod connectors;
 mod grids;
 mod provider_watch;
 mod ledger;
@@ -868,6 +869,12 @@ pub fn watch_provider_clis(state: WorkbenchState) {
 /// project's HEAD moves (docs/grids.md).
 pub fn watch_grids(state: WorkbenchState) {
     grids::watch(state);
+}
+
+/// Bring the open chats onto the connectors they get, whenever that changes
+/// (docs/designs/connectors.md).
+pub fn watch_connectors(state: WorkbenchState) {
+    connectors::watch(state);
 }
 
 pub fn router(state: WorkbenchState) -> Router {
@@ -3256,6 +3263,7 @@ pub(crate) async fn owner_command(state: &WorkbenchState, command: Command) -> R
 
 async fn carry_out(state: &WorkbenchState, mut command: Command) -> Result<Value, String> {
     use crate::workbench::protocol::CommandKind;
+    connectors::before(&command);
     // A chat with no topic gets one before it works on the message, and
     // reads what it was filed under in that same message.
     if command.kind == CommandKind::PromptSend {
@@ -3284,6 +3292,7 @@ async fn carry_out(state: &WorkbenchState, mut command: Command) -> Result<Value
         return answer_merge(state, &command).await;
     }
     let reply = execute_for_owner(state, &command).await?;
+    connectors::after(state, &command, &reply).await;
     if command.kind == CommandKind::ProviderSettingsWrite {
         // A setting may say what the account can spend.
         let field = |name: &str| command.fields.get(name).and_then(Value::as_str);

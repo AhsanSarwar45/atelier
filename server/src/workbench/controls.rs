@@ -49,7 +49,7 @@ type Place = (&'static str, &'static str, &'static str, &'static [&'static str],
 /// Every place in the settings but the providers' pages ([`Providers`]). Each
 /// page of settings-map.ts has at least one.
 const SECTIONS: &[Place] = &[
-    ("appearance", "Appearance", "theme and text size", &["theme", "dark mode", "light mode", "font", "text size", "colors", "appearance"], "general"),
+    ("appearance", "Appearance", "theme and text size", &["theme", "dark mode", "light mode", "font", "text size", "colors", "appearance"], "general&find=Theme"),
     ("terminal", "Terminal", "terminal shell", &["terminal", "shell"], "general&find=Terminal"),
     ("tags", "Project tags", "project tags", &["tags", "tag", "labels"], "general&find=Project%20tags"),
     ("notifications", "Notifications", "notifications and devices", &["notification", "notifications", "alerts", "push", "device", "sound"], "notifications"),
@@ -69,7 +69,7 @@ const SECTIONS: &[Place] = &[
     ("memory", "Memory limit", "memory limit", &["memory", "memory limit", "ram"], "storage&tab=memory"),
     ("remote", "Remote access", "access from other devices", &["remote", "remote access", "tailscale", "network", "phone"], "access&tab=remote"),
     ("root-access", "Root access", "the passkeys that approve root access for a chat", &["root", "root access", "sudo", "passkey", "passkeys", "admin"], "access&tab=root"),
-    ("about", "Updates", "version and updates", &["about", "version", "update", "updates", "upgrade"], "updates"),
+    ("about", "Updates", "version and updates", &["about", "version", "update", "updates", "upgrade"], "updates&find=Latest%20release"),
     ("dependencies", "Provider CLIs", "provider CLIs and other tools", &["dependencies", "tools", "install", "provider cli", "cli path"], "updates&find=Provider%20CLIs"),
 ];
 
@@ -252,14 +252,14 @@ fn controls(providers: &Providers) -> Vec<Value> {
         json!({
             "id": "connector",
             "title": "Connector",
-            "summary": "Sign in to a connector again, sign out, or see whether it works",
-            "keywords": ["connector", "sign in to connector", "sign out of connector", "sign-in expired", "reconnect"],
+            "summary": "Connect a service or an MCP server, sign in to it again, sign out, or turn it on for this account and project",
+            "keywords": ["connector", "connect", "sign in to connector", "sign out of connector", "sign-in expired", "reconnect"],
             "params": [param("id", None)],
             "link": "/settings?section=connectors&connector={id}",
             "example": { "id": "chrome" },
             "actions": [
-                action("list", "List", "agent", "atelier mcp list"),
-                action("login", "Sign in", "user", "atelier mcp login ID"),
+                action("list", "List", "agent", "atelier connector list"),
+                action("login", "Connect or sign in", "user", "atelier connector show NAME"),
                 action("logout", "Sign out", "confirm", "atelier mcp logout ID"),
             ],
         }),
@@ -269,10 +269,10 @@ fn controls(providers: &Providers) -> Vec<Value> {
             "summary": "Sign in to an MCP server that only one account has, sign out, or see whether it is signed in",
             "keywords": ["mcp", "mcp server", "sign in", "sign out", "login", "log in", "oauth", "authenticate", "auth", "not signed in"],
             "params": [mcp, param("id", None), optional_param("account")],
-            "link": "/settings?section={provider}&account={account}&tab=mcp&item={id}",
+            "link": "/settings?section={provider}&account={account}&tab=connectors&item={id}",
             "example": { "provider": with_mcp, "id": "linear", "account": "system" },
             "actions": [
-                action("list", "List", "agent", "atelier mcp list --provider PROVIDER"),
+                action("list", "List", "agent", "atelier connector list --provider PROVIDER"),
                 action("login", "Sign in", "user", "atelier mcp login ID --provider PROVIDER"),
                 action("logout", "Sign out", "confirm", "atelier mcp logout ID --provider PROVIDER"),
             ],
@@ -280,13 +280,15 @@ fn controls(providers: &Providers) -> Vec<Value> {
         json!({
             "id": "plugin",
             "title": "Plugin",
-            "summary": "Enable or disable a plugin",
-            "keywords": ["plugin", "plugins", "enable", "disable", "extension"],
+            "summary": "Install a plugin, or enable or disable it",
+            "keywords": ["plugin", "plugins", "install plugin", "enable", "disable", "extension"],
             "params": [plugins, param("id", None), optional_param("account")],
             "link": "/settings?section={provider}&account={account}&tab=plugins&item={id}",
             "example": { "provider": with_plugins, "id": "skilltap@market", "account": "system" },
             "actions": [
                 action("list", "List", "agent", "atelier plugin list --provider PROVIDER"),
+                action("find", "Search", "agent", "atelier plugin find WORDS --provider PROVIDER"),
+                action("install", "Install", "user", "atelier plugin show ID --provider PROVIDER"),
                 action("enable", "Enable", "agent", "atelier plugin enable ID --provider PROVIDER"),
                 action("disable", "Disable", "agent", "atelier plugin disable ID --provider PROVIDER"),
             ],
@@ -474,7 +476,7 @@ mod tests {
         assert_eq!(shown["params"]["account"], "tapforce");
         assert_eq!(
             link("mcp.server", &given).unwrap(),
-            "/settings?section=claude&account=tapforce&tab=mcp&item=plugin%3Askilltap%3Askilltap"
+            "/settings?section=claude&account=tapforce&tab=connectors&item=plugin%3Askilltap%3Askilltap"
         );
     }
 
@@ -482,7 +484,7 @@ mod tests {
     fn a_control_without_its_account_still_draws_and_links_to_the_default_one() {
         let given = params(&[("provider", "claude"), ("id", "linear")]);
         assert!(widget("mcp.server", &given).is_ok());
-        assert_eq!(link("mcp.server", &given).unwrap(), "/settings?section=claude&tab=mcp&item=linear");
+        assert_eq!(link("mcp.server", &given).unwrap(), "/settings?section=claude&tab=connectors&item=linear");
         // A required param is still required.
         assert!(widget("mcp.server", &params(&[("provider", "claude")])).is_err());
     }

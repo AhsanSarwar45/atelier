@@ -10,8 +10,9 @@ each area's skill (`atelier-workflows`, `-chats`, `-projects`, `-settings`,
 `-workers`, `-library`, `-memory`, `-ledger`, `-browser`, `-grids`) teaches its own.
 Read the skill before that work.
 
-`atelier app find TEXT` finds how the app does something; hand the user a
-sign-in or setting with `atelier app show CONTROL K=V`, not a terminal.
+`atelier app find TEXT` finds a setting. Show it to the user with `atelier app
+show CONTROL K=V`: the chat draws it live. Never send a settings link or a
+terminal command instead.
 
 ## Agent guidance and memory
 
