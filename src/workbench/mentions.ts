@@ -11,6 +11,7 @@
  * it was written.
  */
 import { hasImage } from '@/lib/document-html';
+import { COMMIT_ID } from '@/workbench/commit-query';
 import { askableIn, pathsIn, resolveEach, resolveReal, type OnDisk, type PathPiece, type Rooted } from '@/workbench/paths';
 import {
   findAtelierReferences, findReferences, formatAtelierReference, formatReference, peelLines,
@@ -216,6 +217,37 @@ function linkedMention(node: HastNode, split: (text: string) => Piece[]): HastNo
  */
 const ONLY_FILES = new Set(['pre', 'code']);
 
+// A word like "main" needs Git context in prose. Backticks, a qualified
+// name like origin/main, or a branch prefix make the intent clearer.
+// Keep the original node until the repository confirms the name.
+function gitMarker(name: string, original: HastNode): HastNode {
+  return {
+    type: 'element', tagName: 'span', properties: { 'data-git-mention': name },
+    children: [original],
+  };
+}
+
+const GIT_NAME = /^[\p{L}\p{N}_][\p{L}\p{N}_.+/-]*$/u;
+
+function gitInProse(text: string, out: HastNode[]) {
+  let from = 0;
+  let previous = '';
+  const words = /(?<=^|[\s('"“‘])[\p{L}\p{N}_][\p{L}\p{N}_.+/-]*?(?=\.?(?:$|[\s,;:!?)'"”’]))/gu;
+  for (const match of text.matchAll(words)) {
+    const name = match[0];
+    const start = match.index;
+    const end = start + name.length;
+    const branch = /[-/]/.test(name) || /^(branch|on|into|from|to)$/i.test(previous) ||
+      /^\s+branch\b/i.test(text.slice(end));
+    previous = name;
+    if (!branch && !COMMIT_ID.test(name)) continue;
+    if (start > from) out.push({ type: 'text', value: text.slice(from, start) });
+    out.push(gitMarker(name, { type: 'text', value: name }));
+    from = end;
+  }
+  if (from < text.length) out.push({ type: 'text', value: text.slice(from) });
+}
+
 /**
  * The rendering step: every run of words in a message is looked at, and the
  * names in it become spans the page then draws as chips.
@@ -232,13 +264,14 @@ const ONLY_FILES = new Set(['pre', 'code']);
  * the middle of a command is a command nobody can read or copy (bw-lolf.1). That is the same link the collapsed line of an activity row and
  * the file line of an edit card already draw (`paths-in-html.ts`).
  */
-export function rehypeMentions(split: (text: string) => Piece[]) {
-  return (tree: HastNode): void => rewrite(tree, split, false);
+export function rehypeMentions(split: (text: string) => Piece[], git = false) {
+  return (tree: HastNode): void => rewrite(tree, split, false, git);
 }
 
-function rewrite(node: HastNode, split: (text: string) => Piece[], filesOnly: boolean): void {
+function rewrite(node: HastNode, split: (text: string) => Piece[], filesOnly: boolean, git: boolean): void {
   const kids = node.children;
   if (!Array.isArray(kids)) return;
+  const markGit = git && !filesOnly;
   const out: HastNode[] = [];
   let changed = false;
 
@@ -258,7 +291,15 @@ function rewrite(node: HastNode, split: (text: string) => Piece[], filesOnly: bo
         changed = true;
         continue;
       }
-      rewrite(kid, split, filesOnly || ONLY_FILES.has(tag));
+      if (markGit && tag === 'code' && kid.children?.length === 1) {
+        const name = kid.children[0]?.value;
+        if (name && GIT_NAME.test(name)) {
+          out.push(gitMarker(name, kid));
+          changed = true;
+          continue;
+        }
+      }
+      rewrite(kid, split, filesOnly || ONLY_FILES.has(tag), git);
       out.push(kid);
       continue;
     }
@@ -267,14 +308,15 @@ function rewrite(node: HastNode, split: (text: string) => Piece[], filesOnly: bo
       continue;
     }
     const pieces = filesOnly ? filesFrom(split(kid.value)) : split(kid.value);
-    if (pieces.length === 1 && pieces[0]!.kind === 'text') {
+    if (!markGit && pieces.length === 1 && pieces[0]!.kind === 'text') {
       out.push(kid);
       continue;
     }
     changed = true;
     for (const piece of pieces) {
       if (piece.kind === 'text') {
-        if (piece.text) out.push({ type: 'text', value: piece.text });
+        if (markGit) gitInProse(piece.text, out);
+        else if (piece.text) out.push({ type: 'text', value: piece.text });
         continue;
       }
       out.push(marker(piece, filesOnly));
